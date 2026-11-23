@@ -30,10 +30,10 @@ const { title = data.title, tagline, actions = [] } = data.hero || {};
   </div>
   <img
     class="shot"
-    src={`${import.meta.env.BASE_URL}screenshots/hero.png`}
-    alt="サイドバーにBoardが並び、nvim・テスト結果・git logの3つに分割したniwatermの画面"
-    width="1486"
-    height="902"
+    src={`${import.meta.env.BASE_URL}screenshots/hero.webp`}
+    alt="デスクトップの壁紙が透けるniwatermのウィンドウ。左にnvimとシェル、右にClaude Codeとプロンプトを書きかけのエディタを並べ、Claude Codeのタブの端にプロンプトの目次を開いている"
+    width="1614"
+    height="1030"
     decoding="async"
   />
 </div>
@@ -74,6 +74,11 @@ const { title = data.title, tagline, actions = [] } = data.hero || {};
     color: var(--sl-color-white);
   }
 
+  /* 日本語は文字の間でも折り返すため、見出しはindex.mdxで文節ごとにspanで囲み、文節の途中では折り返さない */
+  h1 :global(span) {
+    display: inline-block;
+  }
+
   .tagline {
     margin: 0;
     font-size: 1.0625rem;
@@ -98,7 +103,6 @@ const { title = data.title, tagline, actions = [] } = data.hero || {};
     display: block;
     width: 100%;
     height: auto;
-    border: 1px solid var(--niwa-code-frame);
   }
 
   @media (max-width: 50rem) {

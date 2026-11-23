@@ -17,7 +17,7 @@
 
 niwaterm（にわたーむ）は、ターミナルとマルチプレクサとワークスペース管理を1つにまとめたデスクトップアプリです。キーバインド・ステータスバー・サイドバーの表示まで、設定ファイルに関数で書けます。画面分割・ワークスペース・内蔵ブラウザも最初から入っています。
 
-![サイドバーにBoardが並び、nvim・テスト結果・git logの3つに分割したniwatermの画面](website/public/screenshots/hero.png)
+![デスクトップの壁紙が透けるniwatermのウィンドウ。左にnvimとシェル、右にClaude Codeとプロンプトを書きかけのエディタを並べ、Claude Codeのタブの端にプロンプトの目次を開いている](website/public/screenshots/hero.webp)
 
 ## できること
 
