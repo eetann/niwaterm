@@ -67,6 +67,16 @@ import GetStarted from "../../components/home/GetStarted.astro";
     画面分割・タブ・ワークスペースがこれ1つで済む。lazygitみたいなTUIはポップアップで上に重ねて開ける。
   </FeatureCard>
   <FeatureCard
+    title="キーボードだけで移動"
+    feature="jump"
+    alt="ジャンプヒントを出した画面。サイドバーのBoard、タブ、各タイルにアルファベットのラベルが重なっている"
+    href="/niwaterm/jump-and-copy/"
+    linkLabel="ジャンプとコピーモード"
+  >
+    prefix + <code>f</code>
+    で、タイル・タブ・Boardにラベルが出る。ラベルの文字を打てばそこへ移れる。方向キーを連打しなくていいし、マウスもいらない。
+  </FeatureCard>
+  <FeatureCard
     title="CLIからすべて操作できる"
     feature="cli"
     alt="niwaterm listで構成を確かめ、tile splitで分割した画面へtab send-keysでテストの実行を送った画面"
