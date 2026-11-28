@@ -57,6 +57,7 @@ import type {
   WorkspaceId,
   WorkspaceListEntry,
 } from "../bun/workspace-manager";
+import { DOM_READY_PROBE_CODE, isDomReadyProbeLoaded } from "./browser-dom-ready-probe";
 import { buildExecBrowserJsScript } from "./browser-js-bridge";
 import {
   buildCustomViewBootstrapScript,
@@ -208,6 +209,10 @@ function execJsRequestIdPrefix(tabId: TabId): string {
 }
 const EXEC_JS_TIMEOUT_MS = 8000;
 const NAVIGATE_LOAD_TIMEOUT_MS = 15000;
+/** 初回のdid-navigateからdom-readyを待つ時間(ms)。過ぎたら読み込み状態を問い合わせる */
+const DOM_READY_WATCHDOG_MS = 3000;
+/** 読み込み状態の問い合わせへの返事を待つ時間(ms)。返事が無ければイベントブリッジが無いと見なす */
+const DOM_READY_PROBE_TIMEOUT_MS = 2000;
 const resizeObserverByTabId = new Map<TabId, ResizeObserver>();
 const activeTabByTile = new Map<TileId, TabId>();
 /** タイル内の全タブ。背面タブへ実測サイズを配る（sendResize参照）ために保持する */
@@ -2041,11 +2046,41 @@ function ensureBrowserTabContent(tabId: TabId, tileContentEl: HTMLDivElement, ur
     // Board切替でこのwebviewは破棄され、戻ったときはbun側が持つURLで作り直されるため
     sendMessage("browserUrlChanged", { tabId, url: navigatedUrl });
   });
-  webviewEl.on("dom-ready", () => {
+  const handleDomReady = () => {
     browserDomReadyByTabId.set(tabId, true);
     if (tabCustomViewId) {
       injectCustomViewBridge(webviewEl, tabCustomViewId);
     }
+  };
+  webviewEl.on("dom-ready", handleDomReady);
+  // 初回ロードのドキュメントにElectrobunのpreload（イベントブリッジ）が入らないことがあり、
+  // そうなるとdom-ready等のページ発のイベントが届かず、読み込み中のまま扱われ続ける
+  // （詳細: docs/known-issues/electrobun-webview-first-document-misses-preload.md）。
+  // 初回のdid-navigateからしばらくdom-readyが来なければ読み込み状態を問い合わせ、
+  // 返事が無ければブリッジが無いと見なして1回だけ読み込み直す
+  const checkInitialLoad = () => {
+    if (browserElByTabId.get(tabId) !== webviewEl || browserDomReadyByTabId.get(tabId)) return;
+    const requestId = `${execJsRequestIdPrefix(tabId)}${++execJsRequestSeq}`;
+    const timeoutHandle = setTimeout(() => {
+      if (!execJsPendingByRequestId.delete(requestId)) return;
+      if (browserElByTabId.get(tabId) !== webviewEl || browserDomReadyByTabId.get(tabId)) return;
+      webviewEl.reload();
+    }, DOM_READY_PROBE_TIMEOUT_MS);
+    execJsPendingByRequestId.set(requestId, {
+      resolve: (r) => {
+        clearTimeout(timeoutHandle);
+        if (browserElByTabId.get(tabId) !== webviewEl || browserDomReadyByTabId.get(tabId)) return;
+        // 読み込み途中ならブリッジは生きているので、後から届くdom-readyを待つ
+        if (r.ok && isDomReadyProbeLoaded(r.result, url)) handleDomReady();
+      },
+    });
+    webviewEl.executeJavascript(buildExecBrowserJsScript(requestId, DOM_READY_PROBE_CODE));
+  };
+  let initialLoadWatched = false;
+  webviewEl.on("did-navigate", () => {
+    if (initialLoadWatched) return;
+    initialLoadWatched = true;
+    setTimeout(checkInitialLoad, DOM_READY_WATCHDOG_MS);
   });
 
   // execBrowserJsの結果送信を待ち受ける。host-message detailはbrowser-js-bridge.tsが
