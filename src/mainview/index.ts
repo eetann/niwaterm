@@ -770,16 +770,26 @@ let draggingSplitId: TileId | null = null;
 // bunのratioが確定値に追いつくまでローカルのratioを維持する（それまでの間、古いratioで
 // flexスタイルが巻き戻されてResizeObserverが誤ったcolsを送ってしまうのを防ぐ）
 let pendingSplitRatio: { splitId: TileId; ratio: number } | null = null;
-// appearance.tileAnimation。分割で新しいタイルが広がるアニメーションを付けるか
+// appearance.tileAnimation。分割・ズームでタイルが広がる（縮む）アニメーションを付けるか
 let tileAnimationEnabled = defaultAppearance.tileAnimation;
-// 実行中の分割アニメーションの数。0より大きい間はタイルのResizeObserverがPTYへresizeを送らない
-let runningSplitAnimations = 0;
-const SPLIT_ANIMATION_MS = 150;
-// 分割アニメーション中にResizeObserverが送信を見送ったタブ。最後のアニメーションが終わったときに
+// 実行中のタイルのアニメーション（分割・ズーム）の数。0より大きい間はタイルのResizeObserverが
+// PTYへresizeを送らない
+let runningTileAnimations = 0;
+const TILE_ANIMATION_MS = 150;
+// タイルのアニメーション中にResizeObserverが送信を見送ったタブ。最後のアニメーションが終わったときに
 // 確定サイズを送る。見送られるのはアニメーションするタイルだけではなく、同じrenderで生まれた
 // 別の分割のタイルも含む（レイアウトプリセットは複数の分割を1回のrenderで届ける）ため、
 // タイルではなく見送った事実で拾う。拾い漏らすとbun側のPTY起動保留が解けず、そのタブは起動しない
-const splitAnimationDeferredTabIds = new Set<TabId>();
+const tileAnimationDeferredTabIds = new Set<TabId>();
+// reconcile()がタイルの出し隠しに使うズーム対象。bun側の状態であるzoomedTileIdとは、ズームして
+// いくアニメーションの間だけずれる。対象が広がりきるまでは他のタイルも見せておき、終わってから隠す
+let layoutZoomedTileId: TileId | null = null;
+// layoutZoomedTileIdを最後に決めたBoard。Board切替をまたいだズーム状態の変化はアニメーションしない
+let layoutZoomBoardId: BoardId | null = null;
+// 実行中のズームしていくアニメーション。別のズーム状態やBoardのrenderが来たら打ち切る
+let pendingZoomIn: { tileId: TileId; cancel: () => void } | null = null;
+// 直近のrenderLayout()に渡したタブの描画状態。ズームアニメーションが終わったときの描き直しに使う
+let lastRenderedTabs: Record<TabId, TabRenderState> = {};
 // bun側からのkeybindingsメッセージ到達前はデフォルトキーバインドにフォールバックする。
 // プラットフォーム別デフォルト（direct: Windowsのみコピー・ペーストを直接ショートカット化）の
 // 解決はbun側が行うため、ここではmacOS向けの値になる。configメッセージ到達時に正しいテーブルへ差し替わる
@@ -1031,10 +1041,12 @@ const rpc = Electroview.defineRPC<NiwaRPC>({
         // renderLayout()より前に確定させる必要がある（後回しにすると常に1render分古い
         // ズーム状態でreconcileしてしまい、ズーム切り替えの反映が一拍遅れて見た目が壊れる）
         zoomedTileId = activeBoard.zoomedTileId;
+        const zoomAnimation = planZoomAnimation(activeBoard.layout, activeBoardId);
         // 昇格（promote）時、popupだったtabIdがここで通常タブとしてDOM登録される。
         // 後続のapplyPopupStateのteardownPopupContentはこの登録が既に上書き済みか判定して
         // 動くため、renderLayout→applyPopupStateの順序は変更しないこと
         renderLayout(activeBoard.layout, activeBoard.tabs);
+        if (zoomAnimation) animateZoom(activeBoard.layout, zoomAnimation);
         lastWorkspaces = p.workspaces;
         if (sidebarOpen) renderSidebar(lastWorkspaces, activeWorkspaceId);
         focusedTileId = activeBoard.focusedTileId;
@@ -1692,6 +1704,9 @@ function renderNoBoard(): void {
   lastTabNames = {};
   lastBellTabIds = new Set();
   zoomedTileId = null;
+  pendingZoomIn?.cancel();
+  layoutZoomedTileId = null;
+  layoutZoomBoardId = null;
   focusedTileId = null;
   currentTabId = null;
   applyPopupState(null);
@@ -1724,6 +1739,7 @@ function renderLayout(layout: TileNode, tabs: Record<TabId, TabRenderState>): vo
   const seenTabIds = new Set<TabId>();
   const seenSplitIds = new Set<TileId>();
   const seenTileIds = new Set<TileId>();
+  lastRenderedTabs = tabs;
   const rootEl = reconcile(layout, tabs, seenTabIds, seenSplitIds, seenTileIds, true);
   if (rootEl.parentElement !== tileTreeEl) {
     tileTreeEl.appendChild(rootEl);
@@ -1786,7 +1802,7 @@ function reconcile(
   let splitEl = splitElBySplitId.get(node.id);
   // 子のDOMを作る前に判定する。片側だけが既存で、もう片側が新しいタイルなら「分割で生まれたsplit」
   const openingSide =
-    !splitEl && tileAnimationEnabled && visible && zoomedTileId === null
+    !splitEl && tileAnimationEnabled && visible && layoutZoomedTileId === null
       ? splitOpeningSide(node)
       : null;
   if (!splitEl) {
@@ -1799,9 +1815,11 @@ function reconcile(
   splitEl.style.display = visible ? "" : "none";
 
   const firstVisible =
-    visible && (zoomedTileId === null || findNode(node.first, zoomedTileId) !== undefined);
+    visible &&
+    (layoutZoomedTileId === null || findNode(node.first, layoutZoomedTileId) !== undefined);
   const secondVisible =
-    visible && (zoomedTileId === null || findNode(node.second, zoomedTileId) !== undefined);
+    visible &&
+    (layoutZoomedTileId === null || findNode(node.second, layoutZoomedTileId) !== undefined);
   const firstEl = reconcile(node.first, tabs, seenTabIds, seenSplitIds, seenTileIds, firstVisible);
   const dividerEl = getOrCreateDivider(node.id);
   const secondEl = reconcile(
@@ -1812,7 +1830,7 @@ function reconcile(
     seenTileIds,
     secondVisible,
   );
-  dividerEl.style.display = visible && zoomedTileId === null ? "" : "none";
+  dividerEl.style.display = visible && layoutZoomedTileId === null ? "" : "none";
 
   // ドラッグ確定後、bunのtreeが確定ratioに追いついたら以後はtree由来のratioに戻す
   if (
@@ -1824,7 +1842,7 @@ function reconcile(
   // ドラッグ中・ドラッグ確定直後（bunのratio確定待ち）はローカルのratioを保持し、
   // bunからの（まだ古い場合がある）ratioで上書きしない
   if (node.id !== draggingSplitId) {
-    if (zoomedTileId !== null) {
+    if (layoutZoomedTileId !== null) {
       // ズーム中は非表示側のratioに関わらず、表示側を「1 0 0%」で100%まで広げる。
       // 実機診断で確認した挙動: 非表示側があってもtree由来のratio（例: 0.45）を
       // そのままflex-growに使うと、なぜか「コンテナの45%」で頭打ちになり広がらない
@@ -1885,26 +1903,140 @@ function animateSplitOpen(
 ): void {
   // ウィンドウが裏に回っている間はアニメーションの時計が進まないことがあるので、そもそも動かさない
   if (document.hidden) return;
-  const options: KeyframeAnimationOptions = { duration: SPLIT_ANIMATION_MS, easing: "ease-out" };
-  const animations = [
+  const options: KeyframeAnimationOptions = { duration: TILE_ANIMATION_MS, easing: "ease-out" };
+  trackTileAnimations([
     existingEl.animate([{ flexGrow: 1 }, { flexGrow: existingGrow }], options),
     newEl.animate([{ flexGrow: 0 }, { flexGrow: newGrow }], options),
-  ];
-  runningSplitAnimations++;
-  // 終わりはfinishedではなくタイマーで決める。描画が止まっているとfinishedが解決せず、
-  // resizeの送信が止まったまま新しいタイルのシェルがいつまでも起動しなくなるため
-  setTimeout(() => {
-    for (const animation of animations) animation.finish();
-    runningSplitAnimations--;
-    if (runningSplitAnimations > 0) return;
+  ]);
+}
+
+/**
+ * タイルのアニメーションの終わりを見届け、その間ResizeObserverが見送った確定サイズを送る。
+ * 戻り値は途中で打ち切る関数で、アニメーションを外し、onFinishは呼ばずに後始末だけする。
+ *
+ * 終わりはfinishedではなくタイマーで決める。描画が止まっているとfinishedが解決せず、
+ * resizeの送信が止まったまま新しいタイルのシェルがいつまでも起動しなくなるため
+ */
+function trackTileAnimations(animations: Animation[], onFinish?: () => void): () => void {
+  runningTileAnimations++;
+  let settled = false;
+  const settle = (): void => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    runningTileAnimations--;
+    if (runningTileAnimations > 0) return;
     // 入れ子の分割が続けて走ったときは、最後の1つが終わってからまとめて確定サイズを送る
-    for (const tabId of splitAnimationDeferredTabIds) {
+    for (const tabId of tileAnimationDeferredTabIds) {
       const tabContentEl = tabContentElByTabId.get(tabId);
       if (!tabContentEl?.isConnected || tabContentEl.style.display === "none") continue;
       sendResize(tabId);
     }
-    splitAnimationDeferredTabIds.clear();
-  }, SPLIT_ANIMATION_MS + 50);
+    tileAnimationDeferredTabIds.clear();
+  };
+  const timer = setTimeout(() => {
+    for (const animation of animations) animation.finish();
+    // 確定サイズを送る前に呼ぶ。onFinishの描き直しで隠れたタブへは送らずに済む
+    onFinish?.();
+    settle();
+  }, TILE_ANIMATION_MS + 50);
+  return () => {
+    for (const animation of animations) animation.cancel();
+    settle();
+  };
+}
+
+type ZoomAnimation = { direction: "in" | "out"; tileId: TileId };
+
+/**
+ * render()で受け取ったズーム状態から、このrenderでreconcile()に使うlayoutZoomedTileIdを決め、
+ * アニメーションすべき変化ならその内容を返す。ズームしていく（in）ときはlayoutZoomedTileIdを
+ * 据え置いて他のタイルを見せたまま広げ、animateZoom()が終わったときに進める
+ */
+function planZoomAnimation(layout: TileNode, boardId: BoardId | null): ZoomAnimation | null {
+  const sameBoard = boardId === layoutZoomBoardId;
+  layoutZoomBoardId = boardId;
+  if (pendingZoomIn) {
+    if (sameBoard && zoomedTileId === pendingZoomIn.tileId) return null;
+    pendingZoomIn.cancel();
+  }
+  const prev = layoutZoomedTileId;
+  const next = zoomedTileId;
+  const canAnimate =
+    sameBoard && tileAnimationEnabled && !document.hidden && layout.kind === "split";
+  if (canAnimate && prev === null && next !== null && findNode(layout, next)) {
+    return { direction: "in", tileId: next };
+  }
+  layoutZoomedTileId = next;
+  if (canAnimate && prev !== null && next === null && findNode(layout, prev)) {
+    return { direction: "out", tileId: prev };
+  }
+  return null;
+}
+
+/**
+ * ズーム対象のタイルまでの経路にある各splitで、対象を含む側を全体まで広げる（outなら元の比率まで
+ * 戻す）。分割と同じく、隣り合う2つのflex-growの和を常に1に保つ。和が1を割るとflexは空きを
+ * 配り切らず、途中に隙間が残る。間の.dividerも幅を0まで詰め、隠した後の姿と揃える。
+ *
+ * inはreconcile()が他のタイルをまだ隠していない状態から始め、広がりきったところで
+ * layoutZoomedTileIdを進めて描き直して隠す。描き直すまでに元の比率へ戻って見えないよう、
+ * 終わりの値をfill: "forwards"で保ち、描き直してから外す。
+ * outはreconcile()が既に元の比率で描いた上に重ねるだけなので、終われば外れてよい
+ */
+function animateZoom(layout: TileNode, { direction, tileId }: ZoomAnimation): void {
+  const options: KeyframeAnimationOptions = {
+    duration: TILE_ANIMATION_MS,
+    easing: "ease-out",
+    fill: direction === "in" ? "forwards" : "none",
+  };
+  const keyframes = (zoomedOut: Keyframe, zoomedIn: Keyframe): Keyframe[] =>
+    direction === "in" ? [zoomedOut, zoomedIn] : [zoomedIn, zoomedOut];
+  const animations: Animation[] = [];
+  let node = layout;
+  while (node.kind === "split") {
+    const inFirst = findNode(node.first, tileId) !== undefined;
+    const [keptNode, hiddenNode] = inFirst ? [node.first, node.second] : [node.second, node.first];
+    const keptEl = tileNodeEl(keptNode);
+    const hiddenEl = tileNodeEl(hiddenNode);
+    const dividerEl = dividerElBySplitId.get(node.id);
+    if (!keptEl || !hiddenEl || !dividerEl) break;
+    const keptGrow = inFirst ? node.ratio : 1 - node.ratio;
+    // 計算値はvar(--tile-gap)を解決した長さになる。0pxとの間を補間できるよう実寸で渡す
+    const gap = getComputedStyle(dividerEl).flexBasis;
+    animations.push(
+      keptEl.animate(keyframes({ flexGrow: keptGrow }, { flexGrow: 1 }), options),
+      hiddenEl.animate(keyframes({ flexGrow: 1 - keptGrow }, { flexGrow: 0 }), options),
+      dividerEl.animate(keyframes({ flexBasis: gap }, { flexBasis: "0px" }), options),
+    );
+    node = keptNode;
+  }
+  if (direction === "out") {
+    if (animations.length > 0) trackTileAnimations(animations);
+    return;
+  }
+  const applyZoom = (): void => {
+    pendingZoomIn = null;
+    layoutZoomedTileId = tileId;
+    if (lastLayout) renderLayout(lastLayout, lastRenderedTabs);
+    for (const animation of animations) animation.cancel();
+  };
+  if (animations.length === 0) {
+    applyZoom();
+    return;
+  }
+  const cancel = trackTileAnimations(animations, applyZoom);
+  pendingZoomIn = {
+    tileId,
+    cancel: () => {
+      pendingZoomIn = null;
+      cancel();
+    },
+  };
+}
+
+function tileNodeEl(node: TileNode): HTMLElement | undefined {
+  return node.kind === "leaf" ? tileElByTileId.get(node.id) : splitElBySplitId.get(node.id);
 }
 
 function getOrCreateDivider(splitId: TileId): HTMLDivElement {
@@ -1967,11 +2099,11 @@ function ensureTerminalTabContent(tabId: TabId, tileContentEl: HTMLDivElement): 
     // ドラッグ中・ドラッグ確定直後（bun側のratio確定待ち）はスキップ。
     // 非アクティブタブ（display:none）はcontent-boxが0になり誤って2x2等のresizeを
     // 送ってしまうため、表示中でない限りスキップする（再表示時に正しいサイズで発火し直す）
-    // 分割アニメーション中も途中の大きさを送らず、終わったときにanimateSplitOpenが送る
+    // タイルのアニメーション中も途中の大きさを送らず、終わったときにtrackTileAnimationsが送る
     if (draggingSplitId || pendingSplitRatio || draggingSidebar) return;
     if (tabContentEl.style.display === "none") return;
-    if (runningSplitAnimations > 0) {
-      splitAnimationDeferredTabIds.add(tabId);
+    if (runningTileAnimations > 0) {
+      tileAnimationDeferredTabIds.add(tabId);
       return;
     }
     sendResize(tabId);
