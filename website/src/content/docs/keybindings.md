@@ -5,6 +5,10 @@ description: prefixキーのあとに押すキーバインドとデフォルト�
 
 niwatermのキー操作は**prefix方式**で行う。prefixキー（デフォルトは`ctrl+b`）を押して離し、続けてもう1つキーを押す。たとえば`ctrl+b`→`d`でタイルを左右に分割する。prefixキーを押したあとでやめたいときは`Escape`を押す。
 
+prefixキーを2回続けて押すと、prefixキーそのものをターミナルへ送る。ブラウザタブでページを操作しているときは、ページへ送る。prefixキーと同じキーをシェルやWebページでも使いたいときに使う（tmuxの`send-prefix`と同じ）。
+
+ブラウザタブでページを操作しているときも、prefixキーから始まるキー操作は使える。ただし、prefixなしで押せるキー（`noPrefix`）と、`repeat: true`のキーをprefixなしで続けて押す操作は、ページを操作しているあいだは使えない。
+
 コピーとペーストだけは、prefixなしで押せる。macOSは`cmd+c` / `cmd+v`、Windowsは`ctrl+shift+c` / `ctrl+shift+v`を使う。
 
 ## デフォルトのキー

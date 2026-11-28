@@ -59,6 +59,7 @@ import type {
 } from "../bun/workspace-manager";
 import { DOM_READY_PROBE_CODE, isDomReadyProbeLoaded } from "./browser-dom-ready-probe";
 import { buildExecBrowserJsScript } from "./browser-js-bridge";
+import { buildBrowserKeyForwardScript, parseBrowserKeyForwardMessage } from "./browser-key-forward";
 import {
   buildCustomViewBootstrapScript,
   buildCustomViewResolveScript,
@@ -782,7 +783,8 @@ const splitAnimationDeferredTabIds = new Set<TabId>();
 // bun側からのkeybindingsメッセージ到達前はデフォルトキーバインドにフォールバックする。
 // プラットフォーム別デフォルト（direct: Windowsのみコピー・ペーストを直接ショートカット化）の
 // 解決はbun側が行うため、ここではmacOS向けの値になる。configメッセージ到達時に正しいテーブルへ差し替わる
-let keybindResolver = createKeybindResolver(compileKeybindings(defaultKeybindings));
+let compiledKeybindings = compileKeybindings(defaultKeybindings);
+let keybindResolver = createKeybindResolver(compiledKeybindings);
 // 直近のrender()で受け取った全ワークスペースの一覧。サイドバーを開いた瞬間に再描画するため保持する
 let lastWorkspaces: WorkspaceListEntry[] = [];
 // bun側で解決されたシェルプロファイル一覧（configメッセージで受信）。+ボタン横のドロップダウンに表示する
@@ -1120,7 +1122,9 @@ const rpc = Electroview.defineRPC<NiwaRPC>({
         configSummary: ConfigSummary;
       }) => {
         hostRpcReplyReceived = true;
-        keybindResolver = createKeybindResolver(compileKeybindings(keybindings));
+        compiledKeybindings = compileKeybindings(keybindings);
+        keybindResolver = createKeybindResolver(compiledKeybindings);
+        reinjectBrowserKeyForward();
         lastKeybindingsConfig = keybindings;
         if (!noBoardEl.hidden) renderNoBoardContent();
         applyAppearance(appearance);
@@ -2002,6 +2006,57 @@ let browserUrlAutoFocusDeadlineMs = 0;
 /** 依頼してから新規ブラウザタブが描画されるまでの猶予(ms)。往復のRPC1回ぶんに足る長さにしておく */
 const BROWSER_URL_AUTO_FOCUS_WINDOW_MS = 2000;
 
+/** キー転送スクリプトを入れたOOPIF。設定のホットリロードでprefixが変わったら入れ直す */
+const keyForwardWebviews = new Set<WebviewTagElement>();
+
+/**
+ * OOPIFへprefixキーの転送スクリプトを入れる（browser-key-forward.ts）。
+ * dom-readyはロードのたびに発火するので、ページ遷移やリロードの後も入れ直される
+ */
+function attachBrowserKeyForward(webviewEl: WebviewTagElement): void {
+  webviewEl.on("dom-ready", () => {
+    keyForwardWebviews.add(webviewEl);
+    webviewEl.executeJavascript(buildBrowserKeyForwardScript(compiledKeybindings.prefix));
+  });
+}
+
+function reinjectBrowserKeyForward(): void {
+  const script = buildBrowserKeyForwardScript(compiledKeybindings.prefix);
+  for (const webviewEl of keyForwardWebviews) {
+    // Board切替などでDOMから外れたOOPIFは破棄済みなので、送らずに忘れる
+    if (!webviewEl.isConnected) {
+      keyForwardWebviews.delete(webviewEl);
+      continue;
+    }
+    webviewEl.executeJavascript(script);
+  }
+}
+
+/**
+ * OOPIFから転送されたキーをkeybindResolverへ通す。キー転送のメッセージでなければfalseを返し、
+ * 呼び出し元のhost-message処理を続けさせる。tabIdはブラウザタブから届いたときのそのタブ
+ * （サイドバーのcustomViewならnull）
+ */
+function handleBrowserKeyForwardMessage(tabId: TabId | null, detail: unknown): boolean {
+  const message = parseBrowserKeyForwardMessage(detail);
+  if (!message) return false;
+  if (message.kind === "reset") {
+    keybindResolver.reset();
+    statusBar.refreshMode();
+    return true;
+  }
+  // ページ内のクリックはmainviewへ届かず、別タイルのブラウザタブを触ってもフォーカス中タイルが
+  // 変わらない。タイル操作の対象を打鍵したタブに合わせるため、先にそのタイルへ移る
+  if (tabId !== null) {
+    const tileId = tileIdOfTab(tabId);
+    if (tileId !== null && tileId !== focusedTileId) focusTileLocally(tileId);
+  }
+  const result = keybindResolver.handleKeydown(message.event);
+  if (result.kind === "command") handleTileCommand(result.command);
+  statusBar.refreshMode();
+  return true;
+}
+
 /**
  * ブラウザタブ用の<electrobun-webview>とツールバー（戻る/進む/リロード/URL入力欄）を生成する。
  * リサイズはElectrobun側のOverlaySyncControllerがDOM位置に自動追従するため、
@@ -2053,6 +2108,7 @@ function ensureBrowserTabContent(tabId: TabId, tileContentEl: HTMLDivElement, ur
     }
   };
   webviewEl.on("dom-ready", handleDomReady);
+  attachBrowserKeyForward(webviewEl);
   // 初回ロードのドキュメントにElectrobunのpreload（イベントブリッジ）が入らないことがあり、
   // そうなるとdom-ready等のページ発のイベントが届かず、読み込み中のまま扱われ続ける
   // （詳細: docs/known-issues/electrobun-webview-first-document-misses-preload.md）。
@@ -2086,6 +2142,7 @@ function ensureBrowserTabContent(tabId: TabId, tileContentEl: HTMLDivElement, ur
   // execBrowserJsの結果送信を待ち受ける。host-message detailはbrowser-js-bridge.tsが
   // window.__electrobunEventBridge経由で送ってくる{requestId, ok, result|error}
   webviewEl.on("host-message", (e) => {
+    if (handleBrowserKeyForwardMessage(tabId, (e as CustomEvent).detail)) return;
     if (
       tabCustomViewId &&
       handleCustomViewCallMessage(webviewEl, tabCustomViewId, (e as CustomEvent).detail)
@@ -3202,6 +3259,10 @@ function ensureCustomViewPanel(viewId: string): void {
     webviewEl.syncDimensions(true);
   });
   attachCustomViewBridge(webviewEl, viewId);
+  attachBrowserKeyForward(webviewEl);
+  webviewEl.on("host-message", (e) => {
+    handleBrowserKeyForwardMessage(null, (e as CustomEvent).detail);
+  });
   sidebarCustomViewEl.appendChild(webviewEl);
   customViewPanelById.set(viewId, { webviewEl, url: view.url });
 }
@@ -4206,6 +4267,14 @@ document.addEventListener("keydown", (e) => {
     // prefix入力後の2打目キー待ち・Escapeキャンセル・未割当キーの破棄など。
     // PTYには何も送らない（result.kind === "passthrough"の場合のみ下へ進む）
     e.preventDefault();
+    return;
+  }
+  if (result.kind === "sendPrefix") {
+    // コピーモード中はPTYへ打鍵を流さないので、prefixも送らない
+    e.preventDefault();
+    if (!currentTabId || copyModeTabIds.has(currentTabId)) return;
+    const bytes = keyToBytes(e);
+    if (bytes !== null) sendMessage("input", { tabId: currentTabId, data: bytes });
     return;
   }
 

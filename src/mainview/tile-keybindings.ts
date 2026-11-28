@@ -91,6 +91,9 @@ export type KeydownResult =
   // prefix待ち状態への遷移・2打目キー入力・Escapeキャンセルなど、niwatermが処理を握った
   // （呼び出し側はpreventDefaultし、PTYへは何も送らない）
   | { kind: "consumed" }
+  // 2打目キー待ち中にもう一度prefixが押された（tmuxのsend-prefix相当）。
+  // 呼び出し側はこのkeydown自体をターミナル（ブラウザタブならページ）へ渡す
+  | { kind: "sendPrefix" }
   // niwatermのキーバインドに該当しない、通常のターミナル入力
   | { kind: "passthrough" };
 
@@ -445,6 +448,10 @@ export function createKeybindResolver(
     if (awaitingSecondKey) {
       if (MODIFIER_KEY_NAMES.has(e.key)) return { kind: "consumed" };
       awaitingSecondKey = false;
+      if (matchesPrefix(e)) {
+        repeatDeadline = null;
+        return { kind: "sendPrefix" };
+      }
       if (e.key === "Escape") {
         repeatDeadline = null;
         return { kind: "consumed" };

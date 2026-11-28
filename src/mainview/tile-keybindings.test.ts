@@ -422,6 +422,19 @@ describe("createKeybindResolver（デフォルトキーバインド・prefix方�
     expect(resolver.isAwaitingSecondKey()).toBe(false);
   });
 
+  test("prefixを2回押すとsendPrefixになり、同じキー本体の2打目バインド（b）より優先される", () => {
+    const resolver = createKeybindResolver(compileKeybindings(defaultKeybindings));
+    resolver.handleKeydown(prefix());
+    expect(resolver.handleKeydown(prefix())).toEqual({ kind: "sendPrefix" });
+    expect(resolver.isAwaitingSecondKey()).toBe(false);
+    // ctrlを伴わない2打目のbは従来どおりtoggle-sidebar
+    resolver.handleKeydown(prefix());
+    expect(resolver.handleKeydown(key("b"))).toEqual({
+      kind: "command",
+      command: { type: "toggleSidebar" },
+    });
+  });
+
   test("prefix待ち中の修飾キー単体（Shift等）は無視され、待ち状態が維持される", () => {
     const resolver = createKeybindResolver(compileKeybindings(defaultKeybindings));
     resolver.handleKeydown(prefix());
