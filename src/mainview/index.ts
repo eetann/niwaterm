@@ -94,7 +94,11 @@ import {
 import { CommandTemplateDialog } from "./react/command-template-dialog";
 import { ConfigDialog } from "./react/config-dialog";
 import { NoBoard } from "./react/no-board";
-import { ConfirmDialog } from "./react/confirm-dialog";
+import {
+  ConfirmDialog,
+  type ConfirmDialogChecked,
+  type ConfirmDialogOption,
+} from "./react/confirm-dialog";
 import { DomTooltip } from "./react/dom-tooltip";
 import { PhasePicker } from "./react/phase-picker";
 import { PopupToolbar } from "./react/popup-toolbar";
@@ -443,7 +447,8 @@ let confirmDialogOpen = false;
 let confirmDialogTitle = "";
 let confirmDialogDescription: string | undefined;
 let confirmDialogDanger = false;
-let confirmDialogOnConfirm: (() => void) | null = null;
+let confirmDialogOptions: ConfirmDialogOption[] | undefined;
+let confirmDialogOnConfirm: ((checked: ConfirmDialogChecked) => void) | null = null;
 
 function renderConfirmDialog(): void {
   updateWebviewOverlayVisibility();
@@ -453,10 +458,11 @@ function renderConfirmDialog(): void {
       title: confirmDialogTitle,
       description: confirmDialogDescription,
       danger: confirmDialogDanger,
-      onConfirm: () => {
+      options: confirmDialogOptions,
+      onConfirm: (checked: ConfirmDialogChecked) => {
         const onConfirm = confirmDialogOnConfirm;
         closeConfirmDialog();
-        onConfirm?.();
+        onConfirm?.(checked);
       },
       onCancel: () => closeConfirmDialog(),
     }),
@@ -466,6 +472,7 @@ function renderConfirmDialog(): void {
 function closeConfirmDialog(): void {
   confirmDialogOpen = false;
   confirmDialogDanger = false;
+  confirmDialogOptions = undefined;
   confirmDialogOnConfirm = null;
   renderConfirmDialog();
   imeEl.focus({ preventScroll: true });
@@ -474,12 +481,14 @@ function closeConfirmDialog(): void {
 function openConfirmDialog(
   title: string,
   description: string | undefined,
-  onConfirm: () => void,
+  onConfirm: (checked: ConfirmDialogChecked) => void,
   danger = false,
+  options?: ConfirmDialogOption[],
 ): void {
   confirmDialogTitle = title;
   confirmDialogDescription = description;
   confirmDialogDanger = danger;
+  confirmDialogOptions = options;
   confirmDialogOnConfirm = onConfirm;
   confirmDialogOpen = true;
   renderConfirmDialog();
@@ -2932,6 +2941,7 @@ function renderSidebar(
       onApplyBoardLayout: applySidebarBoardLayout,
       onClearBoardStartup: clearSidebarBoardStartup,
       onSetBoardWorktree: openSetBoardWorktreeDialog,
+      onRemoveBoardWorktree: confirmRemoveBoardWorktree,
       onMoveWorkspace: moveSidebarWorkspace,
       onMoveBoard: moveSidebarBoard,
       onMoveBoardToWorkspace: requestMoveBoardToWorkspace,
@@ -3293,6 +3303,45 @@ function openSetBoardWorktreeDialog(boardId: BoardId): void {
     (path) => {
       sendMessage("setBoardWorktreePath", { boardId, path });
     },
+  );
+}
+
+/** パスの末尾の名前。webviewにはnode:pathが無く、Windowsのパスも来るので両方の区切りで切る */
+function pathBasename(path: string): string {
+  return (
+    path
+      .replace(/[\\/]+$/, "")
+      .split(/[\\/]/)
+      .pop() ?? path
+  );
+}
+
+/**
+ * サイドバーからのワークツリー削除の確認。実行はポップアップで`niwa worktree remove`を走らせるので、
+ * 消せなかった理由やフックの出力はそこで読める
+ */
+function confirmRemoveBoardWorktree(boardId: BoardId, worktreePath: string): void {
+  openConfirmDialog(
+    `ワークツリー「${pathBasename(worktreePath)}」を削除しますか？`,
+    `${worktreePath} をポップアップのniwa worktree removeで削除し、このワークツリーのBoardも閉じます。`,
+    (checked) => {
+      sendMessage("removeBoardWorktree", {
+        boardId,
+        deleteBranch: checked["deleteBranch"] === true,
+        force: checked["force"] === true,
+      });
+    },
+    true,
+    [
+      // ワークツリーを消すのは作業を終えた時なので、ブランチも一緒に片付けるのを初期値にする
+      { id: "deleteBranch", label: "ブランチも削除する", shortcut: "b", defaultChecked: true },
+      {
+        id: "force",
+        label: "強制的に削除する",
+        description: "未コミットの変更・未pushのコミット・ロックがあっても削除します",
+        shortcut: "f",
+      },
+    ],
   );
 }
 

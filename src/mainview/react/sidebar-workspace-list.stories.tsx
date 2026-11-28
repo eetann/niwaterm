@@ -89,6 +89,7 @@ const meta = {
     onApplyBoardLayout: fn(),
     onClearBoardStartup: fn(),
     onSetBoardWorktree: fn(),
+    onRemoveBoardWorktree: fn(),
     onMoveWorkspace: fn(),
     onMoveBoard: fn(),
     onMoveBoardToWorkspace: fn(),

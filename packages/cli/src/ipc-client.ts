@@ -608,6 +608,8 @@ export interface ResolvedTarget {
   boardId: BoardId;
   tileId: TileId;
   tabId: TabId;
+  /** tabIdがポップアップのタブか。ポップアップはBoardに属さず、boardIdはアクティブBoardを指す */
+  popup: boolean;
 }
 
 export type ResolveTargetResult =
@@ -650,6 +652,7 @@ export async function resolveTarget(
           boardId: body.boardId,
           tileId: body.tileId,
           tabId: body.tabId,
+          popup: body.popup === true,
         },
       };
     }

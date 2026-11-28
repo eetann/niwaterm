@@ -76,6 +76,11 @@ export interface SidebarWorkspaceListProps {
   onClearBoardStartup: (boardId: BoardId) => void;
   /** Board行の右クリックからのワークツリー紐づけの変更。入力ダイアログはindex.ts側が出す */
   onSetBoardWorktree: (boardId: BoardId) => void;
+  /**
+   * Board行の右クリックからの、紐づくワークツリーの削除。確認ダイアログと実行（ポップアップで
+   * `niwa worktree remove`を走らせる）はindex.ts側が行う
+   */
+  onRemoveBoardWorktree: (boardId: BoardId, worktreePath: string) => void;
   /** ワークスペース見出しのD&Dによる並び替え。toIndexは0始まりの移動先（bun側のmoveWorkspaceへそのまま渡る） */
   onMoveWorkspace: (workspaceId: WorkspaceId, toIndex: number) => void;
   /** Board行のD&Dによる並び替え。toIndexは所属ワークスペース内での0始まりの移動先 */
@@ -227,6 +232,7 @@ export function SidebarWorkspaceList({
   onApplyBoardLayout,
   onClearBoardStartup,
   onSetBoardWorktree,
+  onRemoveBoardWorktree,
   onMoveWorkspace,
   onMoveBoard,
   onMoveBoardToWorkspace,
@@ -798,6 +804,7 @@ export function SidebarWorkspaceList({
           <ContextMenuItem onSelect={() => onSetBoardWorktree(board.boardId)}>
             ワークツリーを設定
           </ContextMenuItem>
+          {board.worktreePath !== null && renderRemoveWorktreeItem(board, board.worktreePath)}
           {renderBoardPhaseMenu(board)}
           {renderStartupLayoutMenu(board)}
           {renderBoardResumeMenu(board)}
@@ -810,6 +817,27 @@ export function SidebarWorkspaceList({
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
+    );
+  }
+
+  /**
+   * 削除はアクティブなワークスペースのポップアップで走らせるため、ポップアップが既に開いていると
+   * 実行できない。ディレクトリが消えているワークツリーは`git worktree prune`の領分なので出さない
+   */
+  function renderRemoveWorktreeItem(board: SidebarBoardItem, worktreePath: string) {
+    if (board.worktreeMissing) return null;
+    const popupBusy = workspaces.some((w) => w.active && w.popup !== null);
+    return (
+      <ContextMenuItem
+        variant="destructive"
+        disabled={popupBusy}
+        onSelect={() => onRemoveBoardWorktree(board.boardId, worktreePath)}
+      >
+        ワークツリーを削除
+        {popupBusy && (
+          <span className="ml-auto text-xs text-muted-foreground">ポップアップを閉じてから</span>
+        )}
+      </ContextMenuItem>
     );
   }
 

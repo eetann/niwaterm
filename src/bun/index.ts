@@ -128,6 +128,7 @@ import {
 } from "./window-state";
 import { loadUiState, saveUiState, uiStateFilePath } from "./ui-state";
 import { createWindowManager, type WindowId, type WindowOps } from "./window-manager";
+import { buildWorktreeRemoveInvocation } from "./worktree-remove-command";
 import type { AppRenderState, BoardId, WorkspaceId } from "./workspace-manager";
 
 // macOSではメニューが無いとCmd+C/Cmd+V等のkey equivalentがWebViewに届かないため、標準メニューを設定する。
@@ -296,6 +297,11 @@ export type NiwaRPC = {
        * pathは入力欄の生の値（相対パス可。空文字列とnullは紐づけ解除）で、絶対パスへの解決はbun側で行う
        */
       setBoardWorktreePath: { boardId: BoardId; path: string | null };
+      /**
+       * サイドバーの右クリックからの、Boardに紐づくワークツリーの削除。webview側で確認を取ってから送る。
+       * 結果を読めるよう、`niwa worktree remove`を終了後も閉じないポップアップで実行する
+       */
+      removeBoardWorktree: { boardId: BoardId; deleteBranch: boolean; force: boolean };
       /**
        * サイドバーの右クリック・set-board-phase:<id>アクションからの作業フェーズの切り替え。
        * phaseはboard.phasesのidか任意の文字列で、nullは解除
@@ -1758,6 +1764,33 @@ function createWindowRpc(windowId: WindowId) {
                   windowManager.getBoardFocusedShell(boardId),
                 );
           windowManager.setBoardWorktreePath(boardId, resolved);
+        },
+        removeBoardWorktree: ({
+          boardId,
+          deleteBranch,
+          force,
+        }: {
+          boardId: BoardId;
+          deleteBranch: boolean;
+          force: boolean;
+        }) => {
+          const worktreePath = windowManager.getBoardWorktreePath(boardId);
+          if (worktreePath === null) {
+            console.log(`[bun] board has no worktree; ignoring removeBoardWorktree (${boardId})`);
+            return;
+          }
+          const invocation = buildWorktreeRemoveInvocation(APP_VARIANT, worktreePath, {
+            deleteBranch,
+            force,
+          });
+          if (!invocation) {
+            console.log(
+              `[bun] cannot quote worktree path; ignoring removeBoardWorktree (${worktreePath})`,
+            );
+            return;
+          }
+          const tabId = windowManager.openPopup({ ...invocation, holdOnExit: true }, windowId);
+          if (!tabId) console.log("[bun] a popup is already open; ignoring removeBoardWorktree");
         },
         applyBoardLayout: ({
           boardId,

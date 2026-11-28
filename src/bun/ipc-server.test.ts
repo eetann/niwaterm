@@ -262,6 +262,7 @@ describe("GET /resolve-target", () => {
       boardId,
       tileId: firstTileId,
       tabId: firstTabId,
+      popup: false,
     });
     expect(mgr.getFocusedTileId()).not.toBe(firstTileId);
   });
@@ -282,6 +283,7 @@ describe("GET /resolve-target", () => {
       boardId,
       tileId: split?.tileId,
       tabId: split?.tabId,
+      popup: false,
     });
   });
 
@@ -308,7 +310,7 @@ describe("GET /resolve-target", () => {
       unix: socketPath,
     });
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ ok: true, tileId, tabId: popupTabId });
+    expect(await res.json()).toMatchObject({ ok: true, tileId, tabId: popupTabId, popup: true });
   });
 
   test("非アクティブなワークスペースのtabIdでも、そのタブ側のワークスペースを返す", async () => {

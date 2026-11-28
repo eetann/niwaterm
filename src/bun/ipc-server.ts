@@ -936,7 +936,10 @@ function buildApp(
         ? scopeTabId
         : workspaceManager.getActiveTabId(tileId);
     if (!tabId) return c.json({ ok: false, error: `active tab not found in tile: ${tileId}` }, 404);
-    return c.json({ ok: true, workspaceId, boardId, tileId, tabId });
+    // ポップアップはワークスペース直下に居てBoardに属さない。boardIdはアクティブBoardを
+    // 埋めているだけなので、呼び出し側が「自分のBoard」と取り違えないよう区別して返す
+    const popup = location === null && tabId === scopeTabId;
+    return c.json({ ok: true, workspaceId, boardId, tileId, tabId, popup });
   });
 
   // `niwa tab show`用。/resolve-targetと違い、見つからないtabIdをフォールバックせず404にする

@@ -39,3 +39,22 @@ export const LongDescription: Story = {
       "Board 1の既存タブ・プロセスはすべて閉じられます。次回の起動時もこのプリセットで組み直します。このプリセットは /home/user/projects/example/.niwaterm/config.ts で定義されているため、起動のたびにこのファイルが評価され、プリセットのcommandが実行されます。信頼できるリポジトリでのみ許可してください。",
   },
 };
+
+/** 実行と一緒に選ばせるオプション付き（サイドバーからのワークツリー削除） */
+export const WithOptions: Story = {
+  args: {
+    title: "ワークツリー「feat-x」を削除しますか？",
+    description:
+      "ポップアップでniwa worktree removeを実行します。削除できたら、このワークツリーのBoardも閉じます。",
+    danger: true,
+    options: [
+      { id: "deleteBranch", label: "ブランチも削除する", shortcut: "b", defaultChecked: true },
+      {
+        id: "force",
+        label: "強制的に削除する",
+        description: "未コミットの変更・未pushのコミットがあっても削除します",
+        shortcut: "f",
+      },
+    ],
+  },
+};

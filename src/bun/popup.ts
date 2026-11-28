@@ -40,6 +40,11 @@ export interface OpenPopupOptions {
    * UI描画自体はPTY（画面）にそのまま残る
    */
   captureStdout?: boolean;
+  /**
+   * trueかつcommand指定時、commandが終わっても閉じずに終了コードを画面へ出し、次のキー入力で閉じる
+   * （tmuxの`display-popup`を`-E`無しで開いた時と同じ）。結果を読ませたいコマンド向け
+   */
+  holdOnExit?: boolean;
   /** 表示サイズ（1〜100のパーセント）。省略時はCSS側の既定値に従う */
   width?: number;
   height?: number;
@@ -102,6 +107,8 @@ export function createPopup(opts: PopupOptions) {
   let closeWaiters: Array<(output: string | undefined) => void> = [];
   // captureStdout指定時、commandの標準出力のリダイレクト先（close時に読み込んで削除する）
   let captureFile: string | null = null;
+  // holdOnExitで開いたコマンドが終わり、次のキー入力で閉じるのを待っている状態
+  let exited = false;
 
   function reset(): void {
     tabId = null;
@@ -115,6 +122,7 @@ export function createPopup(opts: PopupOptions) {
     vars.clear();
     pendingOpts = null;
     pendingInherited = null;
+    exited = false;
   }
 
   /**
@@ -148,7 +156,15 @@ export function createPopup(opts: PopupOptions) {
       },
       maxScrollback: opts.getMaxScrollback?.(),
       onOutput: () => opts.onDirty(),
-      onExit: () => close(),
+      onExit: (code) => {
+        if (!popupOpts.holdOnExit || popupOpts.command === undefined) {
+          close();
+          return;
+        }
+        exited = true;
+        const reason = code === null ? "シグナルで終了" : `exit code ${code}`;
+        session?.showNotice(`\r\n[終了しました (${reason})。何かキーを押すと閉じます]\r\n`);
+      },
       onPwdChanged: (cwd) => vars.set("cwd", cwd),
     });
   }
@@ -285,6 +301,10 @@ export function createPopup(opts: PopupOptions) {
   }
 
   function handleInput(data: string): void {
+    if (exited) {
+      close();
+      return;
+    }
     session?.write(data);
   }
 

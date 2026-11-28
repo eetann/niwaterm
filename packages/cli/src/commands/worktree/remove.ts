@@ -54,13 +54,14 @@ async function blockedReasons(repoRoot: string, targets: WorktreeEntry[]): Promi
 /**
  * このCLIを実行しているタブが属するBoard。分からなければnull。
  * `NIWATERM_TAB_ID`が無いまま解決させるとアクティブなBoardが返るため、環境変数がある場合だけ問う
- * （niwatermの外から実行した場合は閉じてもCLIが死なないので、除外してはいけない）
+ * （niwatermの外から実行した場合は閉じてもCLIが死なないので、除外してはいけない）。
+ * ポップアップはワークスペース単位でBoardを閉じても残るため、ポップアップから実行した場合もnull
  */
 async function selfBoardId(endpoint: IpcEndpoint): Promise<string | null> {
   const tabId = process.env["NIWATERM_TAB_ID"];
   if (tabId === undefined) return null;
   const resolved = await resolveTarget(endpoint, tabId);
-  return resolved.ok ? resolved.target.boardId : null;
+  return resolved.ok && !resolved.target.popup ? resolved.target.boardId : null;
 }
 
 /**
