@@ -26,6 +26,7 @@ function boardEntry(overrides: Partial<BoardStatusEntry> = {}): BoardStatusEntry
     name: null,
     autoName: "repo",
     zoomedTileId: "tile-2",
+    autoZoomTabIds: ["tab-2"],
     startup: { preset: "dev", restoreMode: "layout", projectRoot: "/repo" },
     worktreePath: null,
     phase: null,
@@ -87,6 +88,7 @@ describe("buildListTree", () => {
         cwd: "/repo",
         url: null,
         exited: false,
+        autoZoom: false,
         vars: { cwd: "/repo", branch: "main" },
       },
       {
@@ -98,6 +100,7 @@ describe("buildListTree", () => {
         cwd: null,
         url: "https://example.com",
         exited: false,
+        autoZoom: true,
         vars: {},
       },
       {
@@ -109,6 +112,7 @@ describe("buildListTree", () => {
         cwd: null,
         url: null,
         exited: true,
+        autoZoom: false,
         vars: {},
       },
     ]);

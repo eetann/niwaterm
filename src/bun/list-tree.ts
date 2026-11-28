@@ -27,6 +27,7 @@ function toLayoutNode(node: TileNode): NiwaListLayoutNode {
 function toBoard(board: BoardStatusEntry): NiwaListBoard {
   const tiles: NiwaListTile[] = [];
   const tabs: NiwaListTab[] = [];
+  const autoZoomTabIds = new Set(board.autoZoomTabIds);
   for (const leaf of listLeaves(board.layout)) {
     tiles.push({
       id: leaf.id,
@@ -48,6 +49,7 @@ function toBoard(board: BoardStatusEntry): NiwaListBoard {
         cwd: vars["cwd"] ?? null,
         url: kind?.kind === "browser" ? kind.url : null,
         exited: kind?.kind === "terminal" ? kind.exited : false,
+        autoZoom: autoZoomTabIds.has(tabId),
         vars: { ...vars },
       });
     }

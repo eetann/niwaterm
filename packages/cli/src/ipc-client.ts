@@ -537,6 +537,7 @@ export interface ListTreeTab {
   cwd: string | null;
   url: string | null;
   exited: boolean;
+  autoZoom: boolean;
   vars: Record<string, string>;
 }
 
@@ -1422,6 +1423,17 @@ export function focusDirection(
   direction: FocusDirection,
 ): Promise<FocusDirectionResult> {
   return postJson(endpoint, "/focus-direction", { direction });
+}
+
+export type SetTabAutoZoomResult = { ok: true } | { ok: false; error: string };
+
+/** フォーカスしている間だけタイルをズームするかを切り替える（tab auto-zoom set/clear・tab new --auto-zoom） */
+export function setTabAutoZoom(
+  endpoint: IpcEndpoint,
+  tabId: TabId,
+  enabled: boolean,
+): Promise<SetTabAutoZoomResult> {
+  return postJson(endpoint, "/tab-auto-zoom", { tabId, enabled });
 }
 
 export type ZoomTileResult = { ok: true; zoomed: boolean } | { ok: false; error: string };

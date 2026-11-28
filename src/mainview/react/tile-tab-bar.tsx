@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import {
   ContextMenu,
   ContextMenuContent,
+  ContextMenuCheckboxItem,
   ContextMenuItem,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
@@ -27,6 +28,8 @@ export interface TileTabBarTabItem {
   label: string;
   /** ベルが鳴ったまま未読か。そのタブを表示した時点で解除される */
   bell: boolean;
+  /** フォーカスしている間だけタイルをズームするタブか */
+  autoZoom: boolean;
 }
 
 /** タブD&D移動用のdataTransfer MIMEタイプ。mainview/index.ts側のドロップハンドラと共有する */
@@ -56,6 +59,7 @@ export interface TileTabBarProps {
   onRequestTerminalFocus: () => void;
   onRenameTab: (tabId: TabId, name: string) => void;
   onToggleZoom: () => void;
+  onSetAutoZoom: (tabId: TabId, enabled: boolean) => void;
   /**
    * メニューを開いている・名前を編集している間だけtrue。オーバーレイ表示のタブバー
    * （タブ1つのタイル）を、マウスがタイル上端から離れても消さないための通知
@@ -103,6 +107,7 @@ export function TileTabBar({
   onRequestTerminalFocus,
   onRenameTab,
   onToggleZoom,
+  onSetAutoZoom,
   onInteractiveChange,
 }: TileTabBarProps) {
   // 名前編集中のタブ。確定はEnterのみ、Escapeまたはフォーカス喪失時は変更を破棄する
@@ -234,6 +239,12 @@ export function TileTabBar({
                   <ContextMenuItem onSelect={onToggleZoom}>
                     {zoomed ? "ズームを解除" : "ズーム表示"}
                   </ContextMenuItem>
+                  <ContextMenuCheckboxItem
+                    checked={tab.autoZoom}
+                    onCheckedChange={(checked) => onSetAutoZoom(tab.tabId, checked)}
+                  >
+                    フォーカス時にズーム
+                  </ContextMenuCheckboxItem>
                 </ContextMenuContent>
               </ContextMenu>
             ),

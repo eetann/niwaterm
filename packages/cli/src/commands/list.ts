@@ -80,7 +80,8 @@ function layoutLines(
     const exited = tab.exited ? ` ${palette.alert("(exited)")}` : "";
     lines.push(
       `${indent}  ${tab.id}${nameSuffix(tab.name, palette)}` +
-        `${stateSuffix(tab.active, "active", palette)}${url}${exited}`,
+        `${stateSuffix(tab.active, "active", palette)}` +
+        `${stateSuffix(tab.autoZoom, "auto-zoom", palette)}${url}${exited}`,
     );
   }
   return lines;

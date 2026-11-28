@@ -24,6 +24,7 @@ function tab(id: string, tileId: string, overrides: Partial<ListTreeTab> = {}): 
     cwd: null,
     url: null,
     exited: false,
+    autoZoom: false,
     vars: {},
     ...overrides,
   };

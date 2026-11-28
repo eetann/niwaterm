@@ -759,6 +759,7 @@ let lastLayout: TileNode | null = null;
 let lastTabNames: Record<TabId, string> = {};
 // ベルが鳴ったまま未読のタブ。タブバーの印に使う
 let lastBellTabIds: Set<TabId> = new Set();
+let lastAutoZoomTabIds: Set<TabId> = new Set();
 // ワークスペース切替（Cmd+Option+]/[）の次/前の対象を解決するために保持する
 let activeWorkspaceId: WorkspaceId | null = null;
 let workspaceIds: WorkspaceId[] = [];
@@ -1054,6 +1055,7 @@ const rpc = Electroview.defineRPC<NiwaRPC>({
         lastLayout = activeBoard.layout;
         lastTabNames = activeBoard.tabNames;
         lastBellTabIds = new Set(activeBoard.bellTabIds);
+        lastAutoZoomTabIds = new Set(activeBoard.autoZoomTabIds);
         // reconcile()がzoomedTileIdをモジュールスコープ変数から直接参照するため、
         // renderLayout()より前に確定させる必要がある（後回しにすると常に1render分古い
         // ズーム状態でreconcileしてしまい、ズーム切り替えの反映が一拍遅れて見た目が壊れる）
@@ -1725,6 +1727,7 @@ function renderNoBoard(): void {
   lastLayout = null;
   lastTabNames = {};
   lastBellTabIds = new Set();
+  lastAutoZoomTabIds = new Set();
   zoomedTileId = null;
   pendingZoomIn?.cancel();
   pendingClose?.cancel();
@@ -2711,12 +2714,15 @@ function renderTileTabBar(tileId: TileId): void {
     tabId,
     label: lastTabNames[tabId] || String(index + 1),
     bell: lastBellTabIds.has(tabId),
+    autoZoom: lastAutoZoomTabIds.has(tabId),
   }));
   const zoomed = zoomedTileId === tileId;
   const newTabShortcut = shortcutLabelForAction("new-tab");
   const newBrowserTabShortcut = shortcutLabelForAction("new-browser-tab");
   let key = `${shellProfilesVersion}\u0000${newTabShortcut}\u0000${newBrowserTabShortcut}\u0000${leaf.activeTabId}\u0000${zoomed}`;
-  for (const tab of tabs) key += `\u0000${tab.tabId}\u0001${tab.label}\u0001${tab.bell}`;
+  for (const tab of tabs) {
+    key += `\u0000${tab.tabId}\u0001${tab.label}\u0001${tab.bell}\u0001${tab.autoZoom}`;
+  }
   root.renderIfChanged(key, () =>
     createElement(TileTabBar, {
       tileId,
@@ -2754,6 +2760,9 @@ function renderTileTabBar(tileId: TileId): void {
       onToggleZoom: () => {
         focusTileLocally(tileId);
         sendMessage("toggleZoomTile", { tileId });
+      },
+      onSetAutoZoom: (tabId, enabled) => {
+        sendMessage("setTabAutoZoom", { tabId, enabled });
       },
       onInteractiveChange: (active: boolean) => {
         if (active) tabBarPinnedTileIds.add(tileId);

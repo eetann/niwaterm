@@ -1352,6 +1352,112 @@ describe("toggleZoomTile", () => {
     expect(ws.snapshot().focusedTileId).not.toBe(firstTileId);
     expect(ws.snapshot().zoomedTileId).toBeNull();
   });
+
+  describe("setTabAutoZoom（フォーカス中だけタイルをズームするタブ）", () => {
+    function setupTwoTiles() {
+      const { factory } = createFakeSessionFactory();
+      const ws = createBoard(baseOpts({ createSession: factory }));
+      const firstTileId = (ws.snapshot().layout as TileLeaf).id;
+      const firstTabId = (ws.snapshot().layout as TileLeaf).activeTabId;
+      const split = ws.splitTile(firstTileId, "vertical");
+      const secondTileId = split?.tileId as string;
+      return { ws, firstTileId, firstTabId, secondTileId };
+    }
+
+    test("フォーカス中のタブに付けるとその場でズームし、外すと解除する", () => {
+      const { ws, firstTileId, firstTabId } = setupTwoTiles();
+      ws.focusTile(firstTileId);
+
+      expect(ws.setTabAutoZoom(firstTabId, true)).toBe(true);
+      expect(ws.snapshot().zoomedTileId).toBe(firstTileId);
+      expect(ws.snapshot().autoZoomTabIds).toEqual([firstTabId]);
+
+      ws.setTabAutoZoom(firstTabId, false);
+      expect(ws.snapshot().zoomedTileId).toBeNull();
+      expect(ws.snapshot().autoZoomTabIds).toEqual([]);
+    });
+
+    test("別タイルへ移ると解除し、戻るとまたズームする", () => {
+      const { ws, firstTileId, firstTabId, secondTileId } = setupTwoTiles();
+      ws.setTabAutoZoom(firstTabId, true);
+      expect(ws.snapshot().zoomedTileId).toBeNull();
+
+      ws.focusTile(firstTileId);
+      expect(ws.snapshot().zoomedTileId).toBe(firstTileId);
+
+      ws.focusTile(secondTileId);
+      expect(ws.snapshot().zoomedTileId).toBeNull();
+
+      ws.focusDirection("left");
+      expect(ws.snapshot().zoomedTileId).toBe(firstTileId);
+    });
+
+    test("同じタイル内で別タブへ切り替えると解除し、戻すとまたズームする", () => {
+      const { ws, firstTileId, firstTabId } = setupTwoTiles();
+      ws.focusTile(firstTileId);
+      ws.setTabAutoZoom(firstTabId, true);
+      const otherTabId = ws.newTab(firstTileId) as string;
+      expect(ws.snapshot().zoomedTileId).toBeNull();
+
+      ws.switchTab(firstTileId, firstTabId);
+      expect(ws.snapshot().zoomedTileId).toBe(firstTileId);
+
+      ws.switchTab(firstTileId, otherTabId);
+      expect(ws.snapshot().zoomedTileId).toBeNull();
+    });
+
+    test("自動ズーム中に手動で解除したら、フォーカスが動くまで掛け直さない", () => {
+      const { ws, firstTileId, firstTabId } = setupTwoTiles();
+      ws.focusTile(firstTileId);
+      ws.setTabAutoZoom(firstTabId, true);
+
+      ws.toggleZoomTile(firstTileId);
+      expect(ws.snapshot().zoomedTileId).toBeNull();
+      ws.setTabName(firstTabId, "rrmap");
+      expect(ws.snapshot().zoomedTileId).toBeNull();
+    });
+
+    test("手動で掛けたズームは、フラグ付きのタブから離れても解除しない", () => {
+      const { ws, firstTileId, firstTabId } = setupTwoTiles();
+      ws.focusTile(firstTileId);
+      ws.setTabAutoZoom(firstTabId, true);
+      // 手動で一度外して掛け直すと、自動ズームの管理から外れる
+      ws.toggleZoomTile(firstTileId);
+      ws.toggleZoomTile(firstTileId);
+      expect(ws.snapshot().zoomedTileId).toBe(firstTileId);
+
+      ws.newTab(firstTileId);
+      expect(ws.snapshot().zoomedTileId).toBe(firstTileId);
+    });
+
+    test("存在しないtabIdはfalseを返す", () => {
+      const { ws } = setupTwoTiles();
+      expect(ws.setTabAutoZoom("not-found", true)).toBe(false);
+    });
+
+    test("永続化対象に含まれ、復元したタブへフォーカスしていれば起動時からズームする", () => {
+      const { ws, firstTabId } = setupTwoTiles();
+      ws.setTabAutoZoom(firstTabId, true);
+      expect(ws.getPersistableTabs()[firstTabId]?.autoZoom).toBe(true);
+
+      const { factory } = createFakeSessionFactory();
+      const initialTree: TileNode = {
+        kind: "leaf",
+        id: "tile-restored-1",
+        tabIds: ["tab-restored-1"],
+        activeTabId: "tab-restored-1",
+      };
+      const restoredMeta: RestoredTreeMeta = {
+        tabMeta: new Map<string, PersistedTab>([
+          ["tab-restored-1", { kind: "browser", url: "http://localhost:3000", autoZoom: true }],
+        ]),
+        tileNames: new Map(),
+        focusedTileId: null,
+      };
+      const restored = createBoard(baseOpts({ createSession: factory, initialTree, restoredMeta }));
+      expect(restored.snapshot().zoomedTileId).toBe("tile-restored-1");
+    });
+  });
 });
 
 describe("タブ変数(setTabVar/getTabVar/listTabVars)", () => {

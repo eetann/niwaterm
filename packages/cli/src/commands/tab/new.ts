@@ -1,6 +1,6 @@
 import { define } from "gunshi";
 import { failAndExit } from "../../cli-error";
-import { resolveIpcEndpoint, newTab } from "../../ipc-client";
+import { resolveIpcEndpoint, newTab, setTabAutoZoom } from "../../ipc-client";
 import { createTargetResolver } from "../../resolve-target";
 
 export default define({
@@ -40,6 +40,11 @@ export default define({
       description:
         "作成するターミナルタブの作業ディレクトリ（省略時は対象タイルのアクティブタブが実際にいるディレクトリ。シェル統合が未導入等で不明な場合はOS標準。--shellと併用可、--url・--custom-viewとは同時指定不可）",
     },
+    "auto-zoom": {
+      type: "boolean",
+      description:
+        "指定すると、フォーカスしている間だけタイルをズームするタブとして作成する（niwaterm tab auto-zoom setと同じ）",
+    },
   },
   run: async (ctx) => {
     const exclusiveFlags = [
@@ -72,6 +77,14 @@ export default define({
     );
     if (!result.ok) {
       failAndExit(`tab newに失敗しました: ${result.error}`);
+    }
+    if (ctx.values["auto-zoom"]) {
+      const autoZoom = await setTabAutoZoom(endpoint, result.tabId, true);
+      if (!autoZoom.ok) {
+        failAndExit(
+          `tab newに失敗しました: タブは作成したが自動ズームを設定できませんでした: ${autoZoom.error}`,
+        );
+      }
     }
     console.log(`tab: ${result.tabId}`);
   },

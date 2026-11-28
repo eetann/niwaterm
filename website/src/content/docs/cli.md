@@ -28,6 +28,7 @@ niwatermは、`niwa`コマンド（CLI）からも操作できる。タイルを
 | `tab capture`                                               | タブの画面の内容をテキストで取る                                    | [基本のコマンド](/niwaterm/cli/commands/#画面の内容を取るtab-capture)        |
 | `tab var set` / `get` / `list` / `find`                     | タブごとの変数を読み書きする                                        | [基本のコマンド](/niwaterm/cli/commands/#タブ変数tab-var)                    |
 | `tab focus`                                                 | タブを前面に出して目で確かめられるようにする                        | [ブラウザタブ](/niwaterm/browser/#cliから操作する)                           |
+| `tab auto-zoom set` / `clear`                               | フォーカスしている間だけタイルを広げるタブにする                    | [ブラウザタブ](/niwaterm/browser/#見ているあいだだけタイルを広げる)          |
 | `tab hover list` / `reveal` / `hide`                        | ホバーボタンを確認する・出したままにする                            | [ホバーボタン](/niwaterm/hover-buttons/)                                     |
 | `popup open` / `close` / `toggle` / `promote`               | ポップアップを開く・閉じる・タブへ昇格する                          | [基本のコマンド](/niwaterm/cli/commands/#ポップアップpopup)                  |
 | `layout list` / `apply`                                     | レイアウトプリセットを一覧・適用する                                | [レイアウトプリセット](/niwaterm/layouts/)                                   |

@@ -189,6 +189,14 @@ function parseTabIdBody(body: unknown): TabIdRequestBody | null {
   return { tabId: b.tabId };
 }
 
+function parseTabAutoZoomBody(body: unknown): { tabId: string; enabled: boolean } | null {
+  const tabIdBody = parseTabIdBody(body);
+  if (!tabIdBody) return null;
+  const b = body as { enabled?: unknown };
+  if (typeof b.enabled !== "boolean") return null;
+  return { tabId: tabIdBody.tabId, enabled: b.enabled };
+}
+
 interface BrowserNavigateRequestBody extends TabIdRequestBody {
   url: string;
 }
@@ -1561,6 +1569,19 @@ function buildApp(
     if (zoomed === null)
       return c.json({ ok: false, error: `tile not found: ${parsed.tileId}` }, 404);
     return c.json({ ok: true, zoomed });
+  });
+
+  app.post("/tab-auto-zoom", async (c) => {
+    const body = await readJsonBody(c);
+    if (body === undefined) return c.json({ ok: false, error: "invalid JSON body" }, 400);
+    const parsed = parseTabAutoZoomBody(body);
+    if (!parsed) {
+      return c.json({ ok: false, error: "expected { tabId: string, enabled: boolean }" }, 400);
+    }
+    if (!workspaceManager.setTabAutoZoom(parsed.tabId, parsed.enabled)) {
+      return c.json({ ok: false, error: `tab not found: ${parsed.tabId}` }, 404);
+    }
+    return c.json({ ok: true });
   });
 
   app.post("/resize-tile", async (c) => {

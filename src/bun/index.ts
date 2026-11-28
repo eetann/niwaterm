@@ -264,6 +264,7 @@ export type NiwaRPC = {
       focusTile: { tileId: TileId };
       focusDirection: { direction: "up" | "down" | "left" | "right" };
       toggleZoomTile: { tileId: TileId };
+      setTabAutoZoom: { tabId: TabId; enabled: boolean };
       resizeTileInDirection: { direction: "up" | "down" | "left" | "right" };
       resizeSplit: { splitId: TileId; ratio: number };
       newWorkspace: {};
@@ -1673,6 +1674,9 @@ function createWindowRpc(windowId: WindowId) {
         },
         toggleZoomTile: ({ tileId }: { tileId: TileId }) => {
           windowManager.toggleZoomTile(tileId);
+        },
+        setTabAutoZoom: ({ tabId, enabled }: { tabId: TabId; enabled: boolean }) => {
+          windowManager.setTabAutoZoom(tabId, enabled);
         },
         resizeTileInDirection: ({ direction }: { direction: "up" | "down" | "left" | "right" }) => {
           const tileId = windowManager.getFocusedTileId(windowId);

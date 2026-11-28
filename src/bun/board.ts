@@ -63,6 +63,8 @@ export interface BoardRenderState {
   tileNames: Record<TileId, string>;
   /** 一時的にズーム表示中のtileId（tmuxのresize-pane -Z相当）。永続化はしない（起動のたびnullに戻る） */
   zoomedTileId: TileId | null;
+  /** フォーカスしている間だけタイルをズームするタブ */
+  autoZoomTabIds: TabId[];
   /** ベルが鳴ったまま未読のタブ。タブバーの印に使う（サイドバーはtabVarsの"bell"を直接見る） */
   bellTabIds: TabId[];
 }
@@ -155,6 +157,13 @@ export function createBoard(opts: BoardOptions) {
   // 一時的にズーム表示中のtileId。tree構造自体は変更しない（表示上どのleafを全画面表示するかという
   // 描画側の関心事のため）。closeTile/splitTile/focus変更で対象が意味を失う場合はクリアする
   let zoomedTileId: TileId | null = null;
+  // フォーカスしている間だけタイルをズームするタブ（右クリックメニュー・tab auto-zoom）。永続化対象
+  const autoZoomTabIds = new Set<TabId>();
+  // syncAutoZoomが自分でズームしたタイル。手動でズームを切り替えたらnullへ戻し、
+  // 利用者が自分で掛けたズームをフォーカス移動のたびに勝手に解除しないようにする
+  let autoZoomedTileId: TileId | null = null;
+  // syncAutoZoomが前回見た「フォーカス中タイルのアクティブタブ」。変化した瞬間だけズームを切り替える
+  let lastFocusedTabId: TabId | null = null;
 
   // プロセスが異常終了したまま残しているタブ（handleTabProcessExit参照）。PTYはもう居ないので
   // 入力は送らず、キー入力をタブを閉じる合図として扱う
@@ -237,7 +246,7 @@ export function createBoard(opts: BoardOptions) {
     if (command === null) runningCommandByTabId.delete(tabId);
     else runningCommandByTabId.set(tabId, command);
     // 描画は変わらないが、終了時に何が動いていたかを保存させるためにdirtyを立てる
-    opts.onDirty();
+    markDirty();
   }
 
   /**
@@ -249,6 +258,7 @@ export function createBoard(opts: BoardOptions) {
    */
   function restoreTab(tabId: TabId, meta: PersistedTab | undefined): void {
     if (meta?.name !== undefined) tabNames.set(tabId, meta.name);
+    if (meta?.autoZoom) autoZoomTabIds.add(tabId);
     if (meta?.vars) {
       const entries = Object.entries(meta.vars).filter(([key]) => !EPHEMERAL_TAB_VAR_KEYS.has(key));
       if (entries.length > 0) tabVars.set(tabId, new Map(entries));
@@ -292,6 +302,39 @@ export function createBoard(opts: BoardOptions) {
     spawnSessionPending(firstTabId, undefined, opts.initialCwd ?? opts.getDefaultCwd?.());
   }
 
+  /** 描画すべき変化を通知する。フォーカス・タブ切替を伴う変化もあるので、先に自動ズームを合わせる */
+  function markDirty(): void {
+    syncAutoZoom();
+    opts.onDirty();
+  }
+
+  function focusedActiveTabId(): TabId | null {
+    const leaf = findNode(tree, focusedTileId);
+    return leaf?.kind === "leaf" ? leaf.activeTabId : null;
+  }
+
+  /**
+   * フォーカス中タイルのアクティブタブが変わった瞬間だけ、自動ズームを掛け外しする。
+   * 毎回の状態から決めないのは、自動ズーム中に手動で解除したとき、次の変化で掛け直してしまうため
+   */
+  function syncAutoZoom(): void {
+    const current = focusedActiveTabId();
+    if (current === lastFocusedTabId) return;
+    lastFocusedTabId = current;
+    if (autoZoomedTileId !== null) {
+      if (zoomedTileId === autoZoomedTileId) zoomedTileId = null;
+      autoZoomedTileId = null;
+    }
+    // 手動のズームが掛かっていれば上書きしない（別タイルへのフォーカス移動では既に解除されている）
+    if (current !== null && autoZoomTabIds.has(current) && zoomedTileId === null) {
+      zoomedTileId = focusedTileId;
+      autoZoomedTileId = focusedTileId;
+    }
+  }
+
+  // 復元直後にフラグ付きのタブへフォーカスしていれば、起動した時点でズームしておく
+  syncAutoZoom();
+
   function disposeSessions(tabIds: TabId[]): void {
     for (const tabId of tabIds) {
       sessions.get(tabId)?.dispose();
@@ -303,6 +346,7 @@ export function createBoard(opts: BoardOptions) {
       exitedTabs.delete(tabId);
       runningCommandByTabId.delete(tabId);
       layoutSlotByTabId.delete(tabId);
+      autoZoomTabIds.delete(tabId);
     }
   }
 
@@ -318,7 +362,7 @@ export function createBoard(opts: BoardOptions) {
       focusedTileId = listLeaves(tree)[0]?.id ?? focusedTileId;
     }
     if (zoomedTileId && !findNode(tree, zoomedTileId)) zoomedTileId = null;
-    opts.onDirty();
+    markDirty();
   }
 
   /**
@@ -401,7 +445,7 @@ export function createBoard(opts: BoardOptions) {
     // ズーム中のtileを分割した場合、新しいtileが隠れたままになってしまうため自動でズーム解除する
     // （tmuxのresize-pane -Zも同様に、ペイン数が変わる操作でズームを解除する）
     if (zoomedTileId === tileId) zoomedTileId = null;
-    opts.onDirty();
+    markDirty();
     return { tileId: newTileId, tabId: newTabId };
   }
 
@@ -428,7 +472,7 @@ export function createBoard(opts: BoardOptions) {
     } else {
       spawnSessionPending(newTabId, shellOverride, tabCwd, command);
     }
-    opts.onDirty();
+    markDirty();
     return newTabId;
   }
 
@@ -476,7 +520,7 @@ export function createBoard(opts: BoardOptions) {
     sizeByTabId.set(tabId, { cols: meta.cols, rows: meta.rows });
     shellByTabId.set(tabId, meta.shell);
     if (meta.vars) tabVars.set(tabId, new Map(Object.entries(meta.vars)));
-    opts.onDirty();
+    markDirty();
     return true;
   }
 
@@ -488,7 +532,7 @@ export function createBoard(opts: BoardOptions) {
     if (!result) return null;
     tree = result;
     browserTabs.set(newTabId, { url });
-    opts.onDirty();
+    markDirty();
     return newTabId;
   }
 
@@ -499,7 +543,7 @@ export function createBoard(opts: BoardOptions) {
     // 初回ロードやBoard切替後の作り直しでもdid-navigateは同じURLで届くので、変化が無ければ再描画させない
     if (current.url === url) return true;
     browserTabs.set(tabId, { url });
-    opts.onDirty();
+    markDirty();
     return true;
   }
 
@@ -507,7 +551,7 @@ export function createBoard(opts: BoardOptions) {
     const result = switchActiveTab(tree, tileId, tabId);
     if (!result) return false;
     tree = result;
-    opts.onDirty();
+    markDirty();
     return true;
   }
 
@@ -529,7 +573,7 @@ export function createBoard(opts: BoardOptions) {
       if (zoomedTileId === result.removedTileId) zoomedTileId = null;
     }
     focusedTileId = toTileId;
-    opts.onDirty();
+    markDirty();
     return true;
   }
 
@@ -558,7 +602,7 @@ export function createBoard(opts: BoardOptions) {
     // 分割で増えたタイルが隠れたままにならないよう、splitTileと同じくズームを解除する
     if (zoomedTileId === targetTileId) zoomedTileId = null;
     focusedTileId = result.newTileId;
-    opts.onDirty();
+    markDirty();
     return true;
   }
 
@@ -577,7 +621,7 @@ export function createBoard(opts: BoardOptions) {
     // ズーム中に別tileへフォーカスを移した場合、ズーム中の画面には移動先が見えず操作できないため
     // 自動でズーム解除する（tmuxのresize-pane -Zも、ズーム中にペインを切り替えると自動解除される）
     if (zoomedTileId && zoomedTileId !== tileId) zoomedTileId = null;
-    opts.onDirty();
+    markDirty();
     return true;
   }
 
@@ -586,7 +630,7 @@ export function createBoard(opts: BoardOptions) {
     if (next) {
       focusedTileId = next;
       if (zoomedTileId && zoomedTileId !== next) zoomedTileId = null;
-      opts.onDirty();
+      markDirty();
     }
   }
 
@@ -599,13 +643,35 @@ export function createBoard(opts: BoardOptions) {
     const target = findNode(tree, tileId);
     if (!target || target.kind !== "leaf") return null;
     zoomedTileId = zoomedTileId === tileId ? null : tileId;
-    opts.onDirty();
+    autoZoomedTileId = null;
+    markDirty();
     return zoomedTileId === tileId;
+  }
+
+  /**
+   * フォーカスしている間だけタイルをズームするかを切り替える。今フォーカスしているタブなら
+   * その場でズームを掛け外しする（次のフォーカス移動まで待たせない）。tabId不存在はfalse
+   */
+  function setTabAutoZoom(tabId: TabId, enabled: boolean): boolean {
+    if (!hasAnyTab(tabId)) return false;
+    if (enabled) autoZoomTabIds.add(tabId);
+    else autoZoomTabIds.delete(tabId);
+    if (tabId === focusedActiveTabId()) {
+      if (enabled && zoomedTileId === null) {
+        zoomedTileId = focusedTileId;
+        autoZoomedTileId = focusedTileId;
+      } else if (!enabled && autoZoomedTileId !== null) {
+        if (zoomedTileId === autoZoomedTileId) zoomedTileId = null;
+        autoZoomedTileId = null;
+      }
+    }
+    markDirty();
+    return true;
   }
 
   function resizeSplitById(splitId: TileId, ratio: number): void {
     tree = resizeSplit(tree, splitId, ratio);
-    opts.onDirty();
+    markDirty();
   }
 
   // niwa.tile.resize向け（tmuxのresize-pane相当）。指定tileIdから見てdirection方向の軸に
@@ -619,7 +685,7 @@ export function createBoard(opts: BoardOptions) {
     const newTree = resizeInDirection(tree, tileId, direction, delta);
     if (!newTree) return false;
     tree = newTree;
-    opts.onDirty();
+    markDirty();
     return true;
   }
 
@@ -644,7 +710,7 @@ export function createBoard(opts: BoardOptions) {
         command,
       });
       if (shellOverride !== undefined) shellByTabId.set(tabId, shellOverride);
-      opts.onDirty();
+      markDirty();
       return true;
     }
     if (!sessions.has(tabId)) return false;
@@ -655,7 +721,7 @@ export function createBoard(opts: BoardOptions) {
     exitedTabs.delete(tabId);
     runningCommandByTabId.delete(tabId);
     spawnSession(tabId, size.cols, size.rows, shellOverride, resolvedCwd, command);
-    opts.onDirty();
+    markDirty();
     return true;
   }
 
@@ -719,14 +785,14 @@ export function createBoard(opts: BoardOptions) {
     const session = sessions.get(tabId);
     if (!session) return;
     session.enterCopyMode(selection);
-    opts.onDirty();
+    markDirty();
   }
 
   /** コピーモード中のキー。コピーモードでない・未割当のキーならfalseを返す */
   function handleCopyModeKey(tabId: TabId, press: CopyModeKeyPress): boolean {
     const session = sessions.get(tabId);
     if (!session?.handleCopyModeKey(press)) return false;
-    opts.onDirty();
+    markDirty();
     return true;
   }
 
@@ -735,24 +801,24 @@ export function createBoard(opts: BoardOptions) {
   function handleScroll(tabId: TabId, deltaLines: number): void {
     if (!sessions.has(tabId)) return;
     sessions.get(tabId)?.scroll(deltaLines);
-    opts.onDirty();
+    markDirty();
   }
 
   function handleScrollToTop(tabId: TabId): void {
     if (!sessions.has(tabId)) return;
     sessions.get(tabId)?.scrollToTop();
-    opts.onDirty();
+    markDirty();
   }
 
   function handleScrollToBottom(tabId: TabId): void {
     if (!sessions.has(tabId)) return;
     sessions.get(tabId)?.scrollToBottom();
-    opts.onDirty();
+    markDirty();
   }
 
   function handleJumpPrompt(tabId: TabId, direction: "up" | "down"): void {
     if (!sessions.get(tabId)?.jumpPrompt(direction)) return;
-    opts.onDirty();
+    markDirty();
   }
 
   function handleResize(
@@ -780,14 +846,14 @@ export function createBoard(opts: BoardOptions) {
             ? pending.resumeCommand
             : (opts.resolveResumeCommand?.(pending.resumeCommand) ?? null);
       if (resume !== null) sessions.get(tabId)?.runCommandWhenReady(resume);
-      opts.onDirty();
+      markDirty();
       return;
     }
     const session = sessions.get(tabId);
     if (!session) return;
     if (session.resize(cols, rows, cellWidthPx, cellHeightPx)) {
       sizeByTabId.set(tabId, { cols, rows });
-      opts.onDirty();
+      markDirty();
     }
   }
 
@@ -828,6 +894,7 @@ export function createBoard(opts: BoardOptions) {
       tabNames: Object.fromEntries(tabNames),
       tileNames: Object.fromEntries(tileNames),
       zoomedTileId,
+      autoZoomTabIds: [...autoZoomTabIds],
       bellTabIds: [...tabVars].filter(([, vars]) => vars.get(BELL_TAB_VAR)).map(([tabId]) => tabId),
     };
   }
@@ -872,6 +939,7 @@ export function createBoard(opts: BoardOptions) {
       if (name !== undefined) tab.name = name;
       const vars = tabVars.get(tabId);
       if (vars && vars.size > 0) tab.vars = Object.fromEntries(vars);
+      if (autoZoomTabIds.has(tabId)) tab.autoZoom = true;
       result[tabId] = tab;
     }
     for (const [tabId, state] of browserTabs) {
@@ -880,6 +948,7 @@ export function createBoard(opts: BoardOptions) {
       if (name !== undefined) tab.name = name;
       const vars = tabVars.get(tabId);
       if (vars && vars.size > 0) tab.vars = Object.fromEntries(vars);
+      if (autoZoomTabIds.has(tabId)) tab.autoZoom = true;
       result[tabId] = tab;
     }
     return result;
@@ -910,6 +979,11 @@ export function createBoard(opts: BoardOptions) {
    */
   function clearBell(tabId: TabId): boolean {
     return tabVars.get(tabId)?.delete(BELL_TAB_VAR) ?? false;
+  }
+
+  /** 一覧（niwa list）用の軽量な参照 */
+  function listAutoZoomTabIds(): TabId[] {
+    return [...autoZoomTabIds];
   }
 
   /** サイドバー一覧用の軽量な参照。ズーム中でなければnull */
@@ -948,7 +1022,7 @@ export function createBoard(opts: BoardOptions) {
       tabVars.set(tabId, vars);
     }
     vars.set(key, value);
-    opts.onDirty();
+    markDirty();
     return true;
   }
 
@@ -956,7 +1030,7 @@ export function createBoard(opts: BoardOptions) {
   function clearTabVars(tabId: TabId): boolean {
     if (!hasAnyTab(tabId)) return false;
     tabVars.delete(tabId);
-    opts.onDirty();
+    markDirty();
     return true;
   }
 
@@ -988,7 +1062,7 @@ export function createBoard(opts: BoardOptions) {
     } else {
       tabNames.set(tabId, name);
     }
-    opts.onDirty();
+    markDirty();
     return true;
   }
 
@@ -1000,7 +1074,7 @@ export function createBoard(opts: BoardOptions) {
     } else {
       tileNames.set(tileId, name);
     }
-    opts.onDirty();
+    markDirty();
     return true;
   }
 
@@ -1027,6 +1101,7 @@ export function createBoard(opts: BoardOptions) {
     tabVars.clear();
     tabNames.clear();
     tileNames.clear();
+    autoZoomTabIds.clear();
     runningCommandByTabId.clear();
     layoutSlotByTabId.clear();
   }
@@ -1047,6 +1122,7 @@ export function createBoard(opts: BoardOptions) {
     focusTile: focusTileById,
     focusDirection: focusDirectionFrom,
     toggleZoomTile,
+    setTabAutoZoom,
     resizeSplit: resizeSplitById,
     resizeTileInDirection,
     respawnTab,
@@ -1066,6 +1142,7 @@ export function createBoard(opts: BoardOptions) {
     getLayout,
     getFocusedTileId,
     getZoomedTileId,
+    listAutoZoomTabIds,
     listVisibleTabIds,
     clearBell,
     hasTab,

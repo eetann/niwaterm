@@ -476,6 +476,8 @@ export function createWindowManager(opts: WindowManagerOptions) {
       return owner.showTab(tabId);
     },
     setTabName: (tabId: TabId, name: string) => byTab(tabId)?.setTabName(tabId, name) ?? false,
+    setTabAutoZoom: (tabId: TabId, enabled: boolean) =>
+      byTab(tabId)?.setTabAutoZoom(tabId, enabled) ?? false,
     setTileName: (tileId: TileId, name: string) =>
       byTile(tileId)?.setTileName(tileId, name) ?? false,
     setWorkspaceName: (workspaceId: WorkspaceId, name: string) =>

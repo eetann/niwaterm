@@ -17,6 +17,8 @@ interface PersistedTabBase {
   name?: string;
   /** setTabVar/listTabVarsの内容をそのまま保存する。OSC7報告のcwd("cwd"キー)も特別扱いせずこの中の1エントリとして含める */
   vars?: Record<string, string>;
+  /** フォーカスしている間だけタイルをズームするタブか。未設定は省略する */
+  autoZoom?: true;
 }
 
 export interface PersistedTerminalTab extends PersistedTabBase {
@@ -256,6 +258,7 @@ function isPersistedTab(value: unknown): value is PersistedTab {
   const v = value as Record<string, unknown>;
   if (v["name"] !== undefined && typeof v["name"] !== "string") return false;
   if (v["vars"] !== undefined && !isVarsRecord(v["vars"])) return false;
+  if (v["autoZoom"] !== undefined && v["autoZoom"] !== true) return false;
   if (v["kind"] === "terminal") {
     return (
       (v["shell"] === undefined || typeof v["shell"] === "string") &&

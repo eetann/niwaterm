@@ -22,6 +22,7 @@ function boardEntry(overrides: Partial<BoardStatusEntry> = {}): BoardStatusEntry
     name: null,
     autoName: "repo",
     zoomedTileId: null,
+    autoZoomTabIds: [],
     startup: null,
     worktreePath: null,
     phase: null,

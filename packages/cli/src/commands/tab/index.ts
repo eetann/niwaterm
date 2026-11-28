@@ -1,4 +1,5 @@
 import { define } from "gunshi";
+import autoZoomCommand from "./auto-zoom";
 import captureCommand from "./capture";
 import closeCommand from "./close";
 import focusCommand from "./focus";
@@ -13,7 +14,7 @@ import varCommand from "./var";
 export default define({
   name: "tab",
   description:
-    "タブの作成・切替・削除・所在の確認・再起動・キー送信・変数操作・ホバーボタンの確認など、タブに関する操作",
+    "タブの作成・切替・削除・所在の確認・再起動・キー送信・変数操作・ホバーボタンの確認・フォーカス時の自動ズームなど、タブに関する操作",
   subCommands: {
     new: newCommand,
     close: closeCommand,
@@ -25,6 +26,7 @@ export default define({
     "send-keys": sendKeysCommand,
     var: varCommand,
     hover: hoverCommand,
+    "auto-zoom": autoZoomCommand,
   },
   run: () => {
     console.log('Run "niwa tab --help" for available subcommands.');

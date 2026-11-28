@@ -262,6 +262,8 @@ export interface NiwaListTab {
   url: string | null;
   /** プログラムが終了したまま残っているターミナルのタブか */
   exited: boolean;
+  /** フォーカスしている間だけタイルをズームするタブか */
+  autoZoom: boolean;
   /** タブ変数（`cwd`・`branch`・`agent_status`などを含む） */
   vars: Record<string, string>;
 }

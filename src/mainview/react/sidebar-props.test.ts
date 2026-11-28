@@ -51,6 +51,7 @@ function board(
     name: options.name ?? null,
     autoName: options.autoName ?? null,
     zoomedTileId: options.zoomedTileId ?? null,
+    autoZoomTabIds: [],
     startup: options.startup ?? null,
     worktreePath: options.worktreePath ?? null,
     worktreeMissing: options.worktreeMissing ?? false,

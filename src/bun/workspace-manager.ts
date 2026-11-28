@@ -869,6 +869,14 @@ export function createWorkspaceManager(opts: WorkspaceManagerOptions) {
     return findOwnerByTabId(tabId)?.setTabName(tabId, name) ?? false;
   }
 
+  /** フォーカスしている間だけタイルをズームするかを切り替える。tabId不存在はfalse */
+  function setTabAutoZoom(tabId: TabId, enabled: boolean): boolean {
+    // ブラウザタブも対象なので、terminalタブだけを見るfindOwnerByTabIdは使わない
+    const location = locateTab(tabId);
+    if (!location) return false;
+    return workspaces.get(location.workspaceId)?.setTabAutoZoom(tabId, enabled) ?? false;
+  }
+
   function setTileName(tileId: TileId, name: string): boolean {
     return findOwnerByTileId(tileId)?.setTileName(tileId, name) ?? false;
   }
@@ -1023,6 +1031,7 @@ export function createWorkspaceManager(opts: WorkspaceManagerOptions) {
     findTabsByVarInBoard,
     showTab,
     setTabName,
+    setTabAutoZoom,
     setTileName,
     setWorkspaceName,
     serializeForPersistence,

@@ -1448,6 +1448,67 @@ describe("POST /zoom-tile", () => {
   });
 });
 
+describe("POST /tab-auto-zoom", () => {
+  let dir: string;
+  let socketPath: string;
+  let server: IpcServer | null;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "niwaterm-ipc-test-"));
+    socketPath = join(dir, "niwaterm.sock");
+    server = null;
+  });
+
+  afterEach(async () => {
+    server?.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  function post(body: unknown): Promise<Response> {
+    return fetch("http://localhost/tab-auto-zoom", {
+      unix: socketPath,
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  test("フォーカス中のタブに付けるとズームし、外すと解除する", async () => {
+    const { mgr } = createTestWorkspaceManager();
+    const leaf = mgr.snapshot().workspace.board!.layout as TileLeaf;
+    server = await createIpcServer(socketPath, mgr);
+
+    const on = await post({ tabId: leaf.activeTabId, enabled: true });
+    expect(on.status).toBe(200);
+    expect(await on.json()).toEqual({ ok: true });
+    expect(mgr.snapshot().workspace.board!.autoZoomTabIds).toEqual([leaf.activeTabId]);
+    expect(mgr.snapshot().workspace.board!.zoomedTileId).toBe(leaf.id);
+
+    const off = await post({ tabId: leaf.activeTabId, enabled: false });
+    expect(off.status).toBe(200);
+    expect(mgr.snapshot().workspace.board!.zoomedTileId).toBeNull();
+  });
+
+  test("ブラウザタブにも付けられる", async () => {
+    const { mgr } = createTestWorkspaceManager();
+    const leaf = mgr.snapshot().workspace.board!.layout as TileLeaf;
+    const browserTabId = mgr.newBrowserTab(leaf.id, "https://example.com") as string;
+    server = await createIpcServer(socketPath, mgr);
+
+    const res = await post({ tabId: browserTabId, enabled: true });
+    expect(res.status).toBe(200);
+    expect(mgr.snapshot().workspace.board!.autoZoomTabIds).toEqual([browserTabId]);
+  });
+
+  test("存在しないtabIdは404、enabledが無ければ400を返す", async () => {
+    const { mgr } = createTestWorkspaceManager();
+    server = await createIpcServer(socketPath, mgr);
+
+    expect((await post({ tabId: "not-found", enabled: true })).status).toBe(404);
+    expect((await post({ tabId: "not-found" })).status).toBe(400);
+  });
+});
+
 describe("POST /resize-tile", () => {
   let dir: string;
   let socketPath: string;

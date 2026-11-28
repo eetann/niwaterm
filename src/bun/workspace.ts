@@ -94,6 +94,8 @@ export interface BoardListEntry {
   autoName: string | null;
   /** 一時的にズーム表示中のtileId（tmuxのresize-pane -Z相当）。ズームしていなければnull */
   zoomedTileId: TileId | null;
+  /** フォーカスしている間だけタイルをズームするタブ */
+  autoZoomTabIds: TabId[];
   /** 紐づくレイアウトプリセットと起動時の組み直し方。未設定はnull */
   startup: PersistedBoardStartup | null;
   /** 対応するgitワークツリーの絶対パス。worktreeコマンド由来でないBoardはnull */
@@ -966,6 +968,7 @@ export function createWorkspace(opts: WorkspaceOptions) {
         name: boardNames.get(id) ?? null,
         autoName: boardAutoNames.get(id) ?? null,
         zoomedTileId: board.getZoomedTileId(),
+        autoZoomTabIds: board.listAutoZoomTabIds(),
         startup: boardStartups.get(id) ?? null,
         worktreePath: boardWorktreePaths.get(id) ?? null,
         phase: boardPhases.get(id) ?? null,
@@ -1030,6 +1033,13 @@ export function createWorkspace(opts: WorkspaceOptions) {
 
   function setTabName(tabId: TabId, name: string): boolean {
     return findBoardOwnerByTabId(tabId)?.setTabName(tabId, name) ?? false;
+  }
+
+  function setTabAutoZoom(tabId: TabId, enabled: boolean): boolean {
+    // ブラウザタブも対象なので、terminalタブだけを見るfindBoardOwnerByTabIdは使わない
+    const location = locateTab(tabId);
+    if (!location) return false;
+    return boards.get(location.boardId)?.setTabAutoZoom(tabId, enabled) ?? false;
   }
 
   function setTileName(tileId: TileId, name: string): boolean {
@@ -1213,6 +1223,7 @@ export function createWorkspace(opts: WorkspaceOptions) {
     findTabsByVar,
     findTabsByVarInBoard,
     setTabName,
+    setTabAutoZoom,
     setTileName,
     getPersistableBoards,
     applyMaxScrollback,
