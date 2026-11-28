@@ -17,12 +17,24 @@ hoverButtons: [
         tooltip: "このディレクトリでlazygitを開く",
         run: () => niwa.popup.open({ command: "lazygit", cwd: tab.cwd }),
       },
+      {
+        label: "pull",
+        tooltip: "このディレクトリでgit pullする",
+        run: async () => {
+          const result = await niwa.shell.run("git pull", { cwd: tab.cwd });
+          niwa.notify({
+            title: result.exitCode === 0 ? "git pullしました" : "git pullに失敗しました",
+            body: (result.exitCode === 0 ? result.stdout : result.stderr).trim(),
+            tabId: tab.tabId,
+          });
+        },
+      },
     ],
   },
 ],
 ```
 
-この例では、タブの右下に取っ手が出る。押すと「lazygit」のボタンが開き、選ぶとlazygitがポップアップで開く。取っ手をもう一度押すか、枠の外を押すか、`Escape`を押すと閉じる。
+この例では、タブの右下に取っ手が出る。押すと「lazygit」と「pull」のボタンが開く。「lazygit」を選ぶとlazygitがポップアップで開き、「pull」を選ぶと画面に出さずに`git pull`を実行して、結果をデスクトップ通知で知らせる。取っ手をもう一度押すか、枠の外を押すか、`Escape`を押すと閉じる。
 
 ホバーボタンはタイルごと（タブの表示されている範囲ごと）に出る。タイルを分割していれば、それぞれのタイルの端に出る。ターミナルのタブにだけ出て、ブラウザタブ・カスタムビューのタブ・ポップアップには出ない。
 
