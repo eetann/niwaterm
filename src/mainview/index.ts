@@ -58,6 +58,11 @@ import type {
   WorkspaceListEntry,
 } from "../bun/workspace-manager";
 import { DOM_READY_PROBE_CODE, isDomReadyProbeLoaded } from "./browser-dom-ready-probe";
+import {
+  type CollapsedSplit,
+  findCollapsedSplit,
+  keepCollapsedSplit,
+} from "./tile-close-transition";
 import { buildExecBrowserJsScript } from "./browser-js-bridge";
 import { buildBrowserKeyForwardScript, parseBrowserKeyForwardMessage } from "./browser-key-forward";
 import {
@@ -784,11 +789,13 @@ const tileAnimationDeferredTabIds = new Set<TabId>();
 // reconcile()がタイルの出し隠しに使うズーム対象。bun側の状態であるzoomedTileIdとは、ズームして
 // いくアニメーションの間だけずれる。対象が広がりきるまでは他のタイルも見せておき、終わってから隠す
 let layoutZoomedTileId: TileId | null = null;
-// layoutZoomedTileIdを最後に決めたBoard。Board切替をまたいだズーム状態の変化はアニメーションしない
-let layoutZoomBoardId: BoardId | null = null;
+// 直近のrender()で描いたBoard。Board切替をまたいだズーム・タイルを閉じる変化はアニメーションしない
+let layoutBoardId: BoardId | null = null;
 // 実行中のズームしていくアニメーション。別のズーム状態やBoardのrenderが来たら打ち切る
 let pendingZoomIn: { tileId: TileId; cancel: () => void } | null = null;
-// 直近のrenderLayout()に渡したタブの描画状態。ズームアニメーションが終わったときの描き直しに使う
+// 実行中のタイルを閉じるアニメーション。閉じたタイルを縮めきるまで、畳まれる前のsplitごと描き続ける
+let pendingClose: { collapsed: CollapsedSplit; cancel: () => void } | null = null;
+// 直近のrenderLayout()に渡したタブの描画状態。アニメーションが終わったときの描き直しに使う
 let lastRenderedTabs: Record<TabId, TabRenderState> = {};
 // bun側からのkeybindingsメッセージ到達前はデフォルトキーバインドにフォールバックする。
 // プラットフォーム別デフォルト（direct: Windowsのみコピー・ペーストを直接ショートカット化）の
@@ -1034,6 +1041,7 @@ const rpc = Electroview.defineRPC<NiwaRPC>({
           return;
         }
         setNoBoardVisible(false);
+        const prevLayout = lastLayout;
         lastLayout = activeBoard.layout;
         lastTabNames = activeBoard.tabNames;
         lastBellTabIds = new Set(activeBoard.bellTabIds);
@@ -1041,11 +1049,16 @@ const rpc = Electroview.defineRPC<NiwaRPC>({
         // renderLayout()より前に確定させる必要がある（後回しにすると常に1render分古い
         // ズーム状態でreconcileしてしまい、ズーム切り替えの反映が一拍遅れて見た目が壊れる）
         zoomedTileId = activeBoard.zoomedTileId;
-        const zoomAnimation = planZoomAnimation(activeBoard.layout, activeBoardId);
+        const sameBoard = activeBoardId === layoutBoardId;
+        layoutBoardId = activeBoardId;
+        // 閉じる側はズーム前の状態（layoutZoomedTileId）を見るので、planZoomAnimationより先に決める
+        const closePlan = planCloseAnimation(prevLayout, activeBoard.layout, sameBoard);
+        const zoomAnimation = planZoomAnimation(activeBoard.layout, sameBoard);
         // 昇格（promote）時、popupだったtabIdがここで通常タブとしてDOM登録される。
         // 後続のapplyPopupStateのteardownPopupContentはこの登録が既に上書き済みか判定して
         // 動くため、renderLayout→applyPopupStateの順序は変更しないこと
-        renderLayout(activeBoard.layout, activeBoard.tabs);
+        renderLayout(closePlan.layout, activeBoard.tabs);
+        if (closePlan.start) animateTileClose(closePlan.start);
         if (zoomAnimation) animateZoom(activeBoard.layout, zoomAnimation);
         lastWorkspaces = p.workspaces;
         if (sidebarOpen) renderSidebar(lastWorkspaces, activeWorkspaceId);
@@ -1705,8 +1718,9 @@ function renderNoBoard(): void {
   lastBellTabIds = new Set();
   zoomedTileId = null;
   pendingZoomIn?.cancel();
+  pendingClose?.cancel();
   layoutZoomedTileId = null;
-  layoutZoomBoardId = null;
+  layoutBoardId = null;
   focusedTileId = null;
   currentTabId = null;
   applyPopupState(null);
@@ -1946,6 +1960,76 @@ function trackTileAnimations(animations: Animation[], onFinish?: () => void): ()
   };
 }
 
+/**
+ * このrenderでreconcile()に渡す木を決める。タイルが閉じたら、閉じたタイルを畳まれる前のsplitごと
+ * 残した木を返し（startに畳まれたsplit）、animateTileClose()で縮めてから本来の木で描き直す。
+ * 縮めている間に届いたrenderも同じように包み直す。別のBoardへ移ったり残った側が消えたりしたら打ち切る
+ */
+function planCloseAnimation(
+  prev: TileNode | null,
+  next: TileNode,
+  sameBoard: boolean,
+): { layout: TileNode; start: CollapsedSplit | null } {
+  if (pendingClose) {
+    const kept = sameBoard ? keepCollapsedSplit(next, pendingClose.collapsed) : null;
+    if (kept) return { layout: kept, start: null };
+    pendingClose.cancel();
+  }
+  // ズーム中は閉じたタイルがそもそも見えていないか、閉じた後に残る姿が全面表示なので動かさない
+  const canAnimate =
+    sameBoard &&
+    tileAnimationEnabled &&
+    !document.hidden &&
+    layoutZoomedTileId === null &&
+    zoomedTileId === null;
+  const collapsed = canAnimate && prev ? findCollapsedSplit(prev, next) : null;
+  const kept = collapsed ? keepCollapsedSplit(next, collapsed) : null;
+  return kept && collapsed ? { layout: kept, start: collapsed } : { layout: next, start: null };
+}
+
+/**
+ * 閉じたタイルを0まで縮め、残った側を畳まれたsplitの全体まで広げる。間の.dividerも幅を0まで
+ * 詰め、描き直して畳んだ後の姿と揃える。描き直すまでに元の比率へ戻って見えないよう、
+ * 終わりの値をfill: "forwards"で保ち、描き直してから外す（ズームしていくときと同じ）
+ */
+function animateTileClose(collapsed: CollapsedSplit): void {
+  const { split, closedSide } = collapsed;
+  const closedEl = tileNodeEl(split[closedSide]);
+  const keptEl = tileNodeEl(split[closedSide === "first" ? "second" : "first"]);
+  const dividerEl = dividerElBySplitId.get(split.id);
+  const finish = (): void => {
+    pendingClose = null;
+    if (lastLayout) renderLayout(lastLayout, lastRenderedTabs);
+  };
+  if (!closedEl || !keptEl || !dividerEl) {
+    finish();
+    return;
+  }
+  const options: KeyframeAnimationOptions = {
+    duration: TILE_ANIMATION_MS,
+    easing: "ease-out",
+    fill: "forwards",
+  };
+  const closedGrow = closedSide === "first" ? split.ratio : 1 - split.ratio;
+  const gap = getComputedStyle(dividerEl).flexBasis;
+  const animations = [
+    closedEl.animate([{ flexGrow: closedGrow }, { flexGrow: 0 }], options),
+    keptEl.animate([{ flexGrow: 1 - closedGrow }, { flexGrow: 1 }], options),
+    dividerEl.animate([{ flexBasis: gap }, { flexBasis: "0px" }], options),
+  ];
+  const cancel = trackTileAnimations(animations, () => {
+    finish();
+    for (const animation of animations) animation.cancel();
+  });
+  pendingClose = {
+    collapsed,
+    cancel: () => {
+      pendingClose = null;
+      cancel();
+    },
+  };
+}
+
 type ZoomAnimation = { direction: "in" | "out"; tileId: TileId };
 
 /**
@@ -1953,9 +2037,7 @@ type ZoomAnimation = { direction: "in" | "out"; tileId: TileId };
  * アニメーションすべき変化ならその内容を返す。ズームしていく（in）ときはlayoutZoomedTileIdを
  * 据え置いて他のタイルを見せたまま広げ、animateZoom()が終わったときに進める
  */
-function planZoomAnimation(layout: TileNode, boardId: BoardId | null): ZoomAnimation | null {
-  const sameBoard = boardId === layoutZoomBoardId;
-  layoutZoomBoardId = boardId;
+function planZoomAnimation(layout: TileNode, sameBoard: boolean): ZoomAnimation | null {
   if (pendingZoomIn) {
     if (sameBoard && zoomedTileId === pendingZoomIn.tileId) return null;
     pendingZoomIn.cancel();
