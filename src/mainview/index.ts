@@ -2036,7 +2036,10 @@ function ensureBrowserTabContent(tabId: TabId, tileContentEl: HTMLDivElement, ur
   let tabCustomViewId = customViewOfUrl(url)?.id ?? null;
   webviewEl.on("did-navigate", (e) => {
     const navigatedUrl = extractNavigatedUrl((e as CustomEvent).detail);
-    if (navigatedUrl) tabCustomViewId = customViewOfUrl(navigatedUrl)?.id ?? null;
+    if (!navigatedUrl) return;
+    tabCustomViewId = customViewOfUrl(navigatedUrl)?.id ?? null;
+    // Board切替でこのwebviewは破棄され、戻ったときはbun側が持つURLで作り直されるため
+    sendMessage("browserUrlChanged", { tabId, url: navigatedUrl });
   });
   webviewEl.on("dom-ready", () => {
     browserDomReadyByTabId.set(tabId, true);

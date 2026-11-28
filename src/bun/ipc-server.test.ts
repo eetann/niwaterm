@@ -2285,7 +2285,7 @@ describe("POST /browser-navigate, GET /browser-get-text, GET /browser-get-html",
     expect(received).toEqual({ tabId, url: "https://example.org" });
   });
 
-  test("browser-navigate: 成功時にworkspaceManager側のURLも更新される（永続化対象への追従）", async () => {
+  test("browser-navigate: 要求したURLでworkspaceManager側のURLを上書きしない（did-navigateの最終URLを優先する）", async () => {
     const { mgr } = createTestWorkspaceManager();
     const tileId = (mgr.snapshot().workspace.board!.layout as TileLeaf).id;
     const tabId = mgr.newBrowserTab(tileId, "https://example.com") as string;
@@ -2306,7 +2306,7 @@ describe("POST /browser-navigate, GET /browser-get-text, GET /browser-get-html",
 
     expect(mgr.snapshot().workspace.board!.tabs[tabId]).toEqual({
       kind: "browser",
-      url: "https://example.org",
+      url: "https://example.com",
     });
   });
 

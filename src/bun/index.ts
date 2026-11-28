@@ -232,6 +232,11 @@ export type NiwaRPC = {
       splitTile: { tileId: TileId; orientation: SplitOrientation };
       newTab: { tileId: TileId; shellProfileId?: string; cwd?: string };
       newBrowserTab: { tileId: TileId; url?: string };
+      /**
+       * ブラウザタブの表示中URLが変わった（ページ内リンク・URL欄・戻る/進むのいずれも）。
+       * Board切替でwebviewを作り直すときと永続化で、このURLが初期表示に使われる
+       */
+      browserUrlChanged: { tabId: TabId; url: string };
       /** viewId省略時は先頭のcustomView（`new-custom-view-tab`キーバインドからの経路がこれ） */
       newCustomViewTab: { tileId: TileId; viewId?: string };
       openPopup: {};
@@ -1584,6 +1589,9 @@ function createWindowRpc(windowId: WindowId) {
         },
         newBrowserTab: ({ tileId, url }: { tileId: TileId; url?: string }) => {
           windowManager.newBrowserTab(tileId, url ?? browser.defaultUrl);
+        },
+        browserUrlChanged: ({ tabId, url }: { tabId: TabId; url: string }) => {
+          windowManager.setBrowserTabUrl(tabId, url);
         },
         newCustomViewTab: ({ tileId, viewId }: { tileId: TileId; viewId?: string }) => {
           const view = findCustomView(viewId);

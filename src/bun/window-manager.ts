@@ -215,9 +215,14 @@ export function createWindowManager(opts: WindowManagerOptions) {
     return entries.get(windowId)?.workspaces ?? focused();
   }
 
+  // hasTabはPTYを持つタブしか見ないため、ブラウザタブはlocateBrowserTabで拾う
+  function ownsTab(workspaces: WorkspaceManager, tabId: TabId): boolean {
+    return workspaces.hasTab(tabId) || workspaces.locateBrowserTab(tabId) !== null;
+  }
+
   function byTab(tabId: TabId): WorkspaceManager | undefined {
     for (const entry of entries.values()) {
-      if (entry.workspaces.hasTab(tabId)) return entry.workspaces;
+      if (ownsTab(entry.workspaces, tabId)) return entry.workspaces;
     }
     return undefined;
   }
@@ -251,7 +256,7 @@ export function createWindowManager(opts: WindowManagerOptions) {
   }
 
   function windowIdOfTab(tabId: TabId): WindowId | null {
-    return windowIdOf((m) => m.hasTab(tabId));
+    return windowIdOf((m) => ownsTab(m, tabId));
   }
 
   function windowIdOfWorkspace(workspaceId: WorkspaceId): WindowId | null {
@@ -443,7 +448,8 @@ export function createWindowManager(opts: WindowManagerOptions) {
     clearBell: (tabId: TabId) => byTab(tabId)?.clearBell(tabId) ?? false,
     clearBellOnVisibleTabs: (windowId?: WindowId) => managerOf(windowId).clearBellOnVisibleTabs(),
     getTabName: (tabId: TabId) => byTab(tabId)?.getTabName(tabId) ?? null,
-    hasTab: (tabId: TabId) => byTab(tabId) !== undefined,
+    // ブラウザタブを含めない（send-keys等はこれでPTYを持つタブかを判定する）
+    hasTab: (tabId: TabId) => windowIdOf((m) => m.hasTab(tabId)) !== null,
     hasTile: (tileId: TileId) => byTile(tileId) !== undefined,
     hasWorkspace: (workspaceId: WorkspaceId) => byWorkspace(workspaceId) !== undefined,
     locateTab: (tabId: TabId) => byTab(tabId)?.locateTab(tabId) ?? null,

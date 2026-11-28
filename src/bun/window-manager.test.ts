@@ -319,6 +319,24 @@ describe("createWindowManager", () => {
     expect(mgr.getFocusedWindowId()).toBe(mgr.mainWindowId);
   });
 
+  test("ブラウザタブのURL更新と所在の検索は持ち主のウィンドウへ届く", () => {
+    const { factory } = createFakeSessionFactory();
+    const mgr = createWindowManager(baseOpts({ createSession: factory }));
+    const second = mgr.newWindow();
+    const layout = mgr.snapshotOf(second)!.workspaces[0].boards[0].layout;
+    if (layout.kind !== "leaf") throw new Error("expected a single leaf");
+    const tabId = mgr.newBrowserTab(layout.id, "https://example.com") as string;
+
+    expect(mgr.windowIdOfTab(tabId)).toBe(second);
+    expect(mgr.locateBrowserTab(tabId)?.tileId).toBe(layout.id);
+    expect(mgr.setBrowserTabUrl(tabId, "https://example.org")).toBe(true);
+    // snapshot()はフォーカス中（＝直前に開いたsecond）のウィンドウを返す
+    expect(mgr.snapshot().workspace.board!.tabs[tabId]).toEqual({
+      kind: "browser",
+      url: "https://example.org",
+    });
+  });
+
   test("タブ変数の横断検索は全ウィンドウを見る", () => {
     const { factory } = createFakeSessionFactory();
     const mgr = createWindowManager(baseOpts({ createSession: factory }));

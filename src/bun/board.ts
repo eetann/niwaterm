@@ -492,9 +492,12 @@ export function createBoard(opts: BoardOptions) {
     return newTabId;
   }
 
-  // CLI経由のbrowserNavigate成功後にworkspace.ts側の状態を追従させるためのセッター。webviewの実表示には影響しない
+  // webview側で起きた遷移をbun側の状態へ追従させるためのセッター。webviewの実表示には影響しない
   function setBrowserTabUrl(tabId: TabId, url: string): boolean {
-    if (!browserTabs.has(tabId)) return false;
+    const current = browserTabs.get(tabId);
+    if (!current) return false;
+    // 初回ロードやBoard切替後の作り直しでもdid-navigateは同じURLで届くので、変化が無ければ再描画させない
+    if (current.url === url) return true;
     browserTabs.set(tabId, { url });
     opts.onDirty();
     return true;

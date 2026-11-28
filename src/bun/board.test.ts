@@ -877,6 +877,18 @@ describe("setBrowserTabUrl", () => {
     expect(dirtyCount).toBe(1);
   });
 
+  test("同じurlならtrueを返すがonDirtyは呼ばない", () => {
+    const { factory } = createFakeSessionFactory();
+    let dirtyCount = 0;
+    const ws = createBoard(baseOpts({ createSession: factory, onDirty: () => dirtyCount++ }));
+    const tileId = (ws.snapshot().layout as TileLeaf).id;
+    const tabId = ws.newBrowserTab(tileId, "https://example.com") as string;
+    dirtyCount = 0;
+
+    expect(ws.setBrowserTabUrl(tabId, "https://example.com")).toBe(true);
+    expect(dirtyCount).toBe(0);
+  });
+
   test("存在しないtabIdはfalseを返し、onDirtyを呼ばない", () => {
     const { factory } = createFakeSessionFactory();
     let dirtyCount = 0;
