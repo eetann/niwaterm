@@ -2476,12 +2476,14 @@ function browserNavigate(
 }
 
 /**
- * 画面全体を覆うHTMLのオーバーレイ（コマンドパレット・各ダイアログ・ピッカー）が開いているか。
- * ネイティブのwebview(OOPIF)は常にHTMLより手前へ描かれるため、開いている間はwebviewを
- * 退避させないとオーバーレイが完全に隠れる
+ * 画面全体を覆うHTMLのオーバーレイ（コマンドパレット・各ダイアログ・ピッカー・ポップアップ）が
+ * 開いているか。ネイティブのwebview(OOPIF)は常にHTMLより手前へ描かれるため、開いている間は
+ * webviewを退避させないとオーバーレイが完全に隠れる。ポップアップは枠こそ一部分だが、
+ * 背面を暗くするバックドロップ（#popup）が画面全体を覆うので同じ扱いにする
  */
 function htmlOverlayOpen(): boolean {
   return (
+    popupVisible ||
     commandPaletteOpen ||
     confirmDialogOpen ||
     promptDialogOpen ||
@@ -2639,9 +2641,11 @@ function applyPopupState(popup: PopupRenderState | null): void {
   if (!popup || popup.tabId !== currentPopupTabId) pendingPopupGeometry = null;
 
   if (!popup) {
+    const wasVisible = popupVisible;
     popupVisible = false;
     popupEl.hidden = true;
     teardownPopupContent();
+    if (wasVisible) updateWebviewOverlayVisibility();
     return;
   }
   if (currentPopupTabId !== popup.tabId) {
@@ -2649,8 +2653,10 @@ function applyPopupState(popup: PopupRenderState | null): void {
     setupPopupContent(popup.tabId);
   }
   const becameVisible = popup.visible && !popupVisible;
+  const visibilityChanged = popup.visible !== popupVisible;
   popupVisible = popup.visible;
   popupEl.hidden = !popup.visible;
+  if (visibilityChanged) updateWebviewOverlayVisibility();
   // ツールバーの最小化ボタンで隠すとmouseleaveが来ないまま消えるため、次に開いたとき
   // マウスが上端に無くてもツールバーが出たままになる
   if (!popup.visible) setPopupToolbarRevealed(false);
