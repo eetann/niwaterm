@@ -58,6 +58,7 @@ import type {
   WorkspaceListEntry,
 } from "../bun/workspace-manager";
 import { DOM_READY_PROBE_CODE, isDomReadyProbeLoaded } from "./browser-dom-ready-probe";
+import { collectBrowserTabIds, nextLayerRect, type LayerRect } from "./browser-webview-layer";
 import {
   type CollapsedSplit,
   findCollapsedSplit,
@@ -181,6 +182,7 @@ const phasePickerRootEl = document.getElementById("phase-picker-root") as HTMLDi
 const selectionMenuRootEl = document.getElementById("selection-menu-root") as HTMLDivElement;
 const domTooltipRootEl = document.getElementById("dom-tooltip-root") as HTMLDivElement;
 const hintLayerEl = document.getElementById("hint-layer") as HTMLDivElement;
+const browserWebviewLayerEl = document.getElementById("browser-webview-layer") as HTMLDivElement;
 const linkHighlightEl = document.getElementById("link-highlight") as HTMLDivElement;
 
 // ---- タイル/タブごとのDOM要素・状態管理 ----
@@ -204,6 +206,15 @@ const copyModeTabIds = new Set<TabId>();
 /** コピーモードの検索文字列を入力中のタブ（IME確定・ペーストを検索文字列へ回すかの判定に使う） */
 const copyModeSearchTabIds = new Set<TabId>();
 const browserElByTabId = new Map<TabId, WebviewTagElement>();
+/** ブラウザタブの.tab-content内で、webviewを重ねる位置を示す要素（webview本体は#browser-webview-layerにいる） */
+const browserSlotElByTabId = new Map<TabId, HTMLDivElement>();
+/**
+ * 開いているBoardにかかわらず生きているブラウザタブ（全ワークスペース・全Boardぶん）。
+ * 表示中のBoardにいないだけのタブは、webviewを破棄せず隠したまま残すために使う
+ */
+let liveBrowserTabIds = new Set<TabId>();
+/** 直前にwebview要素へ写した矩形 */
+const browserLayerRectByTabId = new Map<TabId, LayerRect>();
 const browserToolbarRootByTabId = new Map<TabId, MemoRoot>();
 // webviewId確定・初回dom-ready発火済みか（execBrowserJs/browserNavigateの前提条件判定に使う）
 const browserDomReadyByTabId = new Map<TabId, boolean>();
@@ -1042,6 +1053,8 @@ const rpc = Electroview.defineRPC<NiwaRPC>({
         workspaceIds = p.workspaceIds;
         activeBoardId = p.workspace.activeBoardId;
         boardIds = p.workspace.boardIds;
+        // gcStaleより前に確定させる（別Boardへ移っただけのブラウザタブを破棄しないため）
+        liveBrowserTabIds = collectBrowserTabIds(p.workspaces);
         const activeBoard = p.workspace.board;
         if (!activeBoard) {
           renderNoBoard();
@@ -1771,6 +1784,8 @@ function renderLayout(layout: TileNode, tabs: Record<TabId, TabRenderState>): vo
     tileTreeEl.appendChild(rootEl);
   }
   gcStale(seenTabIds, seenSplitIds, seenTileIds);
+  // Board切替で戻ってきたタブは、DOMに付け直した今が初めて正しい矩形を測れる時点
+  syncAllBrowserWebviewRects();
 }
 
 /**
@@ -2285,8 +2300,10 @@ function handleBrowserKeyForwardMessage(tabId: TabId | null, detail: unknown): b
 
 /**
  * ブラウザタブ用の<electrobun-webview>とツールバー（戻る/進む/リロード/URL入力欄）を生成する。
- * リサイズはElectrobun側のOverlaySyncControllerがDOM位置に自動追従するため、
- * ターミナルタブと異なりResizeObserver/sendResizeは付けない。
+ * webview本体はタイルの外の#browser-webview-layerに置き、.tab-content内の.browser-slotの矩形へ
+ * syncBrowserWebviewRectで重ねる（理由はindex.cssの#browser-webview-layer）。
+ * ネイティブ側はElectrobunのOverlaySyncControllerがwebview要素の矩形に追従するため、
+ * ターミナルタブと異なりsendResizeは付けない。
  * sandbox/src属性はDOM追加（connectedCallback）より前に設定する必要がある。
  */
 function ensureBrowserTabContent(tabId: TabId, tileContentEl: HTMLDivElement, url: string): void {
@@ -2324,11 +2341,14 @@ function ensureBrowserTabContent(tabId: TabId, tileContentEl: HTMLDivElement, ur
     const navigatedUrl = extractNavigatedUrl((e as CustomEvent).detail);
     if (!navigatedUrl) return;
     tabCustomViewId = customViewOfUrl(navigatedUrl)?.id ?? null;
-    // Board切替でこのwebviewは破棄され、戻ったときはbun側が持つURLで作り直されるため
+    // 再起動後の復元やレイアウトの保存はbun側が持つURLで行うため
     sendMessage("browserUrlChanged", { tabId, url: navigatedUrl });
   });
   const handleDomReady = () => {
     browserDomReadyByTabId.set(tabId, true);
+    // 生成直後にネイティブ側がまだ受け取れずに捨てた矩形を送り直す
+    // （docs/known-issues/electrobun-webview-loses-resize-sent-before-ready.md）
+    webviewEl.syncDimensions(true);
     if (tabCustomViewId) {
       injectCustomViewBridge(webviewEl, tabCustomViewId);
     }
@@ -2393,11 +2413,62 @@ function ensureBrowserTabContent(tabId: TabId, tileContentEl: HTMLDivElement, ur
     );
   });
 
+  const slotEl = document.createElement("div");
+  slotEl.className = "browser-slot";
   tabContentEl.appendChild(toolbarEl);
-  tabContentEl.appendChild(webviewEl);
+  tabContentEl.appendChild(slotEl);
   tabContentElByTabId.set(tabId, tabContentEl);
   browserElByTabId.set(tabId, webviewEl);
+  browserSlotElByTabId.set(tabId, slotEl);
   tileContentEl.appendChild(tabContentEl);
+  // webviewはconnectedCallbackの次のフレームで矩形を読んでネイティブ側を作るので、
+  // 層へ入れる前に位置を合わせておく
+  syncBrowserWebviewRect(tabId);
+  browserWebviewLayerEl.appendChild(webviewEl);
+  browserSlotResizeObserver.observe(slotEl);
+  scheduleBrowserWebviewRectPoll();
+}
+
+/** .browser-slotの今の矩形をwebview要素へ写す。slotが非表示（大きさ0）なら直前の位置に据え置く */
+function syncBrowserWebviewRect(tabId: TabId): void {
+  const slotEl = browserSlotElByTabId.get(tabId);
+  const webviewEl = browserElByTabId.get(tabId);
+  if (!slotEl || !webviewEl) return;
+  const next = nextLayerRect(
+    slotEl.getBoundingClientRect(),
+    browserLayerRectByTabId.get(tabId) ?? null,
+  );
+  if (!next) return;
+  browserLayerRectByTabId.set(tabId, next);
+  webviewEl.style.left = `${next.left}px`;
+  webviewEl.style.top = `${next.top}px`;
+  webviewEl.style.width = `${next.width}px`;
+  webviewEl.style.height = `${next.height}px`;
+}
+
+function syncAllBrowserWebviewRects(): void {
+  for (const tabId of browserSlotElByTabId.keys()) syncBrowserWebviewRect(tabId);
+}
+
+const browserSlotResizeObserver = new ResizeObserver(syncAllBrowserWebviewRects);
+
+/**
+ * slotの位置だけが動く変化（隣のタイルの分割・サイドバーの開閉・タイルのアニメーション）は
+ * ResizeObserverに拾われないので、ブラウザタブがある間は短い間隔で見張る。
+ * ElectrobunのOverlaySyncControllerも同じ作りで、こちらの遅れがそのまま表示の遅れに足されるため
+ * あちらのバースト時の間隔に合わせる
+ */
+const BROWSER_WEBVIEW_RECT_POLL_MS = 50;
+let browserWebviewRectPollHandle: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleBrowserWebviewRectPoll(): void {
+  if (browserWebviewRectPollHandle !== null) return;
+  browserWebviewRectPollHandle = setTimeout(() => {
+    browserWebviewRectPollHandle = null;
+    if (browserSlotElByTabId.size === 0) return;
+    syncAllBrowserWebviewRects();
+    scheduleBrowserWebviewRectPoll();
+  }, BROWSER_WEBVIEW_RECT_POLL_MS);
 }
 
 /**
@@ -2866,10 +2937,17 @@ function gcStale(
   seenTileIds: Set<TileId>,
 ): void {
   // 個別に閉じられたタブ（タイル自体は生存）の後始末。.tab-content単位で除去し、
-  // 同じタイルに残る他のタブには影響しない。.remove()でブラウザタブは
-  // disconnectedCallbackが自動発火しネイティブ側リソースも解放される
+  // 同じタイルに残る他のタブには影響しない。ブラウザタブのwebviewは.remove()で
+  // disconnectedCallbackが発火し、ネイティブ側リソースも解放される
   for (const tabId of tabContentElByTabId.keys()) {
     if (seenTabIds.has(tabId)) continue;
+    // 別のBoard・ワークスペースにいるだけのブラウザタブは、webviewを残したまま隠して
+    // .tab-contentだけ外す。戻ってきたらensureTabContentが元の要素を付け直す
+    if (liveBrowserTabIds.has(tabId) && browserElByTabId.has(tabId)) {
+      setTabVisible(tabId, false);
+      tabContentElByTabId.get(tabId)?.remove();
+      continue;
+    }
     resizeObserverByTabId.get(tabId)?.disconnect();
     resizeObserverByTabId.delete(tabId);
     resizeSentTabIds.delete(tabId);
@@ -2886,7 +2964,12 @@ function gcStale(
     wheelAccumPxByTabId.delete(tabId);
     wheelAccumPxXByTabId.delete(tabId);
     mouseTrackingByTabId.delete(tabId);
+    browserElByTabId.get(tabId)?.remove();
     browserElByTabId.delete(tabId);
+    const slotEl = browserSlotElByTabId.get(tabId);
+    if (slotEl) browserSlotResizeObserver.unobserve(slotEl);
+    browserSlotElByTabId.delete(tabId);
+    browserLayerRectByTabId.delete(tabId);
     browserDomReadyByTabId.delete(tabId);
     browserToolbarRootByTabId.get(tabId)?.unmount();
     browserToolbarRootByTabId.delete(tabId);

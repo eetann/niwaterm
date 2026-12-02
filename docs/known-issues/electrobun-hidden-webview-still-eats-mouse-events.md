@@ -67,6 +67,7 @@ webviewを退避させ、閉じたら戻す（`src/mainview/index.ts`の`htmlOve
 
 - 同じ「OOPIFはCSSの管轄外」問題として、`toggleHidden`中も`<electrobun-webview>`要素自身の
   白背景は残る（`src/mainview/index.css`で`background: transparent`を明示している）
-- ブラウザタブ（`setTabVisible`）でも同じ症状が出る。親の`.tab-content`ごと`display:none`に
-  しても、非表示になったブラウザタブがいたタイル上ではターミナルのカーソルが`text`にならず
-  クリックも効かなくなる（実機で確認済み）ため、こちらも`togglePassthrough`を併用している
+- ブラウザタブ（`setTabVisible`）でも同じ症状が出る。非表示になったブラウザタブがいたタイル上では
+  ターミナルのカーソルが`text`にならずクリックも効かなくなるため、こちらも`togglePassthrough`を
+  併用している。ブラウザタブのwebviewはタイルの外の層に置いていて、`.tab-content`の`display:none`では
+  隠れない（[DOMから外すとページが読み込み直される](./electrobun-webview-reloads-when-detached-from-dom.md)ため）
