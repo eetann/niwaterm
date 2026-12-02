@@ -203,6 +203,26 @@ describe("buildEnv", () => {
     });
   });
 
+  test("起動元のAIエージェントのセッション変数はタブへ渡さない", () => {
+    withProcessEnv(
+      {
+        CLAUDECODE: "1",
+        AI_AGENT: "claude-code_2-1-334_agent",
+        CLAUDE_CODE_SESSION_ID: "session-1",
+        CLAUDE_CODE_MESSAGING_TOKEN: "token",
+        CODEX_THREAD_ID: "thread-1",
+      },
+      () => {
+        const env = buildEnv(["/bin/zsh"], "xterm-256color", undefined);
+        expect(env["CLAUDECODE"]).toBeUndefined();
+        expect(env["AI_AGENT"]).toBeUndefined();
+        expect(env["CLAUDE_CODE_SESSION_ID"]).toBeUndefined();
+        expect(env["CLAUDE_CODE_MESSAGING_TOKEN"]).toBeUndefined();
+        expect(env["CODEX_THREAD_ID"]).toBeUndefined();
+      },
+    );
+  });
+
   test("extraEnvはprocess.envより優先される", () => {
     withProcessEnv({ NIWATERM_TAB_ID: "tab-old" }, () => {
       const env = buildEnv(["/bin/zsh"], "xterm-256color", { NIWATERM_TAB_ID: "tab-1" });

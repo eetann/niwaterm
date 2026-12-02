@@ -215,6 +215,10 @@ export function appendCommandArgs(
  *    `niwa.shell.run`の子シェルがタブ内だと誤認する。シェル統合がOSC 7をstdoutへ書いて結果を汚し、
  *    `niwa tab var set`は無関係な起動元のタブへ書き込む。タブ・ポップアップは自分のIDを明示的に注入する。
  *    WSLENVに名前が残っていても、値が無い変数はWSL側へ渡らない。
+ * 5. 起動元のAIエージェントのセッション（CLAUDECODE等）。エージェントがniwatermを起動すると全タブへ漏れ、
+ *    タブのシェルがエージェントの中だと誤認される。Astro 7の`astro dev`はそれを見て自動で
+ *    バックグラウンドの切り離されたサーバーとして起動するため、タブで止めても次の起動でポートが塞がる。
+ *    タブ内で起動したClaude Codeが起動元のセッションを親だと思い込むのも防ぐ
  */
 const INHERITED_TERMINAL_ENV_KEYS = [
   "TMUX",
@@ -230,7 +234,19 @@ const INHERITED_TERMINAL_ENV_KEYS = [
   "NIWATERM_APP_NAME",
   "NIWATERM_CONFIG_DIR",
   "NIWATERM_TAB_ID",
+  "CLAUDECODE",
+  "AI_AGENT",
+  "CODEX_THREAD_ID",
+  "CODEX_SANDBOX",
+  "CODEX_SANDBOX_NETWORK_DISABLED",
 ];
+
+/**
+ * 前方一致で引き継がない変数。Claude Codeはセッション固有の変数（セッションID・メッセージング用の
+ * ソケットとトークン等）をこの接頭辞で版ごとに増やすため、名前を列挙すると追従しきれない。
+ * 利用者がシェルの設定で書いたものは、タブのログインシェルが読み直すので消えない
+ */
+const INHERITED_TERMINAL_ENV_PREFIXES = ["CLAUDE_CODE_"];
 
 /**
  * WSLは`wsl.exe`起動時にWindows側の環境変数を既定では継承しない
@@ -245,6 +261,9 @@ export function buildEnv(
 ): Record<string, string> {
   const env: Record<string, string> = { ...process.env, TERM: term, TERM_PROGRAM: "niwaterm" };
   for (const key of INHERITED_TERMINAL_ENV_KEYS) delete env[key];
+  for (const key of Object.keys(env)) {
+    if (INHERITED_TERMINAL_ENV_PREFIXES.some((prefix) => key.startsWith(prefix))) delete env[key];
+  }
   Object.assign(env, extraEnv);
   if (process.platform === "darwin") fillMissingLocale(env, defaultMacLang());
   if (isWindows && extraEnv && cmd[0]?.toLowerCase() === "wsl.exe") {
