@@ -9,6 +9,7 @@ import type { WorktreeRemoveHook, WorktreeRemoveHookContext } from "./config";
 import {
   countUncommittedChanges,
   countUnpushedCommits,
+  findIntegratedRemoteBranch,
   findWorktreeByQuery,
   hasRemotes,
   type WorktreeEntry,
@@ -25,6 +26,11 @@ export interface WorktreeRemovalState {
   uncommitted: number | typeof UNKNOWN;
   /** どのリモート追跡ブランチからも辿れないコミットの件数 */
   unpushed: number | typeof UNKNOWN | typeof NO_REMOTE;
+  /**
+   * 未pushのコミットがあっても、その変更が取り込み済みのリモートのデフォルトブランチ
+   * （`refs/remotes/origin/main`など）。squashマージ後にリモートのブランチが消された場合がこれ
+   */
+  integratedInto: string | null;
   locked: boolean;
   lockedReason: string | null;
   /** 実体ディレクトリが既に無い（`git worktree prune`の対象） */
@@ -47,7 +53,7 @@ export function removalBlockers(state: WorktreeRemovalState): string[] {
   }
   if (state.unpushed === UNKNOWN) {
     blockers.push("未pushのコミットがあるか判定できませんでした");
-  } else if (state.unpushed !== NO_REMOTE && state.unpushed > 0) {
+  } else if (state.unpushed !== NO_REMOTE && state.unpushed > 0 && state.integratedInto === null) {
     blockers.push(`どのリモートにも無いコミットが${state.unpushed}件あります`);
   }
   if (state.locked) {
@@ -67,12 +73,17 @@ export async function inspectWorktree(
 ): Promise<WorktreeRemovalState> {
   const uncommitted = entry.prunable ? 0 : await countUncommittedChanges(entry.path);
   let unpushed: number | typeof UNKNOWN | typeof NO_REMOTE = NO_REMOTE;
+  let integratedInto: string | null = null;
   if (entry.head !== null && (await hasRemotes(repoRoot))) {
     unpushed = (await countUnpushedCommits(repoRoot, entry.head)) ?? UNKNOWN;
+    if (unpushed !== 0) {
+      integratedInto = await findIntegratedRemoteBranch(repoRoot, entry.head);
+    }
   }
   return {
     uncommitted: uncommitted ?? UNKNOWN,
     unpushed,
+    integratedInto,
     locked: entry.locked,
     lockedReason: entry.lockedReason,
     prunable: entry.prunable,

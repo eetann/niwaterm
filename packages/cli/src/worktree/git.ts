@@ -55,12 +55,13 @@ interface GitRunResult {
 }
 
 /** gitを起動して結果を返す。gitコマンド自体を起動できなければnull */
-async function runGit(args: string[], cwd: string): Promise<GitRunResult | null> {
+async function runGit(args: string[], cwd: string, stdin?: string): Promise<GitRunResult | null> {
   try {
     // PTYを経由しないspawnにはwindowsHide必須（Windowsで一瞬コンソールウィンドウが開き、
     // niwatermがフォーカスを奪われる。docs/known-issues/windows-spawn-console-window-steals-focus.md）
     const proc = Bun.spawn(["git", ...args], {
       cwd,
+      stdin: stdin === undefined ? "ignore" : new Blob([stdin]),
       stdout: "pipe",
       stderr: "pipe",
       windowsHide: true,
@@ -439,6 +440,116 @@ export async function countUnpushedCommits(repoRoot: string, head: string): Prom
   if (result === null || result.exitCode !== 0) return null;
   const count = Number.parseInt(result.stdout.trim(), 10);
   return Number.isNaN(count) ? null : count;
+}
+
+const REMOTE_REF_PREFIX = "refs/remotes/";
+const REMOTE_HEAD_SUFFIX = "/HEAD";
+/** リモートのHEADが手元に無いときに、デフォルトブランチとみなす名前 */
+const FALLBACK_DEFAULT_BRANCHES = ["main", "master"];
+
+/**
+ * 各リモートのデフォルトブランチのリモート追跡ref（`refs/remotes/origin/main`など）。
+ * `refs/remotes/<remote>/HEAD`の向き先を使う。`git remote add`で足したリモートなどHEADが
+ * 手元に無いリモートは、main・masterの順に存在するものを使う
+ */
+export async function listRemoteDefaultBranches(cwd: string): Promise<string[]> {
+  const result = await runGit(
+    ["for-each-ref", "--format=%(refname)%00%(symref)", REMOTE_REF_PREFIX],
+    cwd,
+  );
+  if (result === null || result.exitCode !== 0) return [];
+  const refs = new Set<string>();
+  const heads = new Map<string, string>();
+  for (const line of result.stdout.split("\n")) {
+    const [ref = "", symref = ""] = line.split("\0");
+    if (ref === "") continue;
+    refs.add(ref);
+    if (ref.endsWith(REMOTE_HEAD_SUFFIX) && symref !== "") {
+      heads.set(ref.slice(REMOTE_REF_PREFIX.length, -REMOTE_HEAD_SUFFIX.length), symref);
+    }
+  }
+  const defaults: string[] = [];
+  for (const remote of await listRemotes(cwd)) {
+    const head = heads.get(remote);
+    const fallback = FALLBACK_DEFAULT_BRANCHES.map(
+      (branch) => `${REMOTE_REF_PREFIX}${remote}/${branch}`,
+    ).find((ref) => refs.has(ref));
+    const target = head ?? fallback;
+    if (target !== undefined) defaults.push(target);
+  }
+  return defaults;
+}
+
+async function revParse(rev: string, cwd: string): Promise<string | null> {
+  const result = await runGit(["rev-parse", "--verify", "--quiet", rev], cwd);
+  if (result === null || result.exitCode !== 0) return null;
+  return result.stdout.trim() || null;
+}
+
+/** targetへheadをマージしてもtargetのツリーが変わらないか。git 2.38未満では判定できずfalse */
+async function mergeLeavesTreeUnchanged(
+  cwd: string,
+  head: string,
+  target: string,
+): Promise<boolean> {
+  const merged = await runGit(["merge-tree", "--write-tree", "--no-messages", target, head], cwd);
+  if (merged === null || merged.exitCode !== 0) return false;
+  const mergedTree = merged.stdout.split("\n")[0]?.trim();
+  return mergedTree !== undefined && mergedTree === (await revParse(`${target}^{tree}`, cwd));
+}
+
+/** `git patch-id --stable`の出力から、patch-idだけを取り出す */
+async function patchIds(patch: string, cwd: string): Promise<Set<string>> {
+  const result = await runGit(["patch-id", "--stable"], cwd, patch);
+  const ids = new Set<string>();
+  if (result === null || result.exitCode !== 0) return ids;
+  for (const line of result.stdout.split("\n")) {
+    const id = line.split(" ")[0];
+    if (id) ids.add(id);
+  }
+  return ids;
+}
+
+/**
+ * 分岐点からheadまでの変更全体を1つのパッチとみなし、それと同じ変更のコミットが
+ * targetの分岐点以降にあるか。squashマージで出来たコミットがこれに当たる
+ */
+async function squashedInto(cwd: string, head: string, target: string): Promise<boolean> {
+  const base = await runGit(["merge-base", target, head], cwd);
+  if (base === null || base.exitCode !== 0) return false;
+  const baseCommit = base.stdout.trim();
+  const diff = await runGit(["diff", "--no-color", "--full-index", baseCommit, head], cwd);
+  if (diff === null || diff.exitCode !== 0) return false;
+  const [branchId] = await patchIds(diff.stdout, cwd);
+  if (branchId === undefined) return false;
+  const log = await runGit(
+    ["log", "-p", "--no-color", "--full-index", "--no-merges", `${baseCommit}..${target}`],
+    cwd,
+  );
+  if (log === null || log.exitCode !== 0) return false;
+  return (await patchIds(log.stdout, cwd)).has(branchId);
+}
+
+/**
+ * headの変更がリモートのデフォルトブランチへ取り込み済みなら、そのref（`refs/remotes/origin/main`
+ * など）を返す。取り込み済みと言えなければnull。
+ *
+ * squashマージ・rebaseマージでは元のコミット自体はデフォルトブランチに入らないため、
+ * マージ後にリモートのブランチが消されて`fetch --prune`されると、元のコミットはどの
+ * リモート追跡ブランチからも辿れなくなる。コミットの到達性では未pushと区別できないので、
+ * 変更の中身で判定する。2つの判定を併用するのは、それぞれ取りこぼす形があるため
+ * （merge-treeはsquash後に同じ行が書き換えられると衝突して外れ、patch-idは
+ * squash時に衝突解消で手が入ると外れる）
+ */
+export async function findIntegratedRemoteBranch(
+  repoRoot: string,
+  head: string,
+): Promise<string | null> {
+  for (const target of await listRemoteDefaultBranches(repoRoot)) {
+    if (await mergeLeavesTreeUnchanged(repoRoot, head, target)) return target;
+    if (await squashedInto(repoRoot, head, target)) return target;
+  }
+  return null;
 }
 
 export interface RemoveWorktreeOptions {

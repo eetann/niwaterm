@@ -22,6 +22,7 @@ import {
   removalBlockers,
   resolveRemovalTargets,
   runRemoveHooks,
+  type WorktreeRemovalState,
 } from "../../worktree/remove";
 import { ensureProjectTrust } from "../../worktree/trust";
 
@@ -38,17 +39,26 @@ function failWithReasons(reasons: string[], hint: string): never {
   failAndExit(`worktree removeに失敗しました:${body}${hint}`);
 }
 
-/** `--force`無しでは消せない対象を、理由付きで並べる。空配列なら全部消してよい */
-async function blockedReasons(repoRoot: string, targets: WorktreeEntry[]): Promise<string[]> {
+/**
+ * `--force`無しでは消せない対象を、理由付きで並べる（reasonsが空配列なら全部消してよい）。
+ * 判定に使った状態もパスごとに返し、ブランチ削除で取り込み済みかどうかを引けるようにする
+ */
+async function blockedReasons(
+  repoRoot: string,
+  targets: WorktreeEntry[],
+): Promise<{ reasons: string[]; states: Map<string, WorktreeRemovalState> }> {
   const reasons: string[] = [];
+  const states = new Map<string, WorktreeRemovalState>();
   for (const entry of targets) {
-    const blockers = removalBlockers(await inspectWorktree(repoRoot, entry));
+    const state = await inspectWorktree(repoRoot, entry);
+    states.set(entry.path, state);
+    const blockers = removalBlockers(state);
     if (blockers.length === 0) continue;
     reasons.push(
       `${entry.path} は削除しませんでした:\n${blockers.map((blocker) => `  - ${blocker}`).join("\n")}`,
     );
   }
-  return reasons;
+  return { reasons, states };
 }
 
 /**
@@ -98,12 +108,15 @@ async function closeWorktreeBoards(paths: string[]): Promise<void> {
 
 /**
  * ブランチを消す。消せなかった場合の理由を返す（消し終えたワークツリーは戻せないので、
- * ここで止めずに呼び出し側でまとめて報告する）
+ * ここで止めずに呼び出し側でまとめて報告する）。
+ * integratedIntoがあれば`git branch -D`で消す。squashマージ済みのブランチは`-d`だと
+ * 未マージとして拒まれるが、変更はリモートのデフォルトブランチに入っていて失うものが無いため
  */
 async function removeBranch(
   repoRoot: string,
   entry: WorktreeEntry,
   force: boolean,
+  integratedInto: string | null,
 ): Promise<string | null> {
   if (entry.branch === null) {
     console.error(
@@ -111,9 +124,17 @@ async function removeBranch(
     );
     return null;
   }
-  const deleted = await deleteBranch({ repoRoot, branch: entry.branch, force });
+  const deleted = await deleteBranch({
+    repoRoot,
+    branch: entry.branch,
+    force: force || integratedInto !== null,
+  });
   if (!deleted.ok) return deleted.error;
-  console.log(`branch removed: ${entry.branch}`);
+  console.log(
+    integratedInto === null
+      ? `branch removed: ${entry.branch}`
+      : `branch removed: ${entry.branch} (${integratedInto.replace(/^refs\/remotes\//, "")}へ取り込み済み)`,
+  );
   return null;
 }
 
@@ -171,11 +192,13 @@ export default define({
     if (!found.ok) failWithReasons(found.errors, "");
     const targets = found.targets;
 
+    let states = new Map<string, WorktreeRemovalState>();
     if (!force) {
       const blocked = await blockedReasons(repoRoot, targets);
-      if (blocked.length > 0) {
-        failWithReasons(blocked, "\n無視して削除するには--forceを付けてください");
+      if (blocked.reasons.length > 0) {
+        failWithReasons(blocked.reasons, "\n無視して削除するには--forceを付けてください");
       }
+      states = blocked.states;
     }
 
     // プロジェクトローカル設定はimportした時点でコードが走るため、読む前に承認を取る。
@@ -229,7 +252,12 @@ export default define({
       console.log(`removed: ${entry.path}`);
       removedPaths.push(entry.path);
       if (ctx.values["delete-branch"] === true) {
-        const branchError = await removeBranch(repoRoot, entry, force);
+        const branchError = await removeBranch(
+          repoRoot,
+          entry,
+          force,
+          states.get(entry.path)?.integratedInto ?? null,
+        );
         if (branchError !== null) {
           branchFailed = true;
           failures.push(

@@ -7,6 +7,7 @@ import {
   countUncommittedChanges,
   countUnpushedCommits,
   deleteBranch,
+  findIntegratedRemoteBranch,
   hasRemotes,
   listWorktrees,
   removeWorktree,
@@ -68,6 +69,7 @@ async function entryAt(repo: string, path: string): Promise<WorktreeEntry> {
 const CLEAN: Parameters<typeof removalBlockers>[0] = {
   uncommitted: 0,
   unpushed: 0,
+  integratedInto: null,
   locked: false,
   lockedReason: null,
   prunable: false,
@@ -91,6 +93,12 @@ describe("removalBlockers", () => {
     expect(blockers[0]).toContain("3件");
     expect(blockers[1]).toContain("2件");
     expect(blockers[2]).toContain("wip");
+  });
+
+  test("未pushのコミットがあっても、リモートのデフォルトブランチへ取り込み済みなら止めない", () => {
+    expect(
+      removalBlockers({ ...CLEAN, unpushed: 2, integratedInto: "refs/remotes/origin/main" }),
+    ).toEqual([]);
   });
 
   test("理由の無いロックも止める", () => {
@@ -211,7 +219,111 @@ describe("countUnpushedCommits", () => {
   });
 });
 
+/** featureへコミットを2つ積み、ファイルnotes.txtへ1行ずつ書き足す */
+async function commitOnFeature(worktree: string): Promise<void> {
+  await writeFile(join(worktree, "notes.txt"), "a\n");
+  await git(worktree, "add", "notes.txt");
+  await git(worktree, "commit", "-m", "feature 1");
+  await writeFile(join(worktree, "notes.txt"), "a\nb\n");
+  await git(worktree, "commit", "-am", "feature 2");
+}
+
+/**
+ * featureをmainへsquashマージし、マージ後にリモートのブランチが消されて
+ * `fetch --prune`された状態（origin/mainだけがあり、origin/featureが無い）を作る
+ */
+async function squashMergeAndPrune(repo: string, opts: { remoteHead: boolean }): Promise<void> {
+  await git(repo, "merge", "--squash", "feature");
+  await git(repo, "commit", "-m", "feature (#1)");
+  await git(repo, "remote", "add", "origin", "/dev/null");
+  await git(repo, "update-ref", "refs/remotes/origin/main", "main");
+  if (opts.remoteHead) {
+    await git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+  }
+}
+
+describe("findIntegratedRemoteBranch", () => {
+  test("squashマージ済みでリモートのブランチが消えていれば、取り込み先を返す", async () => {
+    await withRepo(async ({ repo, worktree }) => {
+      await commitOnFeature(worktree);
+      await squashMergeAndPrune(repo, { remoteHead: true });
+      const head = (await entryAt(repo, worktree)).head ?? "";
+      expect(await countUnpushedCommits(repo, head)).toBe(2);
+      expect(await findIntegratedRemoteBranch(repo, head)).toBe("refs/remotes/origin/main");
+    });
+  });
+
+  test("squashの後でデフォルトブランチが同じ行を書き換えていても取り込み済みと判定する", async () => {
+    await withRepo(async ({ repo, worktree }) => {
+      await commitOnFeature(worktree);
+      await git(repo, "merge", "--squash", "feature");
+      await git(repo, "commit", "-m", "feature (#1)");
+      await writeFile(join(repo, "notes.txt"), "a\nB\n");
+      await git(repo, "commit", "-am", "rewrite b");
+      await git(repo, "remote", "add", "origin", "/dev/null");
+      await git(repo, "update-ref", "refs/remotes/origin/main", "main");
+      const head = (await entryAt(repo, worktree)).head ?? "";
+      expect(await findIntegratedRemoteBranch(repo, head)).toBe("refs/remotes/origin/main");
+    });
+  });
+
+  test("rebaseマージ済み（コミットが別のハッシュで1つずつ入った）なら取り込み先を返す", async () => {
+    await withRepo(async ({ repo, worktree }) => {
+      await commitOnFeature(worktree);
+      // mainを先に進めておく。分岐点のままcherry-pickすると同じ秒・同じ親で同じハッシュになるため
+      await git(repo, "commit", "--allow-empty", "-m", "other work");
+      await git(repo, "cherry-pick", "main..feature");
+      await git(repo, "remote", "add", "origin", "/dev/null");
+      await git(repo, "update-ref", "refs/remotes/origin/main", "main");
+      const head = (await entryAt(repo, worktree)).head ?? "";
+      expect(await countUnpushedCommits(repo, head)).toBe(2);
+      expect(await findIntegratedRemoteBranch(repo, head)).toBe("refs/remotes/origin/main");
+    });
+  });
+
+  test("リモートのHEADが無ければmainを見る", async () => {
+    await withRepo(async ({ repo, worktree }) => {
+      await commitOnFeature(worktree);
+      await squashMergeAndPrune(repo, { remoteHead: false });
+      const head = (await entryAt(repo, worktree)).head ?? "";
+      expect(await findIntegratedRemoteBranch(repo, head)).toBe("refs/remotes/origin/main");
+    });
+  });
+
+  test("squashマージ後にさらにコミットを積んでいれば取り込み済みとしない", async () => {
+    await withRepo(async ({ repo, worktree }) => {
+      await commitOnFeature(worktree);
+      await squashMergeAndPrune(repo, { remoteHead: true });
+      await writeFile(join(worktree, "notes.txt"), "a\nb\nc\n");
+      await git(worktree, "commit", "-am", "after merge");
+      const head = (await entryAt(repo, worktree)).head ?? "";
+      expect(await findIntegratedRemoteBranch(repo, head)).toBe(null);
+    });
+  });
+
+  test("マージしていないブランチは取り込み済みとしない", async () => {
+    await withRepo(async ({ repo, worktree }) => {
+      await commitOnFeature(worktree);
+      await git(repo, "remote", "add", "origin", "/dev/null");
+      await git(repo, "update-ref", "refs/remotes/origin/main", "main");
+      const head = (await entryAt(repo, worktree)).head ?? "";
+      expect(await findIntegratedRemoteBranch(repo, head)).toBe(null);
+    });
+  });
+});
+
 describe("inspectWorktree", () => {
+  test("squashマージ済みのワークツリーは未pushのコミットがあっても止めない", async () => {
+    await withRepo(async ({ repo, worktree }) => {
+      await commitOnFeature(worktree);
+      await squashMergeAndPrune(repo, { remoteHead: true });
+      const state = await inspectWorktree(repo, await entryAt(repo, worktree));
+      expect(state.unpushed).toBe(2);
+      expect(state.integratedInto).toBe("refs/remotes/origin/main");
+      expect(removalBlockers(state)).toEqual([]);
+    });
+  });
+
   test("リモートが無いリポジトリでは未pushを判定しない", async () => {
     await withRepo(async ({ repo, worktree }) => {
       expect(await hasRemotes(repo)).toBe(false);
