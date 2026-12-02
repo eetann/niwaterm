@@ -8,6 +8,11 @@
 export interface LayoutTabConfig {
   /** タブ名（サイドバー・タブバー表示用）。省略時はデフォルトの連番ラベル */
   name?: string;
+  /**
+   * 指定するとターミナルの代わりに、このURLを開くブラウザタブを作る。
+   * PTYを持たないため、shellProfile・cwd・command・delay・closeOnExit・resumeとは併用できない
+   */
+  url?: string;
   /** 使用するシェルプロファイルのid（`niwa shell-profile list`で確認）。省略時はデフォルトシェル */
   shellProfile?: string;
   /** 作業ディレクトリ。省略時はホームディレクトリ */

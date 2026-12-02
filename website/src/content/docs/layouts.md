@@ -46,6 +46,7 @@ niwa layout apply dev
 
 | 項目           | 内容                                                                                                                                                                                                          |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `url`          | 書くと、ターミナルの代わりにこのURLを開く[ブラウザタブ](/niwaterm/browser/)になる（[ブラウザタブを開く](#ブラウザタブを開く)）                                                                                |
 | `name`         | タブの名前                                                                                                                                                                                                    |
 | `command`      | タブを開いたあとに実行するコマンド。改行を入れると1行ずつ実行する                                                                                                                                             |
 | `cwd`          | タブを開くディレクトリ。省略すると`niwa layout apply`を実行したディレクトリ                                                                                                                                   |
@@ -62,6 +63,25 @@ niwa layout apply dev
 `command`は、コマンドを貼り付けたのと同じ扱いで入力される。そのため、zshの略語展開のような、1文字ずつ打ったときに働く機能は使えない。
 
 `description`は`niwa layout list`の一覧に出る説明で、省略できる。
+
+### ブラウザタブを開く
+
+タブに`url`を書くと、そのタブはターミナルではなく[ブラウザタブ](/niwaterm/browser/)で開く。開発サーバーとそのプレビューを並べておきたいときに使う。
+
+```ts
+layout: {
+  kind: "split",
+  orientation: "vertical",
+  first: { kind: "tile", tabs: [{ name: "server", command: "npm run dev", focus: true }] },
+  second: { kind: "tile", tabs: [{ name: "preview", url: "http://localhost:3000" }] },
+},
+```
+
+ブラウザタブに書けるのは`url`・`name`・`ref`・`vars`・`focus`だけ。`command`・`cwd`・`shellProfile`・`delay`・`closeOnExit`・`resume`はシェルを動かすための項目なので、`url`と一緒に書くとプリセットを開くときにエラーになる。
+
+`url`は書いたとおりに開くので、`https://`などは省略しない。開発サーバーの起動が間に合わずにページが開けなかったときは、ブラウザタブのツールバーで再読み込みする。
+
+`ref`を付けておくと、ほかのタブの`command`から`{{tab:<ref>}}`でブラウザタブを指せる。`niwa browser get-text --tab {{tab:preview}}`のように、[CLIからブラウザタブを操作する](/niwaterm/browser/#cliから操作する)ときに使う。
 
 ### コマンドが終わったらタブを閉じる
 

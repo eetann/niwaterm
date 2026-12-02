@@ -345,6 +345,12 @@ export function createWorkspace(opts: WorkspaceOptions) {
     return undefined;
   }
 
+  /** findBoardOwnerByTabIdと違いブラウザタブも探す。タブ名・タブ変数のように種別を問わない操作向け */
+  function findBoardOwnerByTabIdAnyKind(tabId: TabId): Board | undefined {
+    const location = locateTab(tabId);
+    return location ? boards.get(location.boardId) : undefined;
+  }
+
   /** 種別（terminal/browser）を問わずtabIdの所在を返す */
   function locateTab(tabId: TabId): BoardLocation | null {
     for (const [boardId, board] of boards) {
@@ -987,21 +993,21 @@ export function createWorkspace(opts: WorkspaceOptions) {
   }
 
   function setTabVar(tabId: TabId, key: string, value: string): boolean {
-    return findBoardOwnerByTabId(tabId)?.setTabVar(tabId, key, value) ?? false;
+    return findBoardOwnerByTabIdAnyKind(tabId)?.setTabVar(tabId, key, value) ?? false;
   }
 
   function clearTabVars(tabId: TabId): boolean {
-    return findBoardOwnerByTabId(tabId)?.clearTabVars(tabId) ?? false;
+    return findBoardOwnerByTabIdAnyKind(tabId)?.clearTabVars(tabId) ?? false;
   }
 
   function getTabVar(tabId: TabId, key: string): GetTabVarResult {
-    const owner = findBoardOwnerByTabId(tabId);
+    const owner = findBoardOwnerByTabIdAnyKind(tabId);
     if (!owner) return { found: false, reason: "tab-not-found" };
     return owner.getTabVar(tabId, key);
   }
 
   function listTabVars(tabId: TabId): Record<string, string> | null {
-    return findBoardOwnerByTabId(tabId)?.listTabVars(tabId) ?? null;
+    return findBoardOwnerByTabIdAnyKind(tabId)?.listTabVars(tabId) ?? null;
   }
 
   function collectTabsByVar(board: Board, key: string, value: string): TabId[] {
@@ -1032,7 +1038,7 @@ export function createWorkspace(opts: WorkspaceOptions) {
   }
 
   function setTabName(tabId: TabId, name: string): boolean {
-    return findBoardOwnerByTabId(tabId)?.setTabName(tabId, name) ?? false;
+    return findBoardOwnerByTabIdAnyKind(tabId)?.setTabName(tabId, name) ?? false;
   }
 
   function setTabAutoZoom(tabId: TabId, enabled: boolean): boolean {

@@ -313,6 +313,12 @@ export function createWorkspaceManager(opts: WorkspaceManagerOptions) {
     return undefined;
   }
 
+  /** findOwnerByTabIdと違いブラウザタブも探す。タブ名・タブ変数のように種別を問わない操作向け */
+  function findOwnerByTabIdAnyKind(tabId: TabId): Workspace | undefined {
+    const location = locateTab(tabId);
+    return location ? workspaces.get(location.workspaceId) : undefined;
+  }
+
   function findOwnerByBoardId(boardId: BoardId): Workspace | undefined {
     for (const ws of workspaces.values()) {
       if (ws.hasBoard(boardId)) return ws;
@@ -815,21 +821,21 @@ export function createWorkspaceManager(opts: WorkspaceManagerOptions) {
   }
 
   function setTabVar(tabId: TabId, key: string, value: string): boolean {
-    return findOwnerByTabId(tabId)?.setTabVar(tabId, key, value) ?? false;
+    return findOwnerByTabIdAnyKind(tabId)?.setTabVar(tabId, key, value) ?? false;
   }
 
   function clearTabVars(tabId: TabId): boolean {
-    return findOwnerByTabId(tabId)?.clearTabVars(tabId) ?? false;
+    return findOwnerByTabIdAnyKind(tabId)?.clearTabVars(tabId) ?? false;
   }
 
   function getTabVar(tabId: TabId, key: string): GetTabVarResult {
-    const owner = findOwnerByTabId(tabId);
+    const owner = findOwnerByTabIdAnyKind(tabId);
     if (!owner) return { found: false, reason: "tab-not-found" };
     return owner.getTabVar(tabId, key);
   }
 
   function listTabVars(tabId: TabId): Record<string, string> | null {
-    return findOwnerByTabId(tabId)?.listTabVars(tabId) ?? null;
+    return findOwnerByTabIdAnyKind(tabId)?.listTabVars(tabId) ?? null;
   }
 
   // niwa.tab.var.find向け。全ワークスペース・ボード・タイル・タブを横断して、指定キーの値がvalueと
@@ -866,7 +872,7 @@ export function createWorkspaceManager(opts: WorkspaceManagerOptions) {
   }
 
   function setTabName(tabId: TabId, name: string): boolean {
-    return findOwnerByTabId(tabId)?.setTabName(tabId, name) ?? false;
+    return findOwnerByTabIdAnyKind(tabId)?.setTabName(tabId, name) ?? false;
   }
 
   /** フォーカスしている間だけタイルをズームするかを切り替える。tabId不存在はfalse */

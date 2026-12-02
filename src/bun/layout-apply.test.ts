@@ -669,6 +669,112 @@ describe("applyLayoutPreset (target: new-board)", () => {
   });
 });
 
+describe("validateLayoutPreset (url)", () => {
+  test("urlだけのタブは有効", () => {
+    const preset: LayoutPreset = {
+      layout: { kind: "tile", tabs: [{ name: "docs", url: "https://example.com", focus: true }] },
+    };
+    expect(validateLayoutPreset(preset, [])).toBeNull();
+  });
+
+  test("空のurlはエラーを返す", () => {
+    const preset: LayoutPreset = { layout: { kind: "tile", tabs: [{ url: "" }] } };
+    expect(validateLayoutPreset(preset, [])).toContain("url must not be empty");
+  });
+
+  test("ターミナル専用の項目と併用するとエラーを返す", () => {
+    const preset: LayoutPreset = {
+      layout: {
+        kind: "tile",
+        tabs: [{ url: "https://example.com", command: "nvim", cwd: "/tmp" }],
+      },
+    };
+    expect(validateLayoutPreset(preset, [])).toContain("url cannot be used with cwd, command");
+  });
+});
+
+describe("applyLayoutPreset (url)", () => {
+  test("urlを書いたタブはブラウザタブとして開く", () => {
+    const { mgr } = createTestWorkspaceManager();
+    const boardId = newBoardInActiveWorkspace(mgr);
+    const preset: LayoutPreset = {
+      layout: {
+        kind: "split",
+        orientation: "vertical",
+        first: { kind: "tile", tabs: [{ name: "editor", command: "nvim" }] },
+        second: {
+          kind: "tile",
+          tabs: [{ name: "docs", url: "http://localhost:3000", vars: { role: "preview" } }],
+        },
+      },
+    };
+
+    const result = applyLayoutPreset(mgr, [], preset, "new-board", boardId);
+    resolvePending(mgr);
+
+    expect(result.ok).toBe(true);
+    const board = findBoardEntry(mgr, boardId);
+    const [, secondLeaf] = listLeaves(board?.layout as TileNode);
+    expect(secondLeaf?.tabIds.length).toBe(1);
+    const docsTabId = secondLeaf?.tabIds[0] as string;
+    expect(board?.tabKinds[docsTabId]).toEqual({ kind: "browser", url: "http://localhost:3000" });
+    expect(board?.tabNames[docsTabId]).toBe("docs");
+    expect(mgr.listTabVars(docsTabId)).toEqual({ role: "preview" });
+  });
+
+  test('"replace"でも最初のタブをブラウザタブにでき、既存のタブは閉じる', () => {
+    const { mgr } = createTestWorkspaceManager();
+    const boardId = mgr.snapshot().workspace.activeBoardId as string;
+    const oldTabId = (mgr.snapshot().workspace.board!.layout as TileLeaf).tabIds[0] as string;
+
+    const preset: LayoutPreset = {
+      layout: { kind: "tile", tabs: [{ url: "https://example.com" }, { name: "shell" }] },
+    };
+    const result = applyLayoutPreset(mgr, [], preset, "replace", boardId);
+    resolvePending(mgr);
+
+    expect(result.ok).toBe(true);
+    const board = findBoardEntry(mgr, boardId);
+    const leaf = board?.layout as TileLeaf;
+    expect(leaf.tabIds).not.toContain(oldTabId);
+    expect(leaf.tabIds.map((tabId) => board?.tabKinds[tabId]?.kind)).toEqual([
+      "browser",
+      "terminal",
+    ]);
+  });
+
+  test("ブラウザタブにもrefを付けられ、focus:trueでフォーカスが当たる", () => {
+    const { mgr, writes } = createTestWorkspaceManager();
+    const boardId = newBoardInActiveWorkspace(mgr);
+    const preset: LayoutPreset = {
+      layout: {
+        kind: "split",
+        orientation: "vertical",
+        first: {
+          kind: "tile",
+          tabs: [{ name: "docs", ref: "docs", url: "https://example.com", focus: true }],
+        },
+        second: {
+          kind: "tile",
+          tabs: [{ command: "niwa browser get-text --tab {{tab:docs}}" }],
+        },
+      },
+    };
+
+    const result = applyLayoutPreset(mgr, [], preset, "new-board", boardId);
+    resolvePending(mgr);
+
+    expect(result.ok).toBe(true);
+    const board = findBoardEntry(mgr, boardId);
+    const [firstLeaf] = listLeaves(board?.layout as TileNode);
+    const docsTabId = firstLeaf?.tabIds[0] as string;
+    expect(board?.tabKinds[docsTabId]?.kind).toBe("browser");
+    expect(board?.focusedTileId).toBe(firstLeaf?.id);
+    expect(firstLeaf?.activeTabId).toBe(docsTabId);
+    expect(writes.flat()).toContain(`niwa browser get-text --tab ${docsTabId}`);
+  });
+});
+
 describe("applyLayoutPreset (target: replace)", () => {
   test("既存Boardを畳んでから新しい構成で組み立て直す。既存セッションはdisposeされる", () => {
     const { mgr, created } = (() => {

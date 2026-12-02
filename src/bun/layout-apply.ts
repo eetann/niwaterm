@@ -76,6 +76,11 @@ function validateNode(
       return `${path}: tile must have at least 1 tab`;
     }
     for (const [i, tab] of node.tabs.entries()) {
+      if (tab.url !== undefined) {
+        const browserError = validateBrowserTab(tab);
+        if (browserError) return `${path}.tabs[${i}]: ${browserError}`;
+        continue;
+      }
       if (tab.shellProfile !== undefined) {
         const resolved = resolveShellProfileCommand(profiles, tab.shellProfile);
         if (!resolved.ok) return `${path}.tabs[${i}]: ${resolved.error}`;
@@ -112,6 +117,24 @@ function validateNode(
     validateNode(node.first, `${path}.first`, profiles) ??
     validateNode(node.second, `${path}.second`, profiles)
   );
+}
+
+// ブラウザタブはPTYを持たないため、シェル・コマンド実行に関わる項目は効きようがない。
+// 黙って無視すると「書いたのに動かない」になるので、書いた時点でエラーにする
+const TERMINAL_ONLY_TAB_KEYS = [
+  "shellProfile",
+  "cwd",
+  "command",
+  "delay",
+  "closeOnExit",
+  "resume",
+] as const satisfies readonly (keyof LayoutTabConfig)[];
+
+function validateBrowserTab(tab: LayoutTabConfig): string | null {
+  if (typeof tab.url !== "string" || tab.url.length === 0) return "url must not be empty";
+  const conflicting = TERMINAL_ONLY_TAB_KEYS.filter((key) => tab[key] !== undefined);
+  if (conflicting.length > 0) return `url cannot be used with ${conflicting.join(", ")}`;
+  return null;
 }
 
 function countFocusedTabs(node: LayoutNodeConfig): number {
@@ -215,7 +238,11 @@ function getSoleTabId(ctx: BuildContext, tileId: TileId): TabId {
 // （Windowsではネイティブ層のクラッシュを誘発する）代わりに、
 // プレースホルダーをそのまま最初のタブとして使い回す
 function canReusePlaceholder(tabConfig: LayoutTabConfig): boolean {
-  return tabConfig.shellProfile === undefined && tabConfig.cwd === undefined;
+  return (
+    tabConfig.url === undefined &&
+    tabConfig.shellProfile === undefined &&
+    tabConfig.cwd === undefined
+  );
 }
 
 /**
@@ -308,8 +335,8 @@ function configureTab(
 
   if (tabConfig.focus) ctx.focusTarget = { tileId, tabId };
 
-  // closeOnExitのタブはcommandを起動時に渡し済み（directCommandFor）
-  if (tabConfig.closeOnExit) return;
+  // closeOnExitのタブはcommandを起動時に渡し済み（directCommandFor）。ブラウザタブはPTYを持たない
+  if (tabConfig.closeOnExit || tabConfig.url !== undefined) return;
 
   const resumed = resumeCommandFor(ctx, slot, tabConfig);
   if (resumed !== null) {
@@ -369,6 +396,12 @@ function createTab(
   tabConfig: LayoutTabConfig,
   slot: string,
 ): TabId {
+  if (tabConfig.url !== undefined) {
+    const tabId = ctx.workspaceManager.newBrowserTab(tileId, tabConfig.url);
+    if (!tabId) throw new Error(`internal error: failed to create browser tab in tile ${tileId}`);
+    configureTab(ctx, tileId, tabId, tabConfig, slot);
+    return tabId;
+  }
   const resolved = resolveShellProfileCommand(ctx.profiles, tabConfig.shellProfile);
   const shellOverride = resolved.ok ? resolved.command : undefined;
   const tabId = ctx.workspaceManager.newTab(
