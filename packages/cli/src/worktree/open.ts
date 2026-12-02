@@ -5,6 +5,7 @@ import {
   listWorkspaces,
   newBoard,
   renameBoard,
+  resolveTarget,
   sendKeys,
   switchBoard,
   switchWorkspace,
@@ -102,11 +103,25 @@ export interface OpenWorktreeOptions {
   branch: string | null;
   /** 今回ワークツリーを新規作成したか。onOpenのフックへそのまま渡す */
   created: boolean;
-  /** Boardの作成先。省略時はアクティブなワークスペース */
+  /** Boardの作成先。省略時はコマンドを実行したタブのワークスペース（niwatermの外からならアクティブなワークスペース） */
   workspaceId?: string;
   /** `--name`で明示指定されたBoard名。省略時はブランチ名をBoard名にする */
   name?: string;
   boardSetup?: WorktreeBoardSetupRequest;
+}
+
+/**
+ * `--workspace`省略時のBoardの作成先として、コマンドを実行したタブのワークスペースを引く。
+ * アプリ側の既定（アクティブなワークスペース）に任せると、別ワークスペースのタブで動くエージェント等が
+ * 叩いたときに、ユーザーが今見ているワークスペースへBoardが紛れ込むため。
+ * niwatermの外から叩かれた・タブが見つからない場合はundefinedを返し、アプリ側の既定に任せる
+ * （resolve-targetはBoard 0個のワークスペースで失敗するので、その失敗でコマンドを止めない）
+ */
+async function callerWorkspaceId(endpoint: IpcEndpoint): Promise<string | undefined> {
+  const tabId = process.env["NIWATERM_TAB_ID"];
+  if (!tabId) return undefined;
+  const result = await resolveTarget(endpoint, tabId);
+  return result.ok ? result.target.workspaceId : undefined;
 }
 
 /** Boardを作らなかったときに、なぜ効いていないのかを伝える。reasonは「〜ため」までの理由句 */
@@ -257,8 +272,9 @@ export async function openWorktree(opts: OpenWorktreeOptions): Promise<void> {
   // 遷移しないモードではサイドバーの見分けが唯一の手がかりになるため、
   // 名前の指定が無ければブランチ名を付ける
   const boardName = opts.name ?? branch;
+  const workspaceId = opts.workspaceId ?? (await callerWorkspaceId(endpoint));
   const created = await newBoard(endpoint, {
-    ...(opts.workspaceId !== undefined ? { workspaceId: opts.workspaceId } : {}),
+    ...(workspaceId !== undefined ? { workspaceId } : {}),
     cwd: path,
     activate: mode === "board-switch",
     worktreePath: path,

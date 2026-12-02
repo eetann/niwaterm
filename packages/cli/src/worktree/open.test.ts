@@ -85,6 +85,20 @@ async function startFakeApp(
       requests.push({ path, body: req.method === "POST" ? await req.json() : null });
       if (path === "/list") return Response.json({ workspaces });
       if (path === "/new-board") return Response.json({ ok: true, boardId: "board-9" });
+      if (path === "/resolve-target") {
+        const tabId = new URL(req.url).searchParams.get("tabId");
+        if (tabId !== "tab-caller") {
+          return Response.json({ ok: false, error: "active board not found" }, { status: 404 });
+        }
+        return Response.json({
+          ok: true,
+          workspaceId: "ws-caller",
+          boardId: "board-1",
+          tileId: "tile-1",
+          tabId,
+          popup: false,
+        });
+      }
       if (path === "/apply-layout") {
         return Response.json(
           applyLayoutResponses[applyCalls++] ?? { ok: true, boardId: "board-9" },
@@ -156,6 +170,53 @@ describe("openWorktree", () => {
     }
 
     expect(app.requests.some((r) => r.path === "/apply-layout")).toBe(false);
+  });
+});
+
+describe("openWorktreeのBoardの作成先", () => {
+  /** NIWATERM_TAB_IDを差し替えてopenWorktreeを呼び、new-boardへ渡したボディを返す */
+  async function newBoardBody(tabId: string | undefined, workspaceId?: string): Promise<unknown> {
+    const app = await startFakeApp();
+    const logSpy = spyOn(console, "log").mockImplementation(() => {});
+    const saved = process.env["NIWATERM_TAB_ID"];
+    if (tabId === undefined) delete process.env["NIWATERM_TAB_ID"];
+    else process.env["NIWATERM_TAB_ID"] = tabId;
+    try {
+      await openWorktree({
+        endpoint: app.endpoint,
+        commandName: "worktree new",
+        mode: "board",
+        repoRoot: "/repo/main",
+        path: "/repo/work/feature",
+        branch: "feature",
+        created: true,
+        ...(workspaceId !== undefined ? { workspaceId } : {}),
+      });
+    } finally {
+      if (saved === undefined) delete process.env["NIWATERM_TAB_ID"];
+      else process.env["NIWATERM_TAB_ID"] = saved;
+      logSpy.mockRestore();
+      app.stop();
+    }
+    return app.requests.find((r) => r.path === "/new-board")?.body;
+  }
+
+  test("--workspace省略時はコマンドを実行したタブのワークスペースに作る", async () => {
+    expect(await newBoardBody("tab-caller")).toMatchObject({ workspaceId: "ws-caller" });
+  });
+
+  test("--workspaceの指定は呼び出し元タブより優先する", async () => {
+    expect(await newBoardBody("tab-caller", "ws-explicit")).toMatchObject({
+      workspaceId: "ws-explicit",
+    });
+  });
+
+  test("niwatermの外から叩かれたらアプリ側の既定に任せる", async () => {
+    expect(await newBoardBody(undefined)).not.toHaveProperty("workspaceId");
+  });
+
+  test("呼び出し元タブを解決できなくても止めずにアプリ側の既定に任せる", async () => {
+    expect(await newBoardBody("tab-unknown")).not.toHaveProperty("workspaceId");
   });
 });
 

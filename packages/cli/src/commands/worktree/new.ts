@@ -190,7 +190,7 @@ export default define({
       type: "string",
       short: "w",
       description:
-        "Boardの作成先ワークスペース（workspaceIdか名前の一部。省略時は現在アクティブなワークスペース）",
+        "Boardの作成先ワークスペース（workspaceIdか名前の一部。省略時はこのコマンドを実行したタブのワークスペース）",
     },
     name: {
       type: "string",
