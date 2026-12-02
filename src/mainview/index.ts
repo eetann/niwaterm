@@ -193,6 +193,26 @@ const tabBarReactRootByTileId = new Map<TileId, MemoRoot>();
 let tabBarMode: TabBarMode = defaultAppearance.tabBar;
 /** メニュー表示中・タブ名の編集中のタイル。オーバーレイのタブバーをマウスが離れても隠さない */
 const tabBarPinnedTileIds = new Set<TileId>();
+
+/**
+ * Radixのメニュー（右クリックメニュー・ドロップダウン・サブメニュー）がどこかで開いているか。
+ * メニューは画面の一部しか覆わないが、開く位置次第でブラウザタブやサイドバーのcustomViewに
+ * 重なって裏へ回り、選べなくなる。メニューは部品ごとに開閉の状態を持っていて数が多いため、
+ * 個別に配線せず、bodyへポータルされたメニューの有無をDOMから見る。ツールチップは同じ
+ * ポータルに出るが、ホバーのたびにwebviewが消えるのを避けるため数えない
+ */
+let radixMenuOpen = false;
+
+function syncRadixMenuOpen(): void {
+  const open = document.querySelector('[data-radix-popper-content-wrapper] [role="menu"]') !== null;
+  if (open === radixMenuOpen) return;
+  radixMenuOpen = open;
+  updateWebviewOverlayVisibility();
+}
+
+// Radixのポータルはdocument.body直下へ差し込まれる（閉じるアニメーションが終わると外れる）
+new MutationObserver(syncRadixMenuOpen).observe(document.body, { childList: true });
+
 /** マウスが上端にいるタイル。オーバーレイのタブバーを出す条件のうちマウス側の分 */
 let hoveredTabBarTileId: TileId | null = null;
 // shellProfilesは設定リロードのたびに配列ごと作り直されるため、参照比較の代わりに世代番号で見る
@@ -2551,8 +2571,8 @@ function browserNavigate(
 }
 
 /**
- * 画面全体を覆うHTMLのオーバーレイ（コマンドパレット・各ダイアログ・ピッカー・ポップアップ）が
- * 開いているか。ネイティブのwebview(OOPIF)は常にHTMLより手前へ描かれるため、開いている間は
+ * 画面全体を覆うHTMLのオーバーレイ（コマンドパレット・各ダイアログ・ピッカー・ポップアップ）や、
+ * webviewに重なりうるメニューが開いているか。ネイティブのwebview(OOPIF)は常にHTMLより手前へ描かれるため、開いている間は
  * webviewを退避させないとオーバーレイが完全に隠れる。ポップアップは枠こそ一部分だが、
  * 背面を暗くするバックドロップ（#popup）が画面全体を覆うので同じ扱いにする
  */
@@ -2565,7 +2585,8 @@ function htmlOverlayOpen(): boolean {
     commandTemplateDialogOpen ||
     configDialogOpen ||
     workspacePickerOpen ||
-    phasePickerOpen
+    phasePickerOpen ||
+    radixMenuOpen
   );
 }
 

@@ -63,6 +63,11 @@ webviewを退避させ、閉じたら戻す（`src/mainview/index.ts`の`htmlOve
 （`updateCustomViewPanelVisibility`）も同じ判定を参照する必要がある。参照し忘れると、
 オーバーレイを閉じた後の再表示で状態が食い違う。
 
+画面全体を覆わないメニュー（タブ・サイドバーの右クリックメニュー、ドロップダウン）も、開く位置次第で
+ブラウザタブに重なって裏へ回るため、開いている間は同じ判定でwebviewを退避させる。メニューは部品ごとに
+開閉の状態を持っていて数が多いため、bodyへポータルされた`role="menu"`の有無をMutationObserverで
+見て判定している（`radixMenuOpen`）。ツールチップはホバーのたびにwebviewが消えると困るので対象外。
+
 ## 関連
 
 - 同じ「OOPIFはCSSの管轄外」問題として、`toggleHidden`中も`<electrobun-webview>`要素自身の
