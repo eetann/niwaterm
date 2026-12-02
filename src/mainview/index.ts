@@ -5137,7 +5137,11 @@ tileTreeEl.addEventListener("mousedown", (e) => {
 // 既定動作が終わったmouseupで入れ直す。ドラッグ選択中（選択が残っている）は選択を壊すため触らない。
 // ブラウザタブのツールバー（URL入力欄）はmousedown側と同じくネイティブのフォーカス遷移に任せる
 // （ここで奪い返すとURL欄をクリックしても入力できない）
+// 右ボタンでは入れ直さない。macOSのWebKitはcontextmenuを押下時に発火させるため、選択範囲の
+// メニューは離す前に開いていることがあり、離した時点でフォーカスを奪うとメニューが閉じる。
+// メニューがフォーカスを取ると選択は解除されるので、下の選択の有無の判定では止められない
 tileTreeEl.addEventListener("mouseup", (e) => {
+  if (e.button === 2) return;
   if ((e.target as HTMLElement).closest(".browser-toolbar")) return;
   const selection = window.getSelection();
   if (selection && !selection.isCollapsed) return;
