@@ -2450,7 +2450,11 @@ function syncAllBrowserWebviewRects(): void {
   for (const tabId of browserSlotElByTabId.keys()) syncBrowserWebviewRect(tabId);
 }
 
-const browserSlotResizeObserver = new ResizeObserver(syncAllBrowserWebviewRects);
+// webview要素にはElectrobunも自前のResizeObserverを付けている。このコールバック内で大きさを
+// 変えると同じフレームで向こうへ通知が積まれ、"ResizeObserver loop"の警告になるため次のフレームへ回す
+const browserSlotResizeObserver = new ResizeObserver(() => {
+  requestAnimationFrame(syncAllBrowserWebviewRects);
+});
 
 /**
  * slotの位置だけが動く変化（隣のタイルの分割・サイドバーの開閉・タイルのアニメーション）は
