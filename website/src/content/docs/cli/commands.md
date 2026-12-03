@@ -102,7 +102,17 @@ niwa tab send-keys --tab tab-3 -- '- foo' Enter
 
 ## 画面の内容を取る（`tab capture`）
 
-`tab capture`で、タブの画面に今出ている内容をテキストで取り出せる。色は含まない。取れるのは見えている範囲だけで、スクロールバックは含まない。
+`tab capture`で、タブの画面の内容をテキストで取り出せる。色は含まない。オプションを付けなければ、画面に見えている範囲だけを取る。
+
+スクロールして流れた出力まで取りたいときは、`--lines`（`-n`）か`--scrollback`（`-S`）を付ける。
+
+```sh
+niwa tab capture --tab tab-3              # 見えている範囲だけ
+niwa tab capture --tab tab-3 --lines 200  # 最新の出力から200行遡って取る
+niwa tab capture --tab tab-3 --scrollback # スクロールバックの先頭から全部取る
+```
+
+`--lines`と`--scrollback`は、タブをスクロールして過去の出力を表示しているときでも、最新の出力を基準に取る。どちらもスクロールバックに残っている分までしか遡れない。保持する行数は設定の`terminal.scrollback`で決まる（[スクロールバックの行数](/niwaterm/shell/#スクロールバックの行数)）。
 
 ## タブ変数（`tab var`）
 

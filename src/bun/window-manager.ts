@@ -15,6 +15,7 @@ import type { PersistedBoardStartup, PersistedState } from "./persistence";
 import type { SplitOrientation, SplitPlacement, TabId, TileId } from "./tile-layout";
 import type { BoardId } from "./board";
 import type { PopupGeometry } from "../shared/popup-geometry";
+import type { CaptureOptions } from "./terminal-session";
 import type { OpenPopupOptions } from "./workspace";
 import {
   createWorkspaceManager,
@@ -457,7 +458,8 @@ export function createWindowManager(opts: WindowManagerOptions) {
     isWorkspaceActive: (workspaceId: WorkspaceId) =>
       byWorkspace(workspaceId)?.isWorkspaceActive(workspaceId) ?? false,
     getActiveWorkspaceId: (windowId?: WindowId) => managerOf(windowId).getActiveWorkspaceId(),
-    getTabText: (tabId: TabId) => byTab(tabId)?.getTabText(tabId) ?? null,
+    getTabText: (tabId: TabId, opts?: CaptureOptions) =>
+      byTab(tabId)?.getTabText(tabId, opts) ?? null,
     setTabVar: (tabId: TabId, key: string, value: string) =>
       byTab(tabId)?.setTabVar(tabId, key, value) ?? false,
     clearTabVars: (tabId: TabId) => byTab(tabId)?.clearTabVars(tabId) ?? false,

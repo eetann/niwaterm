@@ -34,6 +34,7 @@ import {
   type TileNode,
 } from "./tile-layout";
 import {
+  type CaptureOptions,
   createTerminalSession,
   type TerminalRenderState,
   type TerminalSession,
@@ -1005,8 +1006,8 @@ export function createBoard(opts: BoardOptions) {
   }
 
   /** 対象タブの画面内容をプレーンテキストで取り出す。tabId不存在時はnull */
-  function getTabText(tabId: TabId): string | null {
-    return sessions.get(tabId)?.dumpText() ?? null;
+  function getTabText(tabId: TabId, opts?: CaptureOptions): string | null {
+    return sessions.get(tabId)?.dumpText(opts) ?? null;
   }
 
   /** terminalセッション・ブラウザタブいずれとしても存在しないtabIdはfalse */

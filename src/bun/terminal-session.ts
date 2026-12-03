@@ -34,6 +34,12 @@ import {
 import { createPty, type PtyOptions } from "./pty";
 import { decodePwdReport } from "./pwd-report";
 
+/**
+ * `tab capture`で取り出す範囲。linesを省くと画面に見えている範囲（アクティブエリア）だけ、
+ * 数値なら末尾からその行数（スクロールバックへ遡る）、"all"ならスクロールバックの先頭から
+ */
+export type CaptureOptions = { lines?: number | "all" };
+
 export type TerminalSessionCallbacks = {
   /** PTY出力によりVT状態が変わった時に呼ばれる。描画スケジューリングは呼び出し側の責務 */
   onOutput?: () => void;
@@ -755,8 +761,18 @@ export function createTerminalSession(opts: TerminalSessionOptions) {
   }
 
   /** 現在の画面内容をプレーンテキストとして取り出す（CLIの`tab capture`相当） */
-  function dumpText(): string {
-    return term.dumpText();
+  function dumpText(opts: CaptureOptions = {}): string {
+    if (opts.lines === undefined) return term.dumpText();
+    // スクロールバックの最下行はアクティブエリアの最下行と一致するため、末尾から遡れば
+    // ユーザーがスクロールしていても「最新の出力から何行」という意味を保てる
+    const totalRows = Math.max(term.scrollbar().total, 1);
+    const startY = opts.lines === "all" ? 0 : Math.max(totalRows - opts.lines, 0);
+    return term.dumpScreenRange({
+      startX: 0,
+      startY,
+      endX: Math.max(currentCols - 1, 0),
+      endY: totalRows - 1,
+    });
   }
 
   /**

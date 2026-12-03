@@ -12,6 +12,7 @@ import type { MouseEventInput } from "./ghostty";
 import { APP_VARIANT } from "./app-variant.generated";
 import { getWslBridgePort, ipcSocketPath } from "./ipc-server";
 import {
+  type CaptureOptions,
   createTerminalSession,
   type TerminalRenderState,
   type TerminalSession,
@@ -370,8 +371,8 @@ export function createPopup(opts: PopupOptions) {
     }
   }
 
-  function getTabText(): string | null {
-    return session?.dumpText() ?? null;
+  function getTabText(opts?: CaptureOptions): string | null {
+    return session?.dumpText(opts) ?? null;
   }
 
   /** 中身のrenderState（HTML等）。既存タブ更新ループへ同居させるため呼び出し側が使う */

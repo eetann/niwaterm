@@ -11,6 +11,7 @@ import type { PopupGeometry } from "../shared/popup-geometry";
 import type { BoardId } from "./board";
 import type { CopyModeInitialSelection, CopyModeKeyPress } from "./copy-mode";
 import type { MouseEventInput } from "./ghostty";
+import type { CaptureOptions } from "./terminal-session";
 import type { SplitOrientation, SplitPlacement, TabId, TileId } from "./tile-layout";
 import {
   createWorkspace,
@@ -816,8 +817,8 @@ export function createWorkspaceManager(opts: WorkspaceManagerOptions) {
     };
   }
 
-  function getTabText(tabId: TabId): string | null {
-    return findOwnerByTabId(tabId)?.getTabText(tabId) ?? null;
+  function getTabText(tabId: TabId, opts?: CaptureOptions): string | null {
+    return findOwnerByTabId(tabId)?.getTabText(tabId, opts) ?? null;
   }
 
   function setTabVar(tabId: TabId, key: string, value: string): boolean {

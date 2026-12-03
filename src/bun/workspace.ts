@@ -20,6 +20,7 @@ import {
 import { directoryName, isSequentialName, nextSequentialName } from "./board-naming";
 import type { PopupGeometry } from "../shared/popup-geometry";
 import { createPopup, type OpenPopupOptions, type Popup, type PopupRenderState } from "./popup";
+import type { CaptureOptions } from "./terminal-session";
 
 export type { BoardId, BoardRenderState, TabRenderState } from "./board";
 export type { OpenPopupOptions, PopupRenderState } from "./popup";
@@ -987,9 +988,9 @@ export function createWorkspace(opts: WorkspaceOptions) {
     return popup.hasTab(tabId) || findBoardOwnerByTabId(tabId) !== undefined;
   }
 
-  function getTabText(tabId: TabId): string | null {
-    if (popup.hasTab(tabId)) return popup.getTabText();
-    return findBoardOwnerByTabId(tabId)?.getTabText(tabId) ?? null;
+  function getTabText(tabId: TabId, opts?: CaptureOptions): string | null {
+    if (popup.hasTab(tabId)) return popup.getTabText(opts);
+    return findBoardOwnerByTabId(tabId)?.getTabText(tabId, opts) ?? null;
   }
 
   function setTabVar(tabId: TabId, key: string, value: string): boolean {

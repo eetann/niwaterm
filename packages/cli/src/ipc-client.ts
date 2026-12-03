@@ -1462,11 +1462,21 @@ export function resizeTile(
 
 export type CaptureTabResult = { ok: true; text: string } | { ok: false; error: string };
 
-export async function captureTab(endpoint: IpcEndpoint, tabId: TabId): Promise<CaptureTabResult> {
+/**
+ * タブの画面内容をテキストで取る。linesを省くと見えている範囲だけ、数値なら末尾からその行数、
+ * "all"ならスクロールバックの先頭から
+ */
+export async function captureTab(
+  endpoint: IpcEndpoint,
+  tabId: TabId,
+  lines?: number | "all",
+): Promise<CaptureTabResult> {
+  const query = new URLSearchParams({ tabId });
+  if (lines !== undefined) query.set("lines", String(lines));
   try {
     const res = await ipcFetch(
       endpoint,
-      ipcUrl(endpoint, `/capture-tab?tabId=${encodeURIComponent(tabId)}`),
+      ipcUrl(endpoint, `/capture-tab?${query.toString()}`),
       ipcFetchInit(endpoint),
     );
     const body = (await res.json().catch(() => null)) as { text?: unknown; error?: unknown } | null;

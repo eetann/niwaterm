@@ -1339,7 +1339,11 @@ function buildApp(
   app.get("/capture-tab", (c) => {
     const tabId = c.req.query("tabId");
     if (!tabId) return c.json({ ok: false, error: "expected ?tabId=<tabId>" }, 400);
-    const text = workspaceManager.getTabText(tabId);
+    const lines = parseCaptureLines(c.req.query("lines"));
+    if (lines === null) {
+      return c.json({ ok: false, error: 'expected lines to be a positive integer or "all"' }, 400);
+    }
+    const text = workspaceManager.getTabText(tabId, { lines });
     if (text === null) return c.json({ ok: false, error: `tab not found: ${tabId}` }, 404);
     return c.json({ ok: true, text });
   });
@@ -1961,6 +1965,15 @@ function removeFileIfExists(path: string): void {
   } catch {
     // すでに消えている等は無視
   }
+}
+
+/** `/capture-tab`のlinesクエリを解釈する。未指定はundefined（見えている範囲）、不正値はnull */
+export function parseCaptureLines(raw: string | undefined): number | "all" | undefined | null {
+  if (raw === undefined) return undefined;
+  if (raw === "all") return "all";
+  if (!/^[1-9]\d*$/.test(raw)) return null;
+  const n = Number(raw);
+  return Number.isSafeInteger(n) ? n : null;
 }
 
 /**

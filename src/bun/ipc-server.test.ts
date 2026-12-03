@@ -8,7 +8,12 @@ import { APP_VARIANT } from "./app-variant.generated";
 import { BUILTIN_LAYOUT_DESCRIPTIONS } from "./builtin-layouts";
 import type { BrowserBridge } from "./browser-bridge";
 import type { ScreenshotResult } from "./browser-screenshot";
-import { createIpcServer, type IpcServer, type StatusBarOps } from "./ipc-server";
+import {
+  createIpcServer,
+  type IpcServer,
+  parseCaptureLines,
+  type StatusBarOps,
+} from "./ipc-server";
 import type { TerminalSession, TerminalSessionOptions } from "./terminal-session";
 import { listLeaves, type TileLeaf, type TileSplit } from "./tile-layout";
 import { createWindowManager } from "./window-manager";
@@ -89,7 +94,8 @@ function createTestWorkspaceManager(): {
         kittyPlacements: [],
         kittyImages: [],
       }),
-      dumpText: () => `screen-text-${index}`,
+      dumpText: (opts?: { lines?: number | "all" }) =>
+        opts?.lines === undefined ? `screen-text-${index}` : `screen-text-${index}:${opts.lines}`,
       getRunningCommand: () => null,
       showNotice: () => {},
       setCallbacks: () => {},
@@ -452,6 +458,20 @@ describe("POST /send-keys", () => {
   });
 });
 
+describe("parseCaptureLines", () => {
+  test("未指定はundefined、allと正の整数はそのまま解釈する", () => {
+    expect(parseCaptureLines(undefined)).toBeUndefined();
+    expect(parseCaptureLines("all")).toBe("all");
+    expect(parseCaptureLines("30")).toBe(30);
+  });
+
+  test("0・負数・小数・数字以外はnull", () => {
+    for (const raw of ["0", "-1", "1.5", "abc", "", "01"]) {
+      expect(parseCaptureLines(raw)).toBeNull();
+    }
+  });
+});
+
 describe("GET /capture-tab", () => {
   let dir: string;
   let socketPath: string;
@@ -477,6 +497,34 @@ describe("GET /capture-tab", () => {
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, text: "screen-text-0" });
+  });
+
+  test("linesを指定するとその範囲をセッションへ渡す", async () => {
+    const { mgr } = createTestWorkspaceManager();
+    const tabId = (mgr.snapshot().workspace.board!.layout as TileLeaf).activeTabId;
+    server = await createIpcServer(socketPath, mgr);
+
+    const byCount = await fetch(`http://localhost/capture-tab?tabId=${tabId}&lines=200`, {
+      unix: socketPath,
+    });
+    const all = await fetch(`http://localhost/capture-tab?tabId=${tabId}&lines=all`, {
+      unix: socketPath,
+    });
+
+    expect(await byCount.json()).toEqual({ ok: true, text: "screen-text-0:200" });
+    expect(await all.json()).toEqual({ ok: true, text: "screen-text-0:all" });
+  });
+
+  test("linesが正の整数でもallでもなければ400を返す", async () => {
+    const { mgr } = createTestWorkspaceManager();
+    const tabId = (mgr.snapshot().workspace.board!.layout as TileLeaf).activeTabId;
+    server = await createIpcServer(socketPath, mgr);
+
+    const res = await fetch(`http://localhost/capture-tab?tabId=${tabId}&lines=0`, {
+      unix: socketPath,
+    });
+
+    expect(res.status).toBe(400);
   });
 
   test("存在しないtabIdは404を返す", async () => {

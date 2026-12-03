@@ -34,6 +34,7 @@ niwa tile split                          # 自分のタイルを分割する。�
 niwa tab new                             # 自分のタイルに新しいタブを作る。tabのidが出る
 niwa tab send-keys --tab tab-3 'bun run dev' Enter  # 別のタブでコマンドを動かす
 niwa tab capture --tab tab-3             # そのタブの画面に今出ている内容をテキストで取る
+niwa tab capture --tab tab-3 --lines 200 # スクロールバックへ遡り、最新の出力から200行取る（全部なら--scrollback）
 niwa tab send-keys --tab tab-3 C-c       # 止める
 niwa tab focus --tab tab-3               # ユーザーに見せたいタブを前に出す
 niwa notify --title '終わりました' --body 'テストが通りました'  # デスクトップ通知
@@ -41,7 +42,7 @@ niwa notify --title '終わりました' --body 'テストが通りました'  #
 
 - `tab send-keys`の`--tab`は省略できない（自分のタブへの誤送信を防ぐため）。特殊キーは`Enter`・`Escape`・`Tab`・`C-c`など。`-`で始まる文字列は`--`の後ろに置く
 - **別々のコマンドで送ったキーは順番どおりに届くとは限らない**。順番が大事なら1回にまとめる。ただし文字列と`Enter`を一度に送ると貼り付け扱いで送信しないアプリ（codexなど）もあり、その場合は`Enter`だけ後から別に送る
-- `tab capture`が取るのは画面に見えている範囲だけ（スクロールバックは含まない）。コマンドの終わりを待つときは、少し間を置いてから取り直す
+- `tab capture`が既定で取るのは画面に見えている範囲だけ。流れた出力も読みたいときは`--lines <n>`か`--scrollback`を付ける。コマンドの終わりを待つときは、少し間を置いてから取り直す
 - ユーザーが見ているタブを勝手に閉じない・`C-c`しない。自分で作ったタブ・タイルを使う
 
 ほかにも、ブラウザタブ（`browser navigate`・`get-text`・`screenshot`）、gitワークツリーをBoardとして開く（`worktree new`・`open`）、レイアウトプリセット（`layout apply`）、タブ変数（`tab var`）などがある。全コマンドの一覧は`niwa docs show cli`。
