@@ -192,6 +192,8 @@ export function createBoard(opts: BoardOptions) {
        * （trueはレイアウトプリセットで組み直したタブで、判定を済ませてから渡される）
        */
       resumeApproved?: boolean;
+      /** 起動前に届いたキー入力（tab send-keys等）。起動直後にそのままPTYへ書く */
+      queuedInput?: string;
     }
   >();
 
@@ -463,16 +465,10 @@ export function createBoard(opts: BoardOptions) {
     const result = addTabToTile(tree, tileId, newTabId);
     if (!result) return null;
     tree = result;
-    // 同じタイルの既存タブと同じサイズで起動する。そのサイズがまだ実測できていない
-    // （＝タイル自体がPTY起動保留中。アプリ起動直後や分割直後）場合は、initialColsの
-    // 固定値で起動せずこちらも保留する。固定値で起動するとSIGWINCHを取りこぼす
-    const size = sizeByTabId.get(target.activeTabId);
+    // 同じタイルの既存タブのサイズは流用せず、実測が届くまで起動を保留する。タブが2つに
+    // なるとタブバーが出て行数が減るなど、追加後のタイルの内寸は追加前と一致するとは限らない
     const tabCwd = cwd ?? opts.getNewTabCwd?.() ?? actualCwdOf(target.activeTabId);
-    if (size) {
-      spawnSession(newTabId, size.cols, size.rows, shellOverride, tabCwd, command);
-    } else {
-      spawnSessionPending(newTabId, shellOverride, tabCwd, command);
-    }
+    spawnSessionPending(newTabId, shellOverride, tabCwd, command);
     markDirty();
     return newTabId;
   }
@@ -731,6 +727,11 @@ export function createBoard(opts: BoardOptions) {
       closeExitedTab(tabId);
       return;
     }
+    const pending = pendingSpawnByTabId.get(tabId);
+    if (pending) {
+      pending.queuedInput = (pending.queuedInput ?? "") + data;
+      return;
+    }
     sessions.get(tabId)?.write(data);
   }
 
@@ -835,6 +836,7 @@ export function createBoard(opts: BoardOptions) {
       spawnSession(tabId, cols, rows, pending.shellOverride, pending.cwd, pending.command);
       // 生成時はcols/rowsしか渡らないため、セルの実寸はここで伝える（マウスレポートの座標変換に必要）
       sessions.get(tabId)?.setCellSize(cellWidthPx, cellHeightPx);
+      if (pending.queuedInput !== undefined) sessions.get(tabId)?.write(pending.queuedInput);
       // 起動を待たせていた間に積まれたコマンド（layoutsプリセットのcommand）をここで流す。
       // 起動直後のシェルは入力を取りこぼすため、runCommandWhenReadyで準備完了を待たせる
       for (const command of pending.initialCommands ?? []) {
@@ -1007,7 +1009,14 @@ export function createBoard(opts: BoardOptions) {
 
   /** 対象タブの画面内容をプレーンテキストで取り出す。tabId不存在時はnull */
   function getTabText(tabId: TabId, opts?: CaptureOptions): string | null {
+    // 実測サイズの到着待ちでPTYがまだ無いタブは、何も表示していない画面として扱う
+    if (pendingSpawnByTabId.has(tabId)) return "";
     return sessions.get(tabId)?.dumpText(opts) ?? null;
+  }
+
+  /** 実測cols/rowsの到着待ちでPTYを起動していないタブ */
+  function listPendingSpawnTabIds(): TabId[] {
+    return [...pendingSpawnByTabId.keys()];
   }
 
   /** terminalセッション・ブラウザタブいずれとしても存在しないtabIdはfalse */
@@ -1150,6 +1159,7 @@ export function createBoard(opts: BoardOptions) {
     hasBrowserTab,
     findTileIdForTab,
     getTabText,
+    listPendingSpawnTabIds,
     setTabVar,
     clearTabVars,
     getTabVar,

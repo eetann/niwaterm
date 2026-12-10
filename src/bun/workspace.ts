@@ -107,6 +107,17 @@ export interface BoardListEntry {
   resume: boolean | null;
 }
 
+/**
+ * PTY未起動のタブを持つBoard。PTYは実測cols/rowsが届くまで起動しないため、mainviewは
+ * 画面に出ていないタブ（非アクティブなBoard・ズームで隠れたタイル・背面タブ）について
+ * このlayoutを見えない場所に組んで.termの大きさを測り、resizeを送る
+ */
+export interface PendingSpawnLayout {
+  boardId: BoardId;
+  layout: BoardRenderState["layout"];
+  pendingTabIds: TabId[];
+}
+
 /** newBoardの任意指定。cwdだけは呼び出し側で必須になりがちなので引数のまま分けている */
 export interface NewBoardOptions {
   /** falseなら作るだけでアクティブにしない */
@@ -984,6 +995,17 @@ export function createWorkspace(opts: WorkspaceOptions) {
     });
   }
 
+  function listPendingSpawnLayouts(): PendingSpawnLayout[] {
+    const result: PendingSpawnLayout[] = [];
+    for (const id of order) {
+      const board = boards.get(id) as Board;
+      const pendingTabIds = board.listPendingSpawnTabIds();
+      if (pendingTabIds.length === 0) continue;
+      result.push({ boardId: id, layout: board.getLayout(), pendingTabIds });
+    }
+    return result;
+  }
+
   function hasTab(tabId: TabId): boolean {
     return popup.hasTab(tabId) || findBoardOwnerByTabId(tabId) !== undefined;
   }
@@ -1211,6 +1233,7 @@ export function createWorkspace(opts: WorkspaceOptions) {
     handleJumpPrompt,
     snapshot,
     listBoards,
+    listPendingSpawnLayouts,
     listVisibleTabIds,
     clearBell,
     getTabName,

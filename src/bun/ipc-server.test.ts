@@ -864,6 +864,7 @@ describe("POST /new-tab", () => {
     const body = (await res.json()) as { ok: boolean; tabId: string };
     expect(body.ok).toBe(true);
     expect(mgr.hasTab(body.tabId)).toBe(true);
+    resolvePending(mgr);
     expect(sessionOpts[1]?.shell).toBe("wsl.exe -d Ubuntu");
   });
 
@@ -912,6 +913,7 @@ describe("POST /new-tab", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { ok: boolean; tabId: string };
     expect(body.ok).toBe(true);
+    resolvePending(mgr);
     expect(sessionOpts[1]?.cwd).toBe("/tmp/project");
   });
 
@@ -936,6 +938,7 @@ describe("POST /new-tab", () => {
     });
 
     expect(res.status).toBe(200);
+    resolvePending(mgr);
     expect(sessionOpts[1]?.shell).toBe("wsl.exe -d Ubuntu");
     expect(sessionOpts[1]?.cwd).toBe("/tmp/project");
   });

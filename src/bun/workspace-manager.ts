@@ -18,6 +18,7 @@ import {
   type BoardListEntry,
   type CloseBoardResult,
   type GetTabVarResult,
+  type PendingSpawnLayout,
   type InitialBoard,
   type NewBoardOptions,
   type OpenPopupOptions,
@@ -26,7 +27,12 @@ import {
   type WorkspaceRenderState,
 } from "./workspace";
 
-export type { CloseBoardResult, GetTabVarResult, NewBoardOptions } from "./workspace";
+export type {
+  CloseBoardResult,
+  GetTabVarResult,
+  PendingSpawnLayout,
+  NewBoardOptions,
+} from "./workspace";
 export type { BoardId } from "./board";
 
 export type WorkspaceId = string;
@@ -47,6 +53,11 @@ export interface AppRenderState {
   workspace: WorkspaceRenderState;
   /** サイドバー描画用。全ワークスペースのレイアウト骨格（PTY内容は含まない、listWorkspaces()と同一データ） */
   workspaces: WorkspaceListEntry[];
+  /**
+   * 全ワークスペースの、PTY未起動のタブを持つBoard。画面に出ていないタブはmainviewが
+   * 見えない場所で実測してresizeを送り、表示前にPTYを起動させる
+   */
+  pendingSpawnLayouts: PendingSpawnLayout[];
 }
 
 /** listWorkspacesが返すBoard。workspace.tsのBoardListEntryへ、fsを見ないと分からない項目を足したもの */
@@ -909,6 +920,9 @@ export function createWorkspaceManager(opts: WorkspaceManagerOptions) {
       workspaceIds: [...order],
       workspace: active.snapshot(),
       workspaces: listWorkspaces(),
+      pendingSpawnLayouts: order.flatMap((id) =>
+        (workspaces.get(id) as Workspace).listPendingSpawnLayouts(),
+      ),
     };
   }
 

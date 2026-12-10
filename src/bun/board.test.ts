@@ -369,6 +369,7 @@ describe("NIWATERM_TAB_ID環境変数の注入", () => {
     const tileId = (ws.snapshot().layout as TileLeaf).id;
     const firstTabEnv = created[0]?.opts.env;
     const newTabId = ws.newTab(tileId) as string;
+    resolvePending(ws);
     expect(created[1]?.opts.env).toEqual(expectedEnv(newTabId));
     expect(created[1]?.opts.env).not.toEqual(firstTabEnv);
   });
@@ -409,6 +410,7 @@ describe("getDefaultShellによるシェル指定", () => {
     resolvePending(ws);
     const tileId = (ws.snapshot().layout as TileLeaf).id;
     ws.newTab(tileId);
+    resolvePending(ws);
     expect(created[1]?.opts.shell).toBe("/bin/bash");
   });
 
@@ -420,6 +422,7 @@ describe("getDefaultShellによるシェル指定", () => {
     const tileId = (ws.snapshot().layout as TileLeaf).id;
     current = "/bin/fish";
     ws.newTab(tileId);
+    resolvePending(ws);
     expect(created[0]?.opts.shell).toBe("/bin/bash");
     expect(created[1]?.opts.shell).toBe("/bin/fish");
   });
@@ -441,6 +444,7 @@ describe("getMaxScrollbackによるスクロールバック行数の指定", () 
     const tileId = (ws.snapshot().layout as TileLeaf).id;
     current = 50_000;
     ws.newTab(tileId);
+    resolvePending(ws);
     expect(created[0]?.opts.maxScrollback).toBe(10_000);
     expect(created[1]?.opts.maxScrollback).toBe(50_000);
   });
@@ -451,6 +455,7 @@ describe("getMaxScrollbackによるスクロールバック行数の指定", () 
     resolvePending(ws);
     const tileId = (ws.snapshot().layout as TileLeaf).id;
     ws.newTab(tileId);
+    resolvePending(ws);
     ws.applyMaxScrollback(50_000);
     expect(created.map((r) => r.appliedMaxScrollback)).toEqual([50_000, 50_000]);
   });
@@ -508,6 +513,7 @@ describe("getNewTabCwdによる新規タブのcwd指定", () => {
     ws.setTabVar(firstTabId, "cwd", "/tmp/reported");
 
     ws.newTab(tileId);
+    resolvePending(ws);
 
     expect(created[1]?.opts.cwd).toBe("/repo/work/feature");
   });
@@ -533,6 +539,7 @@ describe("getNewTabCwdによる新規タブのcwd指定", () => {
     resolvePending(ws);
 
     ws.newTab(tileId, undefined, "/explicit");
+    resolvePending(ws);
 
     expect(created[1]?.opts.cwd).toBe("/explicit");
   });
@@ -546,6 +553,7 @@ describe("getNewTabCwdによる新規タブのcwd指定", () => {
     ws.setTabVar(firstTabId, "cwd", "/tmp/reported");
 
     ws.newTab(tileId);
+    resolvePending(ws);
 
     expect(created[1]?.opts.cwd).toBe("/tmp/reported");
   });
@@ -600,6 +608,7 @@ describe("newTab", () => {
     resolvePending(ws);
     const before = ws.snapshot().layout as TileLeaf;
     const result = ws.newTab(before.id);
+    resolvePending(ws);
     const after = ws.snapshot().layout as TileLeaf;
     expect(after.tabIds.length).toBe(2);
     expect(after.activeTabId).toBe(after.tabIds[1]);
@@ -625,6 +634,7 @@ describe("newTab", () => {
     resolvePending(ws);
     const before = ws.snapshot().layout as TileLeaf;
     ws.newTab(before.id, "wsl.exe -d Ubuntu");
+    resolvePending(ws);
     expect(created[1]?.opts.shell).toBe("wsl.exe -d Ubuntu");
     // 初期タブはgetDefaultShellのまま（shellOverrideは今回のnewTab呼び出しのみに効く）
     expect(created[0]?.opts.shell).toBe("/bin/bash");
@@ -636,6 +646,7 @@ describe("newTab", () => {
     resolvePending(ws);
     const before = ws.snapshot().layout as TileLeaf;
     ws.newTab(before.id, undefined, "/tmp/project");
+    resolvePending(ws);
     expect(created[1]?.opts.cwd).toBe("/tmp/project");
     expect(created[0]?.opts.cwd).toBeUndefined();
   });
@@ -778,6 +789,7 @@ describe("OSC7（onPwdChanged）によるcwd自動反映", () => {
     const tileId = (ws.snapshot().layout as TileLeaf).id;
     created[0]?.opts.onPwdChanged?.("/home/user/project");
     ws.newTab(tileId);
+    resolvePending(ws);
     expect(created[1]?.opts.cwd).toBe("/home/user/project");
   });
 
@@ -788,6 +800,7 @@ describe("OSC7（onPwdChanged）によるcwd自動反映", () => {
     const tileId = (ws.snapshot().layout as TileLeaf).id;
     created[0]?.opts.onPwdChanged?.("/home/user/project");
     ws.newTab(tileId, undefined, "/explicit/dir");
+    resolvePending(ws);
     expect(created[1]?.opts.cwd).toBe("/explicit/dir");
   });
 
@@ -1244,6 +1257,55 @@ describe("getTabText", () => {
     const { factory } = createFakeSessionFactory();
     const ws = createBoard(baseOpts({ createSession: factory }));
     expect(ws.getTabText("not-found")).toBeNull();
+  });
+
+  test("PTY起動待ちのタブは空文字を返す（not foundにしない）", () => {
+    const { factory } = createFakeSessionFactory();
+    const ws = createBoard(baseOpts({ createSession: factory }));
+    const tabId = (ws.snapshot().layout as TileLeaf).activeTabId;
+    expect(ws.getTabText(tabId)).toBe("");
+  });
+});
+
+describe("PTY起動待ちのタブ", () => {
+  test("listPendingSpawnTabIdsは実測サイズが届くまでのタブを返し、起動後は外す", () => {
+    const { factory } = createFakeSessionFactory();
+    const ws = createBoard(baseOpts({ createSession: factory }));
+    const tabId = (ws.snapshot().layout as TileLeaf).activeTabId;
+    expect(ws.listPendingSpawnTabIds()).toEqual([tabId]);
+
+    resolvePending(ws);
+
+    expect(ws.listPendingSpawnTabIds()).toEqual([]);
+  });
+
+  test("newTabは同じタイルの既存タブが起動済みでもサイズを流用せず、実測が届くまで保留する", () => {
+    const { created, factory } = createFakeSessionFactory();
+    const ws = createBoard(baseOpts({ createSession: factory }));
+    resolvePending(ws);
+    const tileId = (ws.snapshot().layout as TileLeaf).id;
+
+    const newTabId = ws.newTab(tileId) as string;
+
+    expect(created).toHaveLength(1);
+    expect(ws.listPendingSpawnTabIds()).toEqual([newTabId]);
+    ws.handleResize(newTabId, 100, 30, 8, 18);
+    expect(created[1]?.opts.cols).toBe(100);
+    expect(created[1]?.opts.rows).toBe(30);
+  });
+
+  test("起動前に届いた入力は捨てず、起動直後にPTYへ書く", () => {
+    const { created, factory } = createFakeSessionFactory();
+    const ws = createBoard(baseOpts({ createSession: factory }));
+    const tabId = (ws.snapshot().layout as TileLeaf).activeTabId;
+
+    ws.handleInput(tabId, "echo hi");
+    ws.handleInput(tabId, "\r");
+    expect(created).toHaveLength(0);
+
+    resolvePending(ws);
+
+    expect(created[0]?.writes).toEqual(["echo hi\r"]);
   });
 });
 

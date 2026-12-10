@@ -114,6 +114,7 @@ describe("getDefaultShellの配線", () => {
     resolvePending(mgr);
     const tileId = (mgr.snapshot().workspace.board!.layout as TileLeaf).id;
     mgr.newTab(tileId, "wsl.exe -d Ubuntu");
+    resolvePending(mgr);
     expect(created[1]?.opts.shell).toBe("wsl.exe -d Ubuntu");
   });
 });
@@ -219,6 +220,35 @@ describe("newWorkspace / switchWorkspace / closeWorkspace", () => {
     const onlyId = mgr.snapshot().activeWorkspaceId;
     expect(mgr.closeWorkspace(onlyId)).toEqual({ ok: false, reason: "last-workspace" });
     expect(mgr.snapshot().workspaceIds).toEqual([onlyId]);
+  });
+});
+
+describe("pendingSpawnLayouts", () => {
+  test("非アクティブなワークスペース・非アクティブなBoardも含め、未起動タブを持つ全Boardを載せる", () => {
+    const { factory } = createFakeSessionFactory();
+    const mgr = createWorkspaceManager(baseOpts({ createSession: factory }));
+    const firstWorkspaceId = mgr.snapshot().activeWorkspaceId;
+    const firstBoardId = mgr.listWorkspaces()[0]?.activeBoardId as string;
+    const hiddenBoardId = mgr.newBoard(firstWorkspaceId, undefined, { activate: false }) as string;
+    mgr.newWorkspace();
+    const visibleBoardId = mgr.snapshot().workspace.activeBoardId as string;
+
+    const boardIds = mgr.snapshot().pendingSpawnLayouts.map((entry) => entry.boardId);
+
+    expect(boardIds).toEqual([firstBoardId, hiddenBoardId, visibleBoardId]);
+  });
+
+  test("起動済みのタブしか無いBoardは載せない", () => {
+    const { factory } = createFakeSessionFactory();
+    const mgr = createWorkspaceManager(baseOpts({ createSession: factory }));
+    const workspaceId = mgr.snapshot().activeWorkspaceId;
+    const hiddenBoardId = mgr.newBoard(workspaceId, undefined, { activate: false }) as string;
+    const hidden = mgr.snapshot().pendingSpawnLayouts.find((e) => e.boardId === hiddenBoardId);
+    expect(hidden?.pendingTabIds).toHaveLength(1);
+
+    resolvePending(mgr);
+
+    expect(mgr.snapshot().pendingSpawnLayouts).toEqual([]);
   });
 });
 

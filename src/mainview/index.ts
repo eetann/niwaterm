@@ -54,9 +54,11 @@ import {
 import type {
   AppRenderState,
   BoardId,
+  PendingSpawnLayout,
   WorkspaceId,
   WorkspaceListEntry,
 } from "../bun/workspace-manager";
+import { measureHiddenTiles } from "./hidden-board-measure";
 import { DOM_READY_PROBE_CODE, isDomReadyProbeLoaded } from "./browser-dom-ready-probe";
 import { collectBrowserTabIds, nextLayerRect, type LayerRect } from "./browser-webview-layer";
 import {
@@ -1075,6 +1077,8 @@ const rpc = Electroview.defineRPC<NiwaRPC>({
         boardIds = p.workspace.boardIds;
         // gcStaleより前に確定させる（別Boardへ移っただけのブラウザタブを破棄しないため）
         liveBrowserTabIds = collectBrowserTabIds(p.workspaces);
+        pendingSpawnLayouts = p.pendingSpawnLayouts;
+        scheduleHiddenBoardSpawn();
         const activeBoard = p.workspace.board;
         if (!activeBoard) {
           renderNoBoard();
@@ -1197,6 +1201,8 @@ const rpc = Electroview.defineRPC<NiwaRPC>({
         lastKeybindingsConfig = keybindings;
         if (!noBoardEl.hidden) renderNoBoardContent();
         applyAppearance(appearance);
+        configReceived = true;
+        scheduleHiddenBoardSpawn();
         mouseConfig = mouse;
         linkConfig = link;
         compiledLinkRules = compileLinkRules(link.rules);
@@ -2884,15 +2890,18 @@ function renderTileTabBar(tileId: TileId): void {
 // （docs/known-issues/electrobun-hidden-webview-still-eats-mouse-events.md）。
 
 /** そのタイルのタブバーを重ね置きにするか決め、.overlayを付け外しする */
+/** タブバーを重ね置き（高さを取らない）にするか。画面に出ていないBoardの実測でも同じ判定を使う */
+function isTabBarOverlaid(tabCount: number, activeTabIsBrowser: boolean): boolean {
+  return tabBarMode === "auto" && tabCount === 1 && !activeTabIsBrowser;
+}
+
 function updateTabBarOverlay(tileId: TileId): void {
   const barEl = tabBarElByTileId.get(tileId);
   if (!barEl) return;
   const activeTabId = activeTabByTile.get(tileId);
   const overlay =
-    tabBarMode === "auto" &&
-    tabIdsByTileId.get(tileId)?.length === 1 &&
     activeTabId !== undefined &&
-    !browserElByTabId.has(activeTabId);
+    isTabBarOverlaid(tabIdsByTileId.get(tileId)?.length ?? 0, browserElByTabId.has(activeTabId));
   barEl.classList.toggle("overlay", overlay);
   // 上辺のホバーボタンをバーの下へずらすための印（index.css参照）。
   // 重ね置きのバーと上辺の呼び出し帯は同じ場所にあり、両方が同時に出る
@@ -4028,6 +4037,95 @@ function sendInitialResizeToHiddenSiblings(sourceTabId: TabId, cols: number, row
     resizeSentTabIds.add(tabId);
     sendMessage("resize", { tabId, cols, rows, cellWidth, cellHeight });
   }
+}
+
+// ---- 画面に出ていないタブのPTY起動 ----
+// bun側はPTYの起動を実測cols/rowsの到着まで保留する。表示中のタブは.termのResizeObserverが
+// 実寸を送るが、画面に出ていないタブ（非アクティブなBoard・ズームで隠れたタイル）は
+// ここで測って送らないと、表示するまで起動しない（send-keysもcaptureも効かない）
+
+/** configを受け取るまではフォント・余白が既定値のままで、測っても表示時と合わないため待つ */
+let configReceived = false;
+let pendingSpawnLayouts: PendingSpawnLayout[] = [];
+/** resizeを送ったがbunの起動がまだsnapshotに反映されていないタブ。同じタブへ二重に送らない */
+const hiddenResizeSentTabIds = new Set<TabId>();
+let hiddenSpawnScheduled = false;
+/** 重ね置きでないタブバーの高さ。表示中のタブバーから拾って覚えておく */
+let lastTabBarHeight: number | null = null;
+
+function scheduleHiddenBoardSpawn(): void {
+  if (hiddenSpawnScheduled) return;
+  hiddenSpawnScheduled = true;
+  // render処理の途中で強制レイアウトを起こさないよう、DOM更新が済んでから測る
+  setTimeout(() => {
+    hiddenSpawnScheduled = false;
+    spawnHiddenBoardTabs();
+  }, 0);
+}
+
+/**
+ * 表示中の.termを持つタブか。そういうタブはResizeObserverに任せる。こちらからも送ると
+ * 起動直後に2回目のresizeが届き、子プロセスがSIGWINCHを取りこぼしうるため
+ */
+function isTermOnScreen(tabId: TabId): boolean {
+  const termEl = termElByTabId.get(tabId);
+  // display:noneの祖先を持つ要素は矩形を持たない
+  return termEl !== undefined && termEl.getClientRects().length > 0;
+}
+
+function spawnHiddenBoardTabs(): void {
+  const pendingTabIds = new Set(pendingSpawnLayouts.flatMap((entry) => entry.pendingTabIds));
+  for (const tabId of hiddenResizeSentTabIds) {
+    if (!pendingTabIds.has(tabId)) hiddenResizeSentTabIds.delete(tabId);
+  }
+  if (!configReceived) return;
+  const needsMeasure = (tabId: TabId) =>
+    !hiddenResizeSentTabIds.has(tabId) && !isTermOnScreen(tabId);
+  const targets = pendingSpawnLayouts.filter((entry) => entry.pendingTabIds.some(needsMeasure));
+  if (targets.length === 0) return;
+  // 最小化中などで画面が0x0の間は測れない。PTYは保留されたままなので次のrenderで測り直す
+  if (screenEl.clientWidth === 0 || screenEl.clientHeight === 0) return;
+  measureCell();
+  const tabBarHeight = visibleTabBarHeight();
+  for (const entry of targets) {
+    const sizes = measureHiddenTiles({
+      host: screenEl,
+      layout: entry.layout,
+      overlayTabBar: (leaf) =>
+        isTabBarOverlaid(leaf.tabIds.length, liveBrowserTabIds.has(leaf.activeTabId)),
+      tabBarHeight,
+    });
+    for (const leaf of listLeaves(entry.layout)) {
+      const size = sizes.get(leaf.id);
+      if (!size) continue;
+      const cols = Math.max(2, Math.floor(size.width / cellWidth));
+      const rows = Math.max(2, Math.floor(size.height / cellHeight));
+      for (const tabId of leaf.tabIds) {
+        if (!entry.pendingTabIds.includes(tabId) || !needsMeasure(tabId)) continue;
+        hiddenResizeSentTabIds.add(tabId);
+        // 背面タブへの初回配布（sendInitialResizeToHiddenSiblings）と二重に送らない
+        resizeSentTabIds.add(tabId);
+        sendMessage("resize", { tabId, cols, rows, cellWidth, cellHeight });
+      }
+    }
+  }
+}
+
+/**
+ * 重ね置きでないタブバーの高さ。中身（Reactのタブ）で決まるので表示中の実物から測る。
+ * 表示中に1つも無ければ前回測れた値を使う。起動直後のようにまだReactが描いておらず一度も
+ * 測れていなければnullで、measureHiddenTilesが中身の高さを再現して測る
+ */
+function visibleTabBarHeight(): number | null {
+  for (const barEl of tabBarElByTileId.values()) {
+    if (barEl.classList.contains("overlay")) continue;
+    const height = barEl.offsetHeight;
+    if (height > 0) {
+      lastTabBarHeight = height;
+      break;
+    }
+  }
+  return lastTabBarHeight;
 }
 
 function tileIdOfTab(tabId: TabId): TileId | null {
