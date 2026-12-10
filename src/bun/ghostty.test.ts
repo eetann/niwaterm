@@ -189,6 +189,39 @@ describe("mouseShape", () => {
   });
 });
 
+describe("encodeMouse", () => {
+  const decoder = new TextDecoder();
+
+  /** SGR形式(1006)のボタン押下を有効にし、指定ピクセルの左クリックを送ったときの報告を返す */
+  function pressAt(cellWidthPx: number, cellHeightPx: number, x: number, y: number): string {
+    const term = createGhosttyTerminal(100, 10);
+    try {
+      term.resize(100, 10, cellWidthPx, cellHeightPx);
+      term.write(encoder.encode("\x1b[?1000h\x1b[?1006h"));
+      const bytes = term.encodeMouse({
+        action: "press",
+        button: "left",
+        x,
+        y,
+        mods: { shift: false, ctrl: false, alt: false, super: false },
+        anyButtonPressed: true,
+      });
+      return decoder.decode(bytes);
+    } finally {
+      term.free();
+    }
+  }
+
+  test("セル幅が小数でも、右端寄りのセルを押した位置のセルとして報告する", () => {
+    // 80桁目（0始まりで79）の中央。整数へ丸めたセル幅8pxで割ると75桁目を指してしまう
+    expect(pressAt(7.5, 17.6, 79.5 * 7.5, 8.5 * 17.6)).toBe("\x1b[<0;80;9M");
+  });
+
+  test("セル幅が整数ならピクセル座標をそのままセルへ割る", () => {
+    expect(pressAt(8, 18, 79.5 * 8, 8.5 * 18)).toBe("\x1b[<0;80;9M");
+  });
+});
+
 describe("onSemanticPrompt", () => {
   function collect(chunks: string[]) {
     const term = createGhosttyTerminal(40, 5);

@@ -4189,6 +4189,15 @@ document.addEventListener("mousedown", (e) => {
   const hit = findTerminalAt(e.target);
   if (!hit) return;
   if (!e.shiftKey && isMouseTracking(hit.tabId)) return;
+  // Chromiumは選択が残っているとShift+押下を「その選択を広げる」操作として扱う。押下時に
+  // tileTreeElのリスナーがimeElへフォーカスを移すので選択の端はtextareaの中にあり、
+  // .termへは広げられずに何も選択されない。ターミナル外の選択は捨てて新しい選択として始めさせる
+  if (e.shiftKey) {
+    const selection = window.getSelection();
+    if (selection && selection.rangeCount > 0 && !hit.termEl.contains(selection.anchorNode)) {
+      selection.removeAllRanges();
+    }
+  }
   selectionDragging = true;
   selectionDragStartedAt = performance.now();
 });

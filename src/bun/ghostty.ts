@@ -1134,7 +1134,12 @@ export function createGhosttyTerminal(
     if (ev.mods.alt) mods |= MODS_ALT;
     if (ev.mods.super) mods |= MODS_SUPER;
     vt.symbols.ghostty_mouse_event_set_mods(mouseEvent, mods);
-    shim.symbols.niwa_mouse_event_set_position(mouseEvent, ev.x, ev.y);
+    // libghostty-vtのセル寸法は整数なので、実寸（小数）のピクセル座標をそのまま渡すと
+    // 端数の差が右・下へ行くほど積み重なり、離れたセルを指してしまう。整数のセル寸法で
+    // 組んだ座標系へ写してから渡す
+    const x = (ev.x / currentCellWidthPx) * Math.max(1, Math.round(currentCellWidthPx));
+    const y = (ev.y / currentCellHeightPx) * Math.max(1, Math.round(currentCellHeightPx));
+    shim.symbols.niwa_mouse_event_set_position(mouseEvent, x, y);
 
     mouseFlagBuf[0] = ev.anyButtonPressed ? 1 : 0;
     vt.symbols.ghostty_mouse_encoder_setopt(
