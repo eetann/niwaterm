@@ -741,16 +741,16 @@ html.has-status-bar {
   height: var(--hover-handle-size);
 }
 .hover-handle[data-style="edge"][data-shape="rect"]:is(
-  [data-position="left"],
-  [data-position="right"]
-) {
+    [data-position="left"],
+    [data-position="right"]
+  ) {
   width: calc(var(--hover-handle-size) / 2);
   height: calc(var(--hover-handle-size) * 3);
 }
 .hover-handle[data-style="edge"][data-shape="rect"]:is(
-  [data-position="top"],
-  [data-position="bottom"]
-) {
+    [data-position="top"],
+    [data-position="bottom"]
+  ) {
   width: calc(var(--hover-handle-size) * 3);
   height: calc(var(--hover-handle-size) / 2);
 }
@@ -785,9 +785,9 @@ html.has-status-bar {
   height: calc(var(--hover-handle-size) * 1.5);
 }
 .hover-handle[data-style="edge"][data-shape="rect"]:is(
-  [data-position$="-left"],
-  [data-position$="-right"]
-) {
+    [data-position$="-left"],
+    [data-position$="-right"]
+  ) {
   width: var(--hover-handle-size);
   height: var(--hover-handle-size);
 }
@@ -1467,4 +1467,10 @@ html.has-status-bar {
 /* 打鍵済みの文字。残りとの区別が付けば十分なので薄くするだけに留める */
 #hint-layer .hint .typed {
   opacity: 0.4;
+}
+
+/* ウィンドウが他アプリの後ろにある間は回転を止める。エージェント実行中のスピナーは何時間も
+   回り続けることがあり、見えているだけのウィンドウでも毎フレーム合成が走って電力を食う */
+:root[data-window-blurred] .animate-spin {
+  animation-play-state: paused;
 }

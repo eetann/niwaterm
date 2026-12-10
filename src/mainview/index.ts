@@ -5618,6 +5618,7 @@ document.addEventListener("dragend", clearTabDragOver);
 
 window.addEventListener("focus", () => {
   sendMessage("windowFocusChanged", { focused: true });
+  delete document.documentElement.dataset["windowBlurred"];
   // 他アプリでシステム設定を変えたりマウスを抜き差ししたりすると、スクロールバーの型が変わりうる
   syncScrollbarMode();
   // URL入力欄編集中に他アプリへ切替→復帰すると、windowのfocusイベントで
@@ -5629,6 +5630,8 @@ window.addEventListener("focus", () => {
 // 意図せず2打目キーとして解釈されてしまうため、フォーカス喪失時に待ち状態を解除する
 window.addEventListener("blur", () => {
   sendMessage("windowFocusChanged", { focused: false });
+  // index.cssでアニメーションを止める目印。ウィンドウが見えている限りWebViewは描画を間引かないため
+  document.documentElement.dataset["windowBlurred"] = "";
   keybindResolver.reset();
   statusBar.refreshMode();
 });

@@ -116,6 +116,7 @@ import {
 import { enableWindowTransparency } from "./win-window";
 import { sendWindowsNotification } from "./windows-notification";
 import { createMacNotifier } from "./mac-notification";
+import { createNotificationClickPoller } from "./notification-click-poller";
 import {
   defaultWindowFrame,
   isFrameRestorable,
@@ -1008,10 +1009,26 @@ if (persisted.kind === "unreadable") {
 // macOSではクリックされた通知を識別できない（mac-notification.ts参照）ため、両OSとも自前実装に
 // 差し替える。macOSのヘルパーが未ビルドの場合だけElectrobun実装へフォールバックする
 const macNotifier = createMacNotifier();
+// 通知のクリックはネイティブ側のキューに積まれるだけなので、ここで取り出して通知元タブへ遷移する
+// （JSCallbackで直接受けない理由はsrc/native/macnotify.m参照）。遷移先のタブが既に閉じられていれば何もしない
+const macNotificationClickPoller = macNotifier
+  ? createNotificationClickPoller({
+      poll: () => macNotifier.pollClickedTabId(),
+      onClick: (tabId) => {
+        if (!windowManager.showTab(tabId as TabId)) return;
+        activateWindow(windowManager.windowIdOfTab(tabId as TabId));
+      },
+    })
+  : null;
 const sendNotification: (opts: NiwaNotifyOptions) => void =
   process.platform === "win32"
     ? sendWindowsNotification
-    : (macNotifier?.send ?? Utils.showNotification);
+    : macNotifier
+      ? (opts) => {
+          macNotifier.send(opts);
+          if (opts.tabId !== undefined) macNotificationClickPoller?.notifySent();
+        }
+      : Utils.showNotification;
 
 // 復元が普段どおりに進まなかったことはユーザーに気づいてもらう必要がある。
 // バックアップから拾った場合は直前の変更が落ちている可能性があり、読めなかった場合は
@@ -1410,22 +1427,6 @@ try {
   console.log(`[bun] ipc server listening on ${ipcSocketPath()}`);
 } catch (err) {
   console.log(`[bun] failed to start ipc server: ${String(err)}`);
-}
-
-// 通知のクリックはネイティブ側のキューに積まれるだけなので、ここで取り出して通知元タブへ遷移する
-// （JSCallbackで直接受けない理由はsrc/native/macnotify.m参照）。遷移先のタブが既に閉じられていれば何もしない
-const NOTIFICATION_CLICK_POLL_INTERVAL_MS = 300;
-if (macNotifier) {
-  setInterval(() => {
-    for (
-      let tabId = macNotifier.pollClickedTabId();
-      tabId;
-      tabId = macNotifier.pollClickedTabId()
-    ) {
-      if (!windowManager.showTab(tabId as TabId)) continue;
-      activateWindow(windowManager.windowIdOfTab(tabId as TabId));
-    }
-  }, NOTIFICATION_CLICK_POLL_INTERVAL_MS);
 }
 
 process.on("exit", cleanup);
