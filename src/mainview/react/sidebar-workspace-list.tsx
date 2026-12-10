@@ -243,6 +243,10 @@ export function SidebarWorkspaceList({
   // 名前編集中のBoard/Workspace。確定はEnterのみ、Escapeまたはフォーカス喪失時は変更を破棄する
   const [editingTarget, setEditingTarget] = useState<EditingTarget | null>(null);
   const [editingValue, setEditingValue] = useState("");
+  // 右クリックメニューの「名前を変更」で閉じるときは、Radixのフォーカス復帰を止める。
+  // Windowsはcontextmenuが右ボタンを離した時点で飛び、メニューを開く直前のフォーカス先が
+  // ターミナルになっているため、復帰がautoFocusした入力欄から奪い返して編集を即キャンセルさせる
+  const renamingViaMenuRef = useRef(false);
   // コンテキストメニューは同時に1つしか開かないので、プリセット一覧の状態もBoard横断で1つ持てば足りる
   const [layoutMenu, setLayoutMenu] = useState<LayoutMenuState | null>(null);
   // 開いた直後に閉じて別Boardを開いた場合、先行リクエストの結果が後から届いて上書きするのを防ぐ
@@ -411,6 +415,16 @@ export function SidebarWorkspaceList({
   function startEditing(target: EditingTarget, currentLabel: string): void {
     setEditingTarget(target);
     setEditingValue(currentLabel);
+  }
+
+  function startEditingFromMenu(target: EditingTarget, currentLabel: string): void {
+    renamingViaMenuRef.current = true;
+    startEditing(target, currentLabel);
+  }
+
+  function handleMenuCloseAutoFocus(e: Event): void {
+    if (renamingViaMenuRef.current) e.preventDefault();
+    renamingViaMenuRef.current = false;
   }
 
   function commitEditing(): void {
@@ -795,9 +809,9 @@ export function SidebarWorkspaceList({
             </TooltipContent>
           )}
         </Tooltip>
-        <ContextMenuContent>
+        <ContextMenuContent onCloseAutoFocus={handleMenuCloseAutoFocus}>
           <ContextMenuItem
-            onSelect={() => startEditing({ kind: "board", id: board.boardId }, board.label)}
+            onSelect={() => startEditingFromMenu({ kind: "board", id: board.boardId }, board.label)}
           >
             名前を変更
           </ContextMenuItem>
@@ -975,7 +989,7 @@ export function SidebarWorkspaceList({
                       {workspace.label}
                     </button>
                   </ContextMenuTrigger>
-                  <ContextMenuContent>
+                  <ContextMenuContent onCloseAutoFocus={handleMenuCloseAutoFocus}>
                     <ContextMenuItem onSelect={() => onNewBoard(workspace.workspaceId)}>
                       新しいBoard
                     </ContextMenuItem>
@@ -985,7 +999,7 @@ export function SidebarWorkspaceList({
                     <ContextMenuSeparator />
                     <ContextMenuItem
                       onSelect={() =>
-                        startEditing(
+                        startEditingFromMenu(
                           { kind: "workspace", id: workspace.workspaceId },
                           workspace.label,
                         )
