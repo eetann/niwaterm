@@ -460,17 +460,26 @@ interface WindowView {
   frameSaveScheduled: boolean;
   /** 後始末が済んでいるか。OSのクローズとwindow-manager側の終了の両方から閉じられるため持つ */
   closed: boolean;
+  /** webviewからreadyが届いたか。届くまではrpcSendOfが送り先を返さない（理由はrpcSendOf参照） */
+  ready: boolean;
 }
 
 const views = new Map<WindowId, WindowView>();
 
 /**
  * そのウィンドウのwebviewへメッセージを送る口。ウィンドウ生成直後はまだrpcが立っておらず、
- * PTYの初回出力等からの描画要求が先に来ることがあるため、都度引き直してnullチェックする
+ * PTYの初回出力等からの描画要求が先に来ることがあるため、都度引き直してnullチェックする。
+ *
+ * webviewのreadyが届くまでも送らない。Electroviewはスクリプト読み込み前に届いたメッセージを
+ * 溜めておき、コンストラクタ内で同期的に処理する。mainview/index.tsはモジュールの途中で
+ * Electroviewを作るため、そこで処理されたrenderは後ろで宣言されたconst（hoverButtons等）に
+ * 触れてReferenceErrorで途中終了し、タブのResizeObserverが付かないままPTYが2x2で起動する。
+ * readyのハンドラがrender・config等を一式送り直すので、それまでの分は捨ててよい
+ * （詳細: docs/known-issues/electroview-processes-early-messages-during-module-init.md）
  */
 function rpcSendOf(windowId: WindowId): any {
   const view = views.get(windowId);
-  if (!view || view.closed) return null;
+  if (!view || view.closed || !view.ready) return null;
   return (view.browserWindow.webview.rpc as any)?.send ?? null;
 }
 
@@ -1484,6 +1493,8 @@ function createWindowRpc(windowId: WindowId) {
           console.log(`[view] ${msg}`);
         },
         ready: () => {
+          const view = views.get(windowId);
+          if (view) view.ready = true;
           // webviewが読み込み直されると保持していたパレット・画像も消えるため、差分判定を振り出しへ戻す
           views.get(windowId)?.lastPaletteCssByTabId.clear();
           views.get(windowId)?.sentKittyImageKeys.clear();
@@ -2067,6 +2078,7 @@ function createWindowView(windowId: WindowId, frame: WindowFrame): WindowView {
     frame,
     frameSaveScheduled: false,
     closed: false,
+    ready: false,
   };
   views.set(windowId, view);
 
