@@ -185,6 +185,8 @@ git config niwaterm.worktree.fetch false
 | `current-tab`  | 実行したタブでワークツリーのディレクトリへ`cd`する |
 | `none`         | 開かない（ワークツリーを作るだけ）                 |
 
+`board-switch`でも、コマンドの完了を待つ間に実行したタブから別のタブ・Board・ウィンドウへ移っていたら、Boardを作るだけで切り替えない。作業中の画面を奪わないためで、作ったBoardはサイドバーから開ける。
+
 ### `worktree open`
 
 `--open`・`--name`・`--layout`・`--workspace`・`--trust`・`--cwd`を`worktree new`と同じように使える。`--open`のデフォルトは`board-switch`。

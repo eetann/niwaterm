@@ -386,3 +386,185 @@ describe("openWorktreeのonOpenフック", () => {
     expect(app.requests.some((r) => r.path === "/close-board")).toBe(false);
   });
 });
+
+describe("openWorktreeのboard-switch", () => {
+  interface SwitchScenario {
+    /** NIWATERM_TAB_ID。undefinedならniwatermの外から叩いた扱い */
+    callerTabId: string | undefined;
+    /** 実行元タブのウィンドウでいま前面にあるタブ */
+    frontTabId: string;
+    /** 実行元タブのウィンドウがフォーカスを持っているか */
+    windowFocused?: boolean;
+    /** 実行元タブがポップアップか */
+    popup?: boolean;
+    /** そのワークツリーのBoardが既に開いているか */
+    existingBoard?: boolean;
+  }
+
+  /** board-switchでopenWorktreeを呼び、アプリへ送ったリクエストと標準エラー出力を返す */
+  async function runBoardSwitch(scenario: SwitchScenario) {
+    const dir = await mkdtemp(join(tmpdir(), "niwaterm-worktree-switch-"));
+    const socketPath = join(dir, "niwaterm.sock");
+    const requests: { path: string; body: unknown }[] = [];
+    const workspaces = scenario.existingBoard
+      ? [
+          {
+            workspaceId: "ws-caller",
+            active: true,
+            activeBoardId: "board-1",
+            name: null,
+            boards: [
+              {
+                boardId: "board-existing",
+                active: false,
+                focusedTileId: "tile-9",
+                layout: { kind: "leaf", id: "tile-9", tabIds: ["tab-9"], activeTabId: "tab-9" },
+                tabNames: {},
+                name: "feature",
+                autoName: null,
+                startup: null,
+                worktreePath: "/repo/work/feature",
+                worktreeMissing: false,
+                phase: null,
+              },
+            ],
+          },
+        ]
+      : [];
+    const server = Bun.serve({
+      unix: socketPath,
+      fetch: async (req) => {
+        const url = new URL(req.url);
+        requests.push({
+          path: url.pathname,
+          body: req.method === "POST" ? await req.json() : null,
+        });
+        switch (url.pathname) {
+          case "/list":
+            return Response.json({ workspaces });
+          case "/new-board":
+            return Response.json({ ok: true, boardId: "board-9" });
+          case "/switch-workspace":
+          case "/switch-board":
+            return Response.json({ ok: true });
+          case "/windows":
+            return Response.json({
+              ok: true,
+              windows: [
+                {
+                  windowId: "window-1",
+                  persistent: true,
+                  focused: scenario.windowFocused ?? true,
+                  workspaceIds: ["ws-caller"],
+                  activeWorkspaceId: "ws-caller",
+                  workspaceNames: {},
+                },
+              ],
+            });
+          case "/resolve-target": {
+            const tabId = url.searchParams.get("tabId");
+            return Response.json({
+              ok: true,
+              workspaceId: "ws-caller",
+              boardId: "board-1",
+              tileId: "tile-1",
+              tabId: tabId === "tab-caller" ? tabId : scenario.frontTabId,
+              popup: tabId === "tab-caller" && scenario.popup === true,
+            });
+          }
+        }
+        return Response.json({ ok: false, error: `unexpected ${url.pathname}` }, { status: 404 });
+      },
+    });
+    const logSpy = spyOn(console, "log").mockImplementation(() => {});
+    const errors: string[] = [];
+    const errorSpy = spyOn(console, "error").mockImplementation((msg: unknown) => {
+      errors.push(String(msg));
+    });
+    const saved = process.env["NIWATERM_TAB_ID"];
+    if (scenario.callerTabId === undefined) delete process.env["NIWATERM_TAB_ID"];
+    else process.env["NIWATERM_TAB_ID"] = scenario.callerTabId;
+    try {
+      await openWorktree({
+        endpoint: { kind: "unix", path: socketPath },
+        commandName: "worktree new",
+        mode: "board-switch",
+        repoRoot: "/repo/main",
+        path: "/repo/work/feature",
+        branch: "feature",
+        created: true,
+      });
+    } finally {
+      if (saved === undefined) delete process.env["NIWATERM_TAB_ID"];
+      else process.env["NIWATERM_TAB_ID"] = saved;
+      logSpy.mockRestore();
+      errorSpy.mockRestore();
+      void server.stop(true);
+    }
+    const newBoardBody = requests.find((r) => r.path === "/new-board")?.body as
+      | { activate?: boolean }
+      | undefined;
+    return {
+      activate: newBoardBody?.activate,
+      switched: requests.some((r) => r.path === "/switch-board"),
+      errors,
+    };
+  }
+
+  test("実行元のタブが前面のままなら作ったBoardへ切り替える", async () => {
+    const result = await runBoardSwitch({ callerTabId: "tab-caller", frontTabId: "tab-caller" });
+    expect(result.activate).toBe(true);
+    expect(result.errors).toEqual([]);
+  });
+
+  test("実行元のタブから別のタブへ移っていたら切り替えない", async () => {
+    const result = await runBoardSwitch({ callerTabId: "tab-caller", frontTabId: "tab-other" });
+    expect(result.activate).toBe(false);
+    expect(result.errors.join("\n")).toContain("Board board-9 へは切り替えません");
+  });
+
+  test("実行元のタブが閉じられていたら切り替えない", async () => {
+    const result = await runBoardSwitch({ callerTabId: "tab-closed", frontTabId: "tab-other" });
+    expect(result.activate).toBe(false);
+  });
+
+  test("実行元のウィンドウからフォーカスが外れていたら切り替えない", async () => {
+    const result = await runBoardSwitch({
+      callerTabId: "tab-caller",
+      frontTabId: "tab-caller",
+      windowFocused: false,
+    });
+    expect(result.activate).toBe(false);
+  });
+
+  test("niwatermの外から叩かれたら判定せずに切り替える", async () => {
+    const result = await runBoardSwitch({ callerTabId: undefined, frontTabId: "tab-other" });
+    expect(result.activate).toBe(true);
+  });
+
+  test("ポップアップから叩かれたら判定せずに切り替える", async () => {
+    const result = await runBoardSwitch({
+      callerTabId: "tab-caller",
+      frontTabId: "tab-other",
+      popup: true,
+    });
+    expect(result.activate).toBe(true);
+  });
+
+  test("既に開いているBoardを使い回すときも、離れていたら切り替えない", async () => {
+    const away = await runBoardSwitch({
+      callerTabId: "tab-caller",
+      frontTabId: "tab-other",
+      existingBoard: true,
+    });
+    expect(away.switched).toBe(false);
+    expect(away.errors.join("\n")).toContain("Board board-existing へは切り替えません");
+
+    const stayed = await runBoardSwitch({
+      callerTabId: "tab-caller",
+      frontTabId: "tab-caller",
+      existingBoard: true,
+    });
+    expect(stayed.switched).toBe(true);
+  });
+});

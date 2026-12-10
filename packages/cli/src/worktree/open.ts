@@ -2,6 +2,7 @@ import { failAndExit } from "../cli-error";
 import {
   applyLayout,
   type IpcEndpoint,
+  listWindows,
   listWorkspaces,
   newBoard,
   renameBoard,
@@ -122,6 +123,36 @@ async function callerWorkspaceId(endpoint: IpcEndpoint): Promise<string | undefi
   if (!tabId) return undefined;
   const result = await resolveTarget(endpoint, tabId);
   return result.ok ? result.target.workspaceId : undefined;
+}
+
+/**
+ * コマンドを実行したタブが、まだユーザーの見ている位置にあるか。`board-switch`で切り替える直前に確かめる。
+ * ワークツリーの作成やフックを待つ間にユーザーが別のタブ・Board・ウィンドウへ移っていたら、
+ * 切り替えると作業中の画面を奪うため切り替えない。
+ * niwatermの外から叩かれた・ポップアップから叩かれた場合は判定できないのでtrueを返す
+ * （ポップアップはタイル階層に居ないため、resolve-targetからは開いたままかを引けない）
+ */
+async function callerStillInFront(endpoint: IpcEndpoint): Promise<boolean> {
+  const tabId = process.env["NIWATERM_TAB_ID"];
+  if (!tabId) return true;
+  const caller = await resolveTarget(endpoint, tabId);
+  if (!caller.ok || caller.target.popup) return true;
+  // resolve-targetは見つからないtabIdを前面のタブで埋めるので、別のタブが返ったら実行元のタブは閉じられている
+  if (caller.target.tabId !== tabId) return false;
+  // tabIdを渡さなければ、実行元タブのウィンドウで前面にあるタブが返る（スコープヘッダでウィンドウが決まる）
+  const front = await resolveTarget(endpoint);
+  if (!front.ok || front.target.tabId !== tabId) return false;
+  const windows = await listWindows(endpoint);
+  if (!windows.ok) return true;
+  const owner = windows.windows.find((w) => w.workspaceIds.includes(caller.target.workspaceId));
+  return owner?.focused !== false;
+}
+
+/** `board-switch`で切り替えを見送ったことを伝える */
+function warnSwitchSkipped(boardId: string): void {
+  console.error(
+    `warning: コマンドを実行したタブから離れているため、Board ${boardId} へは切り替えません`,
+  );
 }
 
 /** Boardを作らなかったときに、なぜ効いていないのかを伝える。reasonは「〜ため」までの理由句 */
@@ -252,7 +283,9 @@ export async function openWorktree(opts: OpenWorktreeOptions): Promise<void> {
     if (opts.workspaceId !== undefined && opts.workspaceId !== found.workspaceId) {
       console.error("warning: 既に開いているBoardを使うため--workspaceは使われません");
     }
-    if (mode === "board-switch") {
+    if (mode === "board-switch" && !(await callerStillInFront(endpoint))) {
+      warnSwitchSkipped(found.boardId);
+    } else if (mode === "board-switch") {
       // switchBoardは所属ワークスペース内のアクティブBoardを変えるだけなので、
       // 別ワークスペースのBoardは先にワークスペースごと切り替えないと画面に出ない
       if (!found.workspaceActive) {
@@ -273,14 +306,16 @@ export async function openWorktree(opts: OpenWorktreeOptions): Promise<void> {
   // 名前の指定が無ければブランチ名を付ける
   const boardName = opts.name ?? branch;
   const workspaceId = opts.workspaceId ?? (await callerWorkspaceId(endpoint));
+  const activate = mode === "board-switch" && (await callerStillInFront(endpoint));
   const created = await newBoard(endpoint, {
     ...(workspaceId !== undefined ? { workspaceId } : {}),
     cwd: path,
-    activate: mode === "board-switch",
+    activate,
     worktreePath: path,
     ...(boardName !== null ? { name: boardName } : {}),
   });
   if (!created.ok) failAndExit(`${commandName}に失敗しました: ${created.error}`);
+  if (mode === "board-switch" && !activate) warnSwitchSkipped(created.boardId);
 
   if (preset !== undefined) {
     // 作りたてのBoardは単一タイル・単一タブなので、replaceで閉じるものが無い。
