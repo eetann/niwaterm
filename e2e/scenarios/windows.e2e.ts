@@ -94,8 +94,12 @@ test.skipIf(!wslDistro)("WSLのタブは、--cwdで渡したWindowsのディレ�
     await app.niwa.ok(["tab", "new", "--tile", tile.id, "--shell", "e2e-wsl", "--cwd", dir]),
     "tab",
   );
-  const cwd = await runAndPick(tabId, "WSLCWD", `echo "WSLCWD=[$(wslpath -w "$PWD")]"`);
-  expect(cwd.toLowerCase()).toBe(dir.toLowerCase());
+  const cwd = await runAndPick(tabId, "WSLCWD", `echo "WSLCWD=[$PWD]"`);
+  // Windowsのパスのまま出させると、zshのechoがバックスラッシュをエスケープとして解釈して崩れる
+  const expected = dir
+    .replace(/^([A-Za-z]):/, (_match, drive: string) => `/mnt/${drive}`)
+    .replaceAll("\\", "/");
+  expect(cwd.toLowerCase()).toBe(expected.toLowerCase());
   await app.niwa.ok(["tab", "close", "--tab", tabId]);
 });
 
