@@ -9,7 +9,7 @@
 
 import type { ShellProfile } from "@niwaterm/config";
 import { isBuiltinLayoutName } from "./builtin-layouts";
-import { applyBuiltinLayout, applyLayoutPreset } from "./layout-apply";
+import { applyBuiltinLayout, applyLayoutPreset, type ApplyLayoutResult } from "./layout-apply";
 import type { BoardRestoreMode, PersistedBoardStartup } from "./persistence";
 import { type LayoutSource, resolveLayoutPresetByName } from "./layout-presets";
 import type { BoardId } from "./workspace";
@@ -207,4 +207,74 @@ export async function applyAndBindStartupLayout(
   };
   workspaceManager.setBoardStartup(applied.boardId, startup);
   return { ok: true, boardId: applied.boardId, startup };
+}
+
+/** applyStartupLayoutsが適用に失敗したときに、利用者へ知らせる内容 */
+export interface StartupLayoutError {
+  title: string;
+  body: string;
+}
+
+/**
+ * 起動時レイアウト。restoreMode: "layout"のBoardは、保存した骨格ではなく
+ * layoutsプリセットで組み直す（タブのcommandも再実行される）。該当Boardは
+ * workspace-manager側で骨格を復元せず単一タブの状態で作られているので、ここで組み立てる。
+ * プリセットが見つからない場合は単一タブのまま残し、onErrorで知らせる。
+ *
+ * 設定の読み込みが済み、タブのPTYがまだ起動していない間に呼ぶこと。
+ *
+ * projectRootが紐づいているBoardは、グローバル設定ではなくそのプロジェクトの
+ * .niwaterm/config.tsから引く。起動時にはcwdが無いため探索は一切行わず、
+ * 紐づけを作った時点で記録した解決元をそのまま読む。タブのcwdの基準も同じ理由で
+ * 紐づけ時に記録したもの（tabCwd、無ければprojectRoot、無ければcwd）を使う
+ */
+export async function applyStartupLayouts(
+  workspaceManager: WorkspaceManager,
+  shellProfiles: ShellProfile[],
+  source: LayoutSource,
+  resumeAllow: readonly string[],
+  onError: (error: StartupLayoutError) => void,
+): Promise<void> {
+  for (const board of workspaceManager.listStartupLayoutBoards()) {
+    const { boardId, preset, projectRoot, cwd, tabCwd } = board;
+    const layoutPreset = projectRoot
+      ? (await source.loadProjectLayouts(projectRoot))[preset]
+      : source.global[preset];
+    let result: ApplyLayoutResult;
+    if (layoutPreset) {
+      result = applyLayoutPreset(
+        workspaceManager,
+        shellProfiles,
+        layoutPreset,
+        "replace",
+        boardId,
+        {
+          ...(projectRoot ? { projectRoot } : {}),
+          ...(cwd !== undefined ? { invocationCwd: cwd } : {}),
+          ...(tabCwd !== undefined ? { tabBaseCwd: tabCwd } : {}),
+          resume: {
+            commands: board.resumeCommands,
+            override: board.resumeOverride,
+            allow: resumeAllow,
+          },
+        },
+      );
+    } else if (!projectRoot && isBuiltinLayoutName(preset)) {
+      // ビルトインは同名のユーザー定義プリセットが無いときだけ効く（resolveLayoutPresetByNameと同じ優先順位）
+      result = applyBuiltinLayout(workspaceManager, preset, boardId);
+    } else {
+      const from = projectRoot ? `${projectRoot}の.niwaterm/config.ts` : "設定";
+      onError({
+        title: "起動時レイアウトを適用できません",
+        body: `Board ${boardId}に紐づくレイアウトプリセット "${preset}" が${from}に見つかりません`,
+      });
+      continue;
+    }
+    if (!result.ok) {
+      onError({
+        title: "起動時レイアウトの適用に失敗しました",
+        body: `${preset}: ${result.error}`,
+      });
+    }
+  }
 }

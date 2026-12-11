@@ -4,8 +4,6 @@
 // 同期のexistsSyncを使わないのは、renderが最大62fpsで回るため。WSLのUNCパス（\\wsl.localhost\...）は
 // 1回のstatがネットワーク越しの解決になり、毎フレーム叩くとPTY読み取りごとイベントループが止まる。
 // 問い合わせは常にキャッシュ値を即返し、実際のstatは一定間隔のタイマーで裏から回す。
-import { statSync } from "node:fs";
-import { stat } from "node:fs/promises";
 
 /** 存在チェックの間隔。消えたワークツリーへの気づきやすさと、UNCパスへのstat頻度の折衷 */
 const DEFAULT_INTERVAL_MS = 5000;
@@ -30,28 +28,8 @@ export interface DirExistenceCacheOptions {
   /** キャッシュ値が変わったときに呼ぶ（再描画のトリガ） */
   onChange: () => void;
   intervalMs?: number;
-  /** テスト用の差し替え。実装はディレクトリとして存在するかを返す */
-  dirExists?: (path: string) => Promise<boolean>;
-}
-
-async function statIsDirectory(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
-/**
- * 一度きりの同期チェック。新しいタブを開く瞬間のcwd判定（new-tab-cwd.ts）のように、
- * 頻度が低く結果の鮮度が要る場面だけで使う。描画経路ではcreateDirExistenceCacheを使うこと
- */
-export function dirExistsSync(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
+  /** ディレクトリとして存在するか */
+  dirExists: (path: string) => Promise<boolean>;
 }
 
 interface Entry {
@@ -61,7 +39,7 @@ interface Entry {
 }
 
 export function createDirExistenceCache(opts: DirExistenceCacheOptions): DirExistenceCache {
-  const dirExists = opts.dirExists ?? statIsDirectory;
+  const { dirExists } = opts;
   const intervalMs = opts.intervalMs ?? DEFAULT_INTERVAL_MS;
   const entries = new Map<string, Entry>();
   let tick = 0;
@@ -92,11 +70,11 @@ export function createDirExistenceCache(opts: DirExistenceCacheOptions): DirExis
     }
   }
 
-  const timer = setInterval(() => {
+  const timer: unknown = setInterval(() => {
     void refresh();
   }, intervalMs);
   // 存在チェックのタイマーだけでプロセスを生かし続けない
-  timer.unref?.();
+  if (typeof timer === "object") (timer as { unref?: () => void }).unref?.();
 
   return {
     isMissing(path: string): boolean {
@@ -118,7 +96,7 @@ export function createDirExistenceCache(opts: DirExistenceCacheOptions): DirExis
       return false;
     },
     dispose(): void {
-      clearInterval(timer);
+      clearInterval(timer as ReturnType<typeof setInterval>);
       entries.clear();
     },
   };

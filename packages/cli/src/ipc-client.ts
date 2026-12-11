@@ -260,10 +260,10 @@ function ipcFetchInit(
  */
 const IPC_TIMEOUT_MS = 10_000;
 
-/** 応答元インスタンスのアプリ名を載せるヘッダ（src/bun/ipc-server.tsのAPP_VARIANT_HEADERと揃えること） */
+/** 応答元インスタンスのアプリ名を載せるヘッダ（src/core/ipc-handler.tsのAPP_VARIANT_HEADERと揃えること） */
 const APP_VARIANT_HEADER = "x-niwaterm-app-variant";
 
-/** 狙っているインスタンスのアプリ名を伝えるヘッダ（src/bun/ipc-server.tsのEXPECTED_APP_VARIANT_HEADERと揃えること） */
+/** 狙っているインスタンスのアプリ名を伝えるヘッダ（src/core/ipc-handler.tsのEXPECTED_APP_VARIANT_HEADERと揃えること） */
 const EXPECTED_APP_VARIANT_HEADER = "x-niwaterm-expected-app-variant";
 
 /**

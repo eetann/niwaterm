@@ -2,6 +2,8 @@ import { describe, expect, test } from "./testing";
 import type { LayoutsConfig } from "@niwaterm/config";
 import {
   applyAndBindStartupLayout,
+  applyStartupLayouts,
+  type StartupLayoutError,
   changeBoardStartup,
   type BoardStartupStore,
 } from "./board-startup";
@@ -474,5 +476,66 @@ describe("applyAndBindStartupLayout", () => {
       boardId,
       startup: { preset: "local", restoreMode: "layout", projectRoot: root },
     });
+  });
+});
+
+describe("applyStartupLayouts", () => {
+  /** 起動時に組み直すBoardを1つ持つマネージャを作る */
+  function setup(startup: PersistedBoardStartup) {
+    const mgr = createTestWorkspaceManager();
+    const boardId = mgr.snapshot().workspace.activeBoardId as string;
+    mgr.setBoardStartup(boardId, startup);
+    const errors: StartupLayoutError[] = [];
+    return {
+      mgr,
+      errors,
+      run: (global: LayoutsConfig) =>
+        applyStartupLayouts(mgr, [], sourceOf(global), [], (error) => errors.push(error)),
+      tabNames: () => Object.values(mgr.snapshot().workspace.board!.tabNames),
+    };
+  }
+
+  test("グローバル設定のプリセットで組み直す", async () => {
+    const { run, errors, tabNames } = setup({ preset: "named", restoreMode: "layout" });
+    await run(NAMED_LAYOUTS);
+    expect(errors).toEqual([]);
+    expect(tabNames()).toEqual(["editor"]);
+  });
+
+  test("restoreMode:restoreのBoardには触らない", async () => {
+    const { run, errors, tabNames } = setup({ preset: "named", restoreMode: "restore" });
+    await run(NAMED_LAYOUTS);
+    expect(errors).toEqual([]);
+    expect(tabNames()).toEqual([]);
+  });
+
+  test("projectRootがあれば、同名のグローバル設定ではなくプロジェクト側から引く", async () => {
+    const projectRoot = createProjectRoot("named");
+    const { run, errors, tabNames } = setup({
+      preset: "named",
+      restoreMode: "layout",
+      projectRoot,
+    });
+    await run(NAMED_LAYOUTS);
+    expect(errors).toEqual([]);
+    // プロジェクト側のプリセットはタブに名前を付けない
+    expect(tabNames()).toEqual([]);
+  });
+
+  test("プリセットが消えていれば組み直さずに知らせ、残りのBoardは続ける", async () => {
+    const { mgr, run, errors } = setup({ preset: "gone", restoreMode: "layout" });
+    const other = mgr.newBoard(mgr.getActiveWorkspaceId()) as string;
+    mgr.setBoardStartup(other, { preset: "named", restoreMode: "layout" });
+    await run(NAMED_LAYOUTS);
+    expect(errors.map((error) => error.title)).toEqual(["起動時レイアウトを適用できません"]);
+    expect(errors[0]?.body).toContain('"gone"');
+    expect(Object.values(mgr.snapshot().workspace.board!.tabNames)).toEqual(["editor"]);
+  });
+
+  test("プロジェクト側に無いプリセットは、ビルトインと同名でも代わりに使わない", async () => {
+    const projectRoot = createProjectRoot("local");
+    const { run, errors } = setup({ preset: "empty", restoreMode: "layout", projectRoot });
+    await run({});
+    expect(errors[0]?.body).toContain(projectRoot);
   });
 });

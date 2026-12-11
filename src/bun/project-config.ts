@@ -14,7 +14,7 @@
 
 import { stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import type { LayoutPreset, LayoutsConfig, NiwatermProjectConfig } from "@niwaterm/config";
+import type { LayoutsConfig, NiwatermProjectConfig } from "@niwaterm/config";
 import type { LayoutSource } from "../core/layout-presets";
 import { normalizeLayouts } from "../core/config-resolve";
 import { importFreshConfig } from "./config";
@@ -134,14 +134,6 @@ export async function loadProjectLayouts(projectRoot: string): Promise<LayoutsCo
   const config = await loadProjectConfig(projectRoot);
   if (!config) return {};
   return normalizeLayouts(config.layouts, `${projectConfigFilePath(projectRoot)} layouts`);
-}
-
-/** 起動時レイアウト用。永続化済みのprojectRootから直接プリセットを引く（探索は行わない） */
-export async function loadProjectPreset(
-  projectRoot: string,
-  name: string,
-): Promise<LayoutPreset | null> {
-  return (await loadProjectLayouts(projectRoot))[name] ?? null;
 }
 
 /** グローバル設定のlayoutsと、ディスク上のプロジェクトローカル設定を合わせたプリセットの読み出し元 */

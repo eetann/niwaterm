@@ -14,6 +14,7 @@ import type { MouseEventInput } from "./terminal-session";
 import type { PersistedBoardStartup, PersistedState } from "./persistence";
 import type { SplitOrientation, SplitPlacement, TabId, TileId } from "./tile-layout";
 import type { BoardId } from "./board";
+import type { HostPlatform } from "./host-platform";
 import type { PopupGeometry } from "./popup-geometry";
 import type { CaptureOptions } from "./terminal-session";
 import type { OpenPopupOptions } from "./workspace";
@@ -72,6 +73,8 @@ type SharedWorkspaceOptions = Pick<
 >;
 
 export interface WindowManagerOptions extends SharedWorkspaceOptions {
+  /** 動いているOS */
+  platform: HostPlatform;
   /** 起動時に読み込んだ永続化データ。メインウィンドウの初期状態になる */
   restoreFrom?: PersistedState | null;
   /** そのウィンドウに描画すべき変化が生じた時に呼ばれる。描画スケジューリングは呼び出し側の責務 */
@@ -131,7 +134,7 @@ export function createWindowManager(opts: WindowManagerOptions) {
         ? { resolveResumeCommand: opts.resolveResumeCommand }
         : {}),
       createSession: opts.createSession,
-      ...(opts.platform !== undefined ? { platform: opts.platform } : {}),
+      platform: opts.platform,
       ...(opts.popupCaptureFiles !== undefined
         ? { popupCaptureFiles: opts.popupCaptureFiles }
         : {}),

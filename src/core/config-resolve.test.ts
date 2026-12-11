@@ -26,6 +26,7 @@ import {
   resolveBoard,
   resolveBrowser,
   resolveCommandTemplates,
+  resolveConfig,
   resolveCustomViews as resolveCustomViewsOn,
   resolveHoverButtons,
   resolveKeybindings as resolveKeybindingsOn,
@@ -42,6 +43,7 @@ import {
   resolveWorkspaceDefaultCwd,
 } from "./config-resolve";
 import type { ConfigHost } from "./config-resolve";
+import { createMemoryRememberedValuesStore } from "./command-templates";
 import { createNiwaApi, type NiwaApiHandle } from "./niwa-api";
 import type { TerminalSession } from "./terminal-session";
 import { createWorkspaceManager } from "./workspace-manager";
@@ -1780,5 +1782,105 @@ describe("resolveSidebarToolbar", () => {
     expect(resolveSidebarToolbar({ sidebar: { toolbar: { left: [], right: [] } } }).visible).toBe(
       false,
     );
+  });
+});
+
+describe("resolveConfig", () => {
+  function resolveWith(config: NiwatermConfig | null, loadError: string | null = null) {
+    const opened: string[] = [];
+    const shells: (string | undefined)[] = [];
+    const log = captureConsoleLog();
+    const workspaceManager = createWorkspaceManager({
+      initialCols: 80,
+      initialRows: 24,
+      onDirty: () => {},
+      onAllWorkspacesClosed: () => {},
+      createSession: () => {
+        throw new Error("端末セッションは使わない");
+      },
+    });
+    try {
+      const resolved = resolveConfig(config, loadError, {
+        host: testHost,
+        detectedShellProfiles: [{ id: "detected", name: "検出", command: "/bin/detected" }],
+        niwaApi: {
+          workspaceManager,
+          clipboard: { read: async () => "", write: () => {} },
+          runShell: async (_command, opts) => {
+            shells.push(opts.shell);
+            return { exitCode: 0, stdout: "", stderr: "" };
+          },
+          now: () => 0,
+          getShellRunEnv: () => ({}),
+          sendNotification: () => {},
+          reloadConfig: async () => {},
+          openLinkExternal: () => {},
+        },
+        rememberedValues: createMemoryRememberedValuesStore(),
+        openCommandTemplate: (id) => opened.push(id),
+      });
+      return { resolved, opened, shells };
+    } finally {
+      log.restore();
+    }
+  }
+
+  test("設定ファイルが無ければ、全項目が既定値になる", () => {
+    const { resolved } = resolveWith(null);
+    expect(resolved.userConfigLoaded).toBe(false);
+    expect(resolved.loadError).toBeNull();
+    expect(resolved.diagnostics).toEqual([]);
+    expect(resolved.appearance).toEqual(defaultAppearance);
+    expect(resolved.keybindings).toEqual(resolveKeybindings(null, createTestNiwaApi()));
+    expect(resolved.shellProfiles.map((profile) => profile.id)).toEqual(["detected"]);
+  });
+
+  test("読み込みの失敗は診断と分けて返す", () => {
+    const { resolved } = resolveWith(null, "SyntaxError");
+    expect(resolved.loadError).toBe("SyntaxError");
+    expect(resolved.diagnostics).toEqual([]);
+  });
+
+  test("一部の項目の誤りは、その項目だけを既定値へ落とす", () => {
+    const { resolved } = resolveWith({
+      appearance: { fontSize: -1 },
+      shell: { default: "/bin/fish" },
+      keybindings: () => {
+        throw new Error("途中で失敗");
+      },
+    });
+    expect(resolved.appearance.fontSize).toBe(defaultAppearance.fontSize);
+    expect(resolved.defaultShell).toBe("/bin/fish");
+    expect(resolved.keybindings.prefix).toBe(platformDefaultKeybindings(PLATFORM).prefix);
+    expect(resolved.diagnostics.map((entry) => entry.scope).toSorted()).toEqual([
+      "appearance.fontSize",
+      "keybindings",
+    ]);
+  });
+
+  test("niwa.shell.runは、設定で選んだ既定のシェル・シェルプロファイルを使う", async () => {
+    const { resolved, shells } = resolveWith({ shell: { default: "/bin/fish" } });
+    await resolved.niwa.shell.run("true");
+    await resolved.niwa.shell.run("true", { shellProfile: "detected" });
+    expect(shells).toEqual(["/bin/fish", "/bin/detected"]);
+  });
+
+  test("niwa.commandTemplate.openは、設定にあるテンプレートだけを開く", () => {
+    const { resolved, opened } = resolveWith({
+      commandTemplates: [{ id: "deploy", name: "デプロイ", command: "deploy {{env}}" }],
+    });
+    expect(resolved.niwa.commandTemplate.open("deploy")).toBe(true);
+    expect(resolved.niwa.commandTemplate.open("missing")).toBe(false);
+    expect(opened).toEqual(["deploy"]);
+  });
+
+  test("キーバインドの関数は、押されたときにniwaを受け取って動く", async () => {
+    let ran = 0;
+    const { resolved } = resolveWith({
+      keybindings: (niwa) => niwa.keybind("z", () => void ran++),
+    });
+    const binding = resolved.keybindings.bindings?.["z"] as { id: string };
+    await resolved.runKeybindHandler(binding.id);
+    expect(ran).toBe(1);
   });
 });

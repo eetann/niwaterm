@@ -3966,6 +3966,7 @@ describe("ウィンドウ（複数OSウィンドウ）", () => {
 
   function createTestWindowManager() {
     return createWindowManager({
+      platform: "linux",
       initialCols: 80,
       initialRows: 24,
       onDirty: () => {},
@@ -4187,5 +4188,35 @@ describe("POST /status-bar/*", () => {
     const res = await post("/status-bar/toggle", {});
     expect(res.status).toBe(409);
     expect((await res.json()).ok).toBe(false);
+  });
+});
+
+describe("経路の振り分け", () => {
+  test("知らないパス・メソッド違いは404を返し、アプリ名ヘッダも付ける", async () => {
+    const { mgr } = createTestWorkspaceManager();
+    serve(mgr);
+    const unknown = await request("/no-such-command");
+    expect(unknown.status).toBe(404);
+    expect(unknown.headers.get("x-niwaterm-app-variant")).toBe(APP_VARIANT);
+    expect((await request("/new-workspace")).status).toBe(404);
+  });
+
+  test("処理の途中で例外が出ても、応答は500として返る", async () => {
+    const { mgr } = createTestWorkspaceManager();
+    serve(mgr, () => {
+      throw new Error("壊れた設定");
+    });
+    const originalError = console.error;
+    console.error = () => {};
+    try {
+      const tileId = mgr.getFocusedTileId();
+      const res = await request("/new-tab", {
+        method: "POST",
+        body: JSON.stringify({ tileId, customView: true }),
+      });
+      expect(res.status).toBe(500);
+    } finally {
+      console.error = originalError;
+    }
   });
 });

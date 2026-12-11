@@ -68,6 +68,7 @@ function baseOpts(
   return {
     initialCols: 80,
     initialRows: 24,
+    platform: "linux",
     onDirty: () => {},
     onWindowOpened: () => {},
     onWindowClosed: () => {},

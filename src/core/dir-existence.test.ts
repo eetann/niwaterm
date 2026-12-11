@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { createDirExistenceCache, dirExistsSync } from "./dir-existence";
+import { describe, expect, test } from "./testing";
+import { createDirExistenceCache } from "./dir-existence";
 
 /** マイクロタスクに積まれた非同期チェックが片付くまで待つ */
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -100,19 +100,5 @@ describe("createDirExistenceCache", () => {
 
     expect(calls).toBeGreaterThan(callsAfterPrune);
     cache.dispose();
-  });
-});
-
-describe("dirExistsSync", () => {
-  test("存在するディレクトリはtrue", () => {
-    expect(dirExistsSync(import.meta.dir)).toBe(true);
-  });
-
-  test("存在しないパスはfalse", () => {
-    expect(dirExistsSync(`${import.meta.dir}/no-such-dir`)).toBe(false);
-  });
-
-  test("ファイルはディレクトリではないのでfalse", () => {
-    expect(dirExistsSync(import.meta.path)).toBe(false);
   });
 });

@@ -55,6 +55,18 @@ function openSpawnedPopup(holdOnExit: boolean | undefined) {
   return { popup, session: handle.current };
 }
 
+function openPendingPopup() {
+  const handle: { current: FakeHandle | null } = { current: null };
+  let seq = 0;
+  const popup = createPopup({
+    genTabId: () => `tab-${++seq}`,
+    onDirty: () => {},
+    createSession: fakeSessionFactory(handle),
+  });
+  popup.open({}, { cols: 80, rows: 24 });
+  return { popup, handle };
+}
+
 describe("popup holdOnExit", () => {
   test("指定しなければcommandの終了で閉じる", () => {
     const { popup, session } = openSpawnedPopup(undefined);
@@ -88,18 +100,6 @@ describe("popup holdOnExit", () => {
 });
 
 describe("popup 起動前の入力", () => {
-  function openPendingPopup() {
-    const handle: { current: FakeHandle | null } = { current: null };
-    let seq = 0;
-    const popup = createPopup({
-      genTabId: () => `tab-${++seq}`,
-      onDirty: () => {},
-      createSession: fakeSessionFactory(handle),
-    });
-    popup.open({}, { cols: 80, rows: 24 });
-    return { popup, handle };
-  }
-
   test("起動前に届いた入力は捨てず、起動直後にPTYへ書く", () => {
     const { popup, handle } = openPendingPopup();
     popup.handleInput("echo hi");
@@ -144,5 +144,81 @@ describe("decodeCapturedStdout", () => {
 
   test("空のファイルは空文字列", () => {
     expect(decodeCapturedStdout(new Uint8Array())).toBe("");
+  });
+});
+
+describe("popupのサイズ・表示", () => {
+  function openPopup() {
+    const { popup, handle } = openPendingPopup();
+    popup.handleResize(80, 24, 8, 16);
+    return { popup, handle };
+  }
+
+  test("開いたときに指定した幅・高さのパーセントをそのまま返す", () => {
+    const handle: { current: FakeHandle | null } = { current: null };
+    const popup = createPopup({
+      genTabId: () => "tab-1",
+      onDirty: () => {},
+      createSession: fakeSessionFactory(handle),
+    });
+    popup.open({ width: 90, height: 60 }, { cols: 80, rows: 24 });
+    expect(popup.snapshot()).toEqual({ tabId: "tab-1", visible: true, width: 90, height: 60 });
+  });
+
+  test("枠の移動・リサイズは、ウィンドウからはみ出さない値へ直す", () => {
+    const { popup } = openPopup();
+    expect(popup.setGeometry({ x: 80, y: 10, width: 50, height: 50 })).toBe(true);
+    const state = popup.snapshot();
+    expect((state?.x ?? 0) + (state?.width ?? 0)).toBeLessThanOrEqual(100);
+    expect(state?.y).toBe(10);
+  });
+
+  test("数値でない枠は受け付けず、今の枠を保つ", () => {
+    const { popup } = openPopup();
+    popup.setGeometry({ x: 10, y: 10, width: 50, height: 50 });
+    const before = popup.snapshot();
+    expect(popup.setGeometry({ x: NaN, y: 0, width: 50, height: 50 })).toBe(false);
+    expect(popup.snapshot()).toEqual(before);
+  });
+
+  test("閉じて開き直すと、動かした枠は引き継がない", () => {
+    const { popup } = openPopup();
+    popup.setGeometry({ x: 10, y: 10, width: 50, height: 50 });
+    popup.close();
+    popup.open({}, { cols: 80, rows: 24 });
+    expect(popup.snapshot()?.x).toBeUndefined();
+    expect(popup.snapshot()?.width).toBeUndefined();
+  });
+
+  test("表示の切り替えは中身を保ったまま隠し、開いていなければnull", () => {
+    const { popup } = openPopup();
+    expect(popup.toggleVisibility()).toBe(false);
+    expect(popup.snapshot()?.visible).toBe(false);
+    expect(popup.toggleVisibility()).toBe(true);
+    popup.close();
+    expect(popup.toggleVisibility()).toBeNull();
+  });
+
+  test("既に開いていれば、2つ目は開かない", () => {
+    const { popup } = openPopup();
+    expect(popup.open({}, { cols: 80, rows: 24 })).toBeNull();
+  });
+});
+
+describe("popupの昇格", () => {
+  test("サイズが届く前でも、継承したサイズでPTYを起動して渡す", async () => {
+    const { popup } = openPendingPopup();
+    const closed = popup.waitForClose();
+    const promoted = popup.takeForPromotion();
+    expect(promoted?.cols).toBe(80);
+    expect(promoted?.rows).toBe(24);
+    expect(popup.snapshot()).toBeNull();
+    expect(await closed).toBeUndefined();
+  });
+
+  test("開いていなければnull", () => {
+    const { popup } = openPendingPopup();
+    popup.close();
+    expect(popup.takeForPromotion()).toBeNull();
   });
 });

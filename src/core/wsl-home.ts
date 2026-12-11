@@ -3,9 +3,8 @@
 // ディストロごとに1回だけwsl.exeで問い合わせてキャッシュする。ユーザーはプロファイルの`-u`を見ず、
 // ディストロの既定ユーザーのホームを引く（自動検出するプロファイルは`wsl.exe -d <name>`だけのため）。
 
-import type { HostPlatform } from "../core/host-platform";
-import { HOST_PLATFORM } from "./host-platform";
-import { extractWslDistro } from "../core/wsl-cwd";
+import type { HostPlatform } from "./host-platform";
+import { extractWslDistro } from "./wsl-cwd";
 
 export interface WslHomeResolver {
   /**
@@ -18,33 +17,13 @@ export interface WslHomeResolver {
 export interface CreateWslHomeResolverOptions {
   /** 問い合わせが終わってホームが分かった時に呼ぶ。表示を評価し直させる口 */
   onResolved(): void;
-  /** ディストロのホームを問い合わせる。テストで差し替えられるよう引数化している */
-  lookup?: (distro: string) => Promise<string | null>;
-  platform?: HostPlatform;
-}
-
-async function lookupWslHome(distro: string): Promise<string | null> {
-  try {
-    // `-e`はログインシェルを経由しないので、どのディストロにもある/bin/shの組み込みprintfで出す
-    const proc = Bun.spawn(["wsl.exe", "-d", distro, "-e", "/bin/sh", "-c", 'printf %s "$HOME"'], {
-      stdout: "pipe",
-      stderr: "ignore",
-      // 詳細: docs/known-issues/windows-spawn-console-window-steals-focus.md
-      windowsHide: true,
-    });
-    // Linux側のプロセスが直接書く出力なので、wsl.exe自身のメッセージと違いUTF-8で届く
-    const out = (await new Response(proc.stdout).text()).trim();
-    if ((await proc.exited) !== 0 || !out.startsWith("/")) return null;
-    return out;
-  } catch (err) {
-    console.log(`[bun] failed to look up WSL home of ${distro}: ${String(err)}`);
-    return null;
-  }
+  /** ディストロのホームを問い合わせる。分からなければnull */
+  lookup: (distro: string) => Promise<string | null>;
+  platform: HostPlatform;
 }
 
 export function createWslHomeResolver(opts: CreateWslHomeResolverOptions): WslHomeResolver {
-  const platform = opts.platform ?? HOST_PLATFORM;
-  const lookup = opts.lookup ?? lookupWslHome;
+  const { platform, lookup } = opts;
   /** ディストロ名 → ホーム。問い合わせ中はundefined、失敗はnull（再問い合わせしない） */
   const homes = new Map<string, string | null | undefined>();
 

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "./testing";
 import { createWslHomeResolver } from "./wsl-home";
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));

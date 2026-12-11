@@ -2050,3 +2050,70 @@ describe("ベル（BEL）", () => {
     expect(ws.listVisibleTabIds()).toEqual([tabId]);
   });
 });
+
+describe("WSLのタブのcwdの引き継ぎ", () => {
+  function createWslBoard(platform: BoardOptions["platform"]) {
+    const { created, factory } = createFakeSessionFactory();
+    const board = createBoard(
+      baseOpts({
+        createSession: factory,
+        getDefaultShell: () => "wsl.exe -d NixOS",
+        ...(platform !== undefined ? { platform } : {}),
+      }),
+    );
+    resolvePending(board);
+    return { board, created, tile: board.snapshot().layout as TileLeaf };
+  }
+
+  test("Windowsでは、新しいタブのcwdをUNC形式へ変換する", () => {
+    const { board, created, tile } = createWslBoard("win32");
+    created[0]?.callbacks.onPwdChanged?.("/home/me/repo");
+    board.newTab(tile.id);
+    resolvePending(board);
+    expect(created[1]?.opts.cwd).toBe("\\\\wsl.localhost\\NixOS\\home\\me\\repo");
+    // タブ変数には、シェルが報告したままのパスを残す
+    expect(board.listTabVars(tile.activeTabId)).toEqual({ cwd: "/home/me/repo" });
+  });
+
+  test("Windowsでは、分割したタイルのcwdのドライブマウントをドライブレターへ戻す", () => {
+    const { board, created, tile } = createWslBoard("win32");
+    created[0]?.callbacks.onPwdChanged?.("/mnt/c/Users/me");
+    board.splitTile(tile.id, "vertical");
+    resolvePending(board);
+    expect(created[1]?.opts.cwd).toBe("C:\\Users\\me");
+  });
+
+  test("Windowsでは、復元したタブのcwdも変換する", () => {
+    const { created, factory } = createFakeSessionFactory();
+    const initialTree: TileNode = {
+      kind: "leaf",
+      id: "tile-r",
+      tabIds: ["tab-r"],
+      activeTabId: "tab-r",
+    };
+    const board = createBoard(
+      baseOpts({
+        createSession: factory,
+        platform: "win32",
+        initialTree,
+        restoredMeta: {
+          tabMeta: new Map<TabId, PersistedTab>([
+            ["tab-r", { kind: "terminal", shell: "wsl.exe -d Ubuntu", vars: { cwd: "/srv" } }],
+          ]),
+          tileNames: new Map(),
+          focusedTileId: null,
+        },
+      }),
+    );
+    resolvePending(board);
+    expect(created[0]?.opts.cwd).toBe("\\\\wsl.localhost\\Ubuntu\\srv");
+  });
+
+  test("Windows以外では変換しない", () => {
+    const { board, created, tile } = createWslBoard("darwin");
+    created[0]?.callbacks.onPwdChanged?.("/home/me/repo");
+    board.newTab(tile.id);
+    resolvePending(board);
+    expect(created[1]?.opts.cwd).toBe("/home/me/repo");
+  });
+});

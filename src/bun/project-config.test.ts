@@ -2,12 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  loadProjectLayouts,
-  loadProjectPreset,
-  projectConfigFilePath,
-  resolveProjectRoot,
-} from "./project-config";
+import { loadProjectLayouts, projectConfigFilePath, resolveProjectRoot } from "./project-config";
 
 let root: string;
 
@@ -124,13 +119,5 @@ describe("loadProjectLayouts", () => {
   test("NiwatermProjectConfigの形をしていなければ空を返す", async () => {
     await writeProjectConfig(root, `export default { layouts: "nope" };`);
     expect(await loadProjectLayouts(root)).toEqual({});
-  });
-});
-
-describe("loadProjectPreset", () => {
-  test("永続化済みのprojectRootから直接プリセットを引く（起動時用）", async () => {
-    await writeProjectConfig(root, DEV_PRESET_SOURCE);
-    expect((await loadProjectPreset(root, "dev"))?.description).toBe("project dev");
-    expect(await loadProjectPreset(root, "missing")).toBeNull();
   });
 });

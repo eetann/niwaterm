@@ -24,7 +24,6 @@ import {
   type ResolvedBoardPhase,
   type ResolvedBrowserConfig,
   type ResolvedCommandTemplateConfig,
-  type CommandTemplateContext,
   type HoverButtonContext,
   type HoverButtonPosition,
   type ResolvedCustomViewConfig,
@@ -47,10 +46,8 @@ import {
   defaultSidebarConfig,
   scaleLineHeight,
 } from "@niwaterm/config";
-import { AGENT_STATUS_TAB_VAR } from "../core/board";
-import { applyAndBindStartupLayout } from "../core/board-startup";
+import { applyAndBindStartupLayout, applyStartupLayouts } from "../core/board-startup";
 import { decideResumeCommand, isBoardResumeEnabled } from "../core/resume-command";
-import { isBuiltinLayoutName } from "../core/builtin-layouts";
 import type { CopyModeInitialSelection } from "../core/copy-mode";
 import { createBrowserBridge } from "../core/browser-bridge";
 import { captureUrlScreenshot } from "./browser-screenshot";
@@ -70,7 +67,8 @@ import { findConfigTypesBuildDir, syncConfigTypes } from "./config-module";
 import { buildConfigSummary, type ConfigSummary } from "../core/config-summary";
 import { watchConfigFile } from "./config-watcher";
 import type { CustomViewCallResult, CustomViewHandlersHandle } from "../core/custom-view-handlers";
-import { createDirExistenceCache, dirExistsSync } from "./dir-existence";
+import { createDirExistenceCache } from "../core/dir-existence";
+import { dirExistsSync, statIsDirectory } from "./dir-stat";
 import type { MouseEventInput } from "../core/terminal-session";
 import type { CommandTemplateAction, PreparedCommandTemplate } from "../core/command-template";
 import { type CommandTemplatesHandle } from "../core/command-templates";
@@ -82,13 +80,8 @@ import {
   type StatusBarRefreshResult,
   type StatusBarToggleResult,
 } from "../core/ipc-handler";
-import {
-  applyBuiltinLayout,
-  applyLayoutPreset,
-  type ApplyLayoutResult,
-} from "../core/layout-apply";
 import { listResolvedLayouts, type LayoutListEntry } from "../core/layout-presets";
-import { createLayoutSource, loadProjectPreset } from "./project-config";
+import { createLayoutSource } from "./project-config";
 import { DEFAULT_RESIZE_AMOUNT } from "../core/niwa-api";
 import { isAllowedLinkUrl } from "../core/open-link";
 import { resolveBoardNewTabCwd, resolveWorktreeInputPath } from "../core/board-worktree";
@@ -113,9 +106,17 @@ import {
   type StatusBarDefinition,
   type StatusBarHandle,
 } from "../core/status-bar";
-import { createWslHomeResolver } from "./wsl-home";
+import { createWslHomeResolver } from "../core/wsl-home";
+import { lookupWslHome } from "./wsl-home-lookup";
 import {
-  listLeaves,
+  bellEventOf,
+  commandTemplateContextOf,
+  hoverButtonContextOf,
+  linkEventOf,
+  statusBarContextOf,
+  tileIdForTabOrFocused,
+} from "../core/tab-context";
+import {
   type SplitOrientation,
   type SplitPlacement,
   type TabId,
@@ -128,13 +129,11 @@ import { createNotificationClickPoller } from "../core/notification-click-poller
 import {
   defaultWindowFrame,
   isFrameRestorable,
-  loadWindowState,
   resolveWindowFrame,
-  saveWindowState,
   type ScreenArea,
   type WindowFrame,
-  windowStateFilePath,
-} from "./window-state";
+} from "../core/window-frame";
+import { loadWindowState, saveWindowState, windowStateFilePath } from "./window-state";
 import { loadUiState, saveUiState, uiStateFilePath } from "./ui-state";
 import { createWindowManager, type WindowId, type WindowOps } from "../core/window-manager";
 import { buildWorktreeRemoveInvocation } from "../core/worktree-remove-command";
@@ -593,56 +592,6 @@ function sendHoverButtonTabs(view: WindowView, snap: AppRenderState): void {
 }
 
 /**
- * ステータスバーのrender・runへ渡す状況。基準はそのウィンドウでフォーカス中のタイルのアクティブタブ。
- * ワークスペース名・Board名の連番へのフォールバックはサイドバー（sidebar-props.tsの
- * workspaceLabel・boardLabel）と揃える
- */
-function statusBarContextOf(windowId: WindowId, snap: AppRenderState): StatusBarContext {
-  const workspaceIndex = snap.workspaces.findIndex(
-    (entry) => entry.workspaceId === snap.activeWorkspaceId,
-  );
-  const workspace = snap.workspaces[workspaceIndex];
-  const boardIndex = workspace?.boards.findIndex((entry) => entry.active) ?? -1;
-  const board = boardIndex >= 0 ? workspace?.boards[boardIndex] : undefined;
-  const leaf = board
-    ? listLeaves(board.layout).find((entry) => entry.id === board.focusedTileId)
-    : undefined;
-  const tabId = leaf?.activeTabId ?? null;
-  const vars = (tabId !== null ? board?.tabVars[tabId] : undefined) ?? {};
-  return {
-    windowId,
-    workspaceId: snap.activeWorkspaceId,
-    workspaceName: workspace?.name || `Workspace ${workspaceIndex + 1}`,
-    boardId: board?.boardId ?? null,
-    boardName: board ? board.name || board.autoName || `Board ${boardIndex + 1}` : null,
-    tabId,
-    cwd: vars["cwd"],
-    vars,
-    tabName: tabId !== null ? board?.tabNames[tabId] : undefined,
-  };
-}
-
-/**
- * ホバーボタンのshow・itemsへ渡すタブの状況を組み立てる。cwdはOSC7報告をそのまま
- * タブ変数の"cwd"へ入れているので、varsから引けばよい（selectionMenuと同じ引き方）
- */
-function hoverButtonContextOf(tabId: TabId): HoverButtonContext {
-  const vars = windowManager.listTabVars(tabId) ?? {};
-  return {
-    tabId,
-    cwd: vars["cwd"],
-    vars,
-    tabName: windowManager.getTabName(tabId) ?? undefined,
-  };
-}
-
-function commandTemplateContextOf(tabId: TabId | null): CommandTemplateContext {
-  if (tabId === null) return { tabId: undefined, cwd: undefined, vars: {} };
-  const vars = windowManager.listTabVars(tabId) ?? {};
-  return { tabId, cwd: vars["cwd"], vars };
-}
-
-/**
  * 入力モーダルで送られた値でコマンドを組み立てて送る。手で貼り付けたときと同じ経路で入れるため、
  * シェルがブラケットペーストを有効にしていればその囲みも付く。runのEnterは囲みの外から別に送るので、
  * 貼った行がそのまま実行される
@@ -763,7 +712,7 @@ function refreshStatusBar(itemId?: string): StatusBarRefreshResult {
  * 項目の組み立てはホバー時と同じ経路を通すので、CLIで見えるものと画面に出るものが一致する
  */
 async function listHoverButtons(tabId: TabId): Promise<HoverButtonListEntry[]> {
-  const ctx = hoverButtonContextOf(tabId);
+  const ctx = hoverButtonContextOf(windowManager, tabId);
   const activeIds = new Set(hoverButtonsHandle.activeIdsByTab([ctx])[tabId] ?? []);
   const entries: HoverButtonListEntry[] = [];
   for (const button of hoverButtons) {
@@ -980,6 +929,8 @@ let sidebarToolbarDefinition: SidebarToolbarDefinition = {
 };
 /** builtin:cwdを縮めるため。設定のリロードをまたいで問い合わせ結果を使い回す */
 const wslHomes = createWslHomeResolver({
+  platform: HOST_PLATFORM,
+  lookup: lookupWslHome,
   onResolved: () => {
     statusBarHandle?.refresh();
     sidebarToolbarHandle?.refresh();
@@ -1067,7 +1018,10 @@ if (persisted.kind === "restored" && persisted.fromBackup) {
 
 // Boardに紐づくワークツリーが消えていないかの監視。renderのたびに同期statを打つわけにいかないため
 // キャッシュ越しに引く（dir-existence.ts）
-const worktreeExistence = createDirExistenceCache({ onChange: scheduleRenderAll });
+const worktreeExistence = createDirExistenceCache({
+  onChange: scheduleRenderAll,
+  dirExists: statIsDirectory,
+});
 
 // niwa.tile/tab/popup等のAPI（設定ファイルの関数ハンドラから呼ばれる）がwindowManagerを
 // 操作するため、config読み込み（refreshConfig）より先にwindowManagerを作る必要がある。
@@ -1120,22 +1074,10 @@ const windowManager = createWindowManager({
  * 無ければ既定の処理（マーク＋画面に出ていないタブなら通知）を行う
  */
 function handleBell(tabId: TabId): void {
-  const location = windowManager.locateTab(tabId);
-  if (!location) return;
   const windowId = windowManager.windowIdOfTab(tabId);
-  const agentStatus = windowManager.getTabVar(tabId, AGENT_STATUS_TAB_VAR);
-  const event: NiwaBellEvent = {
-    tabId,
-    tabName: windowManager.getTabName(tabId),
-    tileId: location.tileId,
-    boardId: location.boardId,
-    workspaceId: location.workspaceId,
-    // ベルを鳴らしたタブが載っているウィンドウのフォーカス状態。別ウィンドウを見ている間の
-    // ベルは「手が離れている」扱いにしたいので、アプリ全体ではなくウィンドウ単位で見る
-    windowFocused: windowId !== null && (views.get(windowId)?.focused ?? false),
-    visible: windowManager.isTabVisible(tabId),
-    agentStatus: agentStatus.found ? agentStatus.value : null,
-  };
+  const windowFocused = windowId !== null && (views.get(windowId)?.focused ?? false);
+  const event = bellEventOf(windowManager, tabId, windowFocused);
+  if (!event) return;
   if (!bellHandler) {
     runDefaultBell(event);
     return;
@@ -1143,14 +1085,6 @@ function handleBell(tabId: TabId): void {
   Promise.resolve(bellHandler(event)).catch((err: unknown) => {
     console.log(`[bun] bell handler failed: ${String(err)}`);
   });
-}
-
-/**
- * タブのあるタイルのid。ポップアップのタブはタイルに属さず所在を引けないため、フォーカス中の
- * タイルで代える（タイルが1つも無ければ空文字列）
- */
-function tileIdForTabOrFocused(tabId: TabId): string {
-  return windowManager.locateTab(tabId)?.tileId ?? windowManager.getFocusedTileId() ?? "";
 }
 
 /**
@@ -1163,16 +1097,7 @@ function handleOpenLink(tabId: TabId, url: string, text: string): void {
     console.log(`[bun] blocked opening link with disallowed scheme: ${url}`);
     return;
   }
-  // タイルが1つも無いと空文字列になり、既定の処理はブラウザタブを作れず外部ブラウザへ倒れる
-  const tileId = tileIdForTabOrFocused(tabId);
-  const cwd = windowManager.getTabVar(tabId, "cwd");
-  const event: NiwaLinkEvent = {
-    url,
-    text,
-    tabId,
-    tileId,
-    cwd: cwd.found ? cwd.value : undefined,
-  };
+  const event = linkEventOf(windowManager, tabId, url, text);
   if (!linkHandler) {
     runDefaultOpenLink(event);
     return;
@@ -1320,68 +1245,22 @@ async function syncConfigTypesOnStartup(): Promise<void> {
   }
 }
 
-/**
- * 起動時レイアウト。restoreMode: "layout"のBoardは、保存した骨格ではなく
- * configのlayoutsプリセットで組み直す（タブのcommandも再実行される）。該当Boardは
- * workspace-manager側で骨格を復元せず単一タブの状態で作られているので、ここで組み立てる。
- *
- * 実行タイミングはconfig読み込み直後・BrowserView生成前に固定する。この時点では全タブが
- * まだPTY起動保留中（spawnSessionPending）で、プリセットのcommandも
- * sendInitialCommandで保留キューへ積まれるため、実測cols/rowsが確定してから正しいサイズで
- * 一度だけシェルが起動する。プリセットが見つからない場合は単一タブのまま残し、
- * ユーザーが気づけるよう通知する。
- *
- * projectRootが紐づいているBoardは、グローバル設定ではなくそのプロジェクトの
- * .niwaterm/config.tsから引く。起動時にはcwdが無いため探索は一切行わず、
- * 紐づけを作った時点で記録した解決元をそのまま読む。タブのcwdの基準も同じ理由で
- * 紐づけ時に記録したもの（tabCwd、無ければprojectRoot、無ければcwd）を使う
- */
-async function applyStartupLayouts(): Promise<void> {
-  for (const {
-    boardId,
-    preset,
-    projectRoot,
-    cwd,
-    tabCwd,
-    resumeOverride,
-    resumeCommands,
-  } of windowManager.listStartupLayoutBoards()) {
-    // ビルトインは同名のユーザー定義プリセットが無いときだけ効く（resolveLayoutPresetByNameと同じ優先順位）
-    const builtinName =
-      !projectRoot && layouts[preset] === undefined && isBuiltinLayoutName(preset) ? preset : null;
-    const layoutPreset = projectRoot
-      ? await loadProjectPreset(projectRoot, preset)
-      : layouts[preset];
-    let result: ApplyLayoutResult;
-    if (builtinName) {
-      result = applyBuiltinLayout(windowManager, builtinName, boardId);
-    } else if (layoutPreset) {
-      result = applyLayoutPreset(windowManager, shellProfiles, layoutPreset, "replace", boardId, {
-        ...(projectRoot ? { projectRoot } : {}),
-        ...(cwd !== undefined ? { invocationCwd: cwd } : {}),
-        ...(tabCwd !== undefined ? { tabBaseCwd: tabCwd } : {}),
-        resume: { commands: resumeCommands, override: resumeOverride, allow: resumeConfig.allow },
-      });
-    } else {
-      const source = projectRoot ? `${projectRoot}の.niwaterm/config.ts` : "設定";
-      const message = `Board ${boardId}に紐づくレイアウトプリセット "${preset}" が${source}に見つかりません`;
-      console.log(`[bun] ${message}`);
-      sendNotification({ title: "起動時レイアウトを適用できません", body: message });
-      continue;
-    }
-    if (!result.ok) {
-      console.log(
-        `[bun] failed to apply startup layout "${preset}" to ${boardId}: ${result.error}`,
-      );
-      sendNotification({
-        title: "起動時レイアウトの適用に失敗しました",
-        body: `${preset}: ${result.error}`,
-      });
-    }
-  }
-}
+// BrowserViewを作る前に済ませる。この時点では全タブがPTY起動保留中で、プリセットのcommandも
+// 保留キューへ積まれるため、実測cols/rowsが確定してから正しいサイズで一度だけシェルが起動する
+await applyConfiguredStartupLayouts();
 
-await applyStartupLayouts();
+async function applyConfiguredStartupLayouts(): Promise<void> {
+  await applyStartupLayouts(
+    windowManager,
+    shellProfiles,
+    createLayoutSource(layouts),
+    resumeConfig.allow,
+    (error) => {
+      console.log(`[bun] ${error.title}: ${error.body}`);
+      sendNotification(error);
+    },
+  );
+}
 
 // 設定ファイル変更の検知→再読み込み→RPC送信をまとめて行う。実行中に次の変更が来たら
 // 1回だけ追いかけて再実行する（多重実行の抑制）。scheduleRenderは無条件で呼ぶ:
@@ -1492,13 +1371,16 @@ function createWindowRpc(windowId: WindowId) {
             items: await selectionMenu.build({
               text,
               tabId,
-              tileId: tileIdForTabOrFocused(tabId),
+              tileId: tileIdForTabOrFocused(windowManager, tabId),
               cwd: cwd.found ? cwd.value : undefined,
             }),
           };
         },
         hoverButtonItems: async ({ tabId, buttonId }: { tabId: TabId; buttonId: string }) => ({
-          items: await hoverButtonsHandle.build(hoverButtonContextOf(tabId), buttonId),
+          items: await hoverButtonsHandle.build(
+            hoverButtonContextOf(windowManager, tabId),
+            buttonId,
+          ),
         }),
         prepareCommandTemplate: async ({
           templateId,
@@ -1507,7 +1389,10 @@ function createWindowRpc(windowId: WindowId) {
           templateId: string;
           tabId: TabId | null;
         }) => ({
-          template: await commandTemplates.prepare(templateId, commandTemplateContextOf(tabId)),
+          template: await commandTemplates.prepare(
+            templateId,
+            commandTemplateContextOf(windowManager, tabId),
+          ),
         }),
       },
       messages: {
