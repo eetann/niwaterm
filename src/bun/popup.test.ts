@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createPopup } from "./popup";
+import { createPopup, decodeCapturedStdout } from "./popup";
 import type { TerminalSession, TerminalSessionOptions } from "./terminal-session";
 
 interface FakeHandle {
@@ -84,5 +84,23 @@ describe("popup holdOnExit", () => {
     popup.handleInput("y");
     expect(session.writes).toEqual(["y"]);
     expect(popup.snapshot()).not.toBeNull();
+  });
+});
+
+describe("decodeCapturedStdout", () => {
+  test("BOM付きUTF-16LE（Windows PowerShell 5.1のリダイレクト）を読める", () => {
+    const body = Buffer.from("選択した行\r\n", "utf16le");
+    const bytes = new Uint8Array([0xff, 0xfe, ...body]);
+    expect(decodeCapturedStdout(bytes)).toBe("選択した行\r\n");
+  });
+
+  test("UTF-8はBOMの有無によらずそのまま読める", () => {
+    const body = new TextEncoder().encode("選択した行\n");
+    expect(decodeCapturedStdout(body)).toBe("選択した行\n");
+    expect(decodeCapturedStdout(new Uint8Array([0xef, 0xbb, 0xbf, ...body]))).toBe("選択した行\n");
+  });
+
+  test("空のファイルは空文字列", () => {
+    expect(decodeCapturedStdout(new Uint8Array())).toBe("");
   });
 });

@@ -37,7 +37,9 @@ export default define({
     },
   },
   run: async (ctx) => {
-    const commandParts = ctx.values.command ?? [];
+    // gunshiは`--`より後ろの引数を位置引数に入れずctx.restへ分けるため、両方をつなげる
+    // （`--capture-stdout -- fzf --height 40%`のように、-で始まる引数を持つコマンドを渡す書き方）
+    const commandParts = [...(ctx.values.command ?? []), ...ctx.rest];
     const command = commandParts.length > 0 ? commandParts.join(" ") : undefined;
     const captureStdout = ctx.values["capture-stdout"];
     if (captureStdout && command === undefined) {

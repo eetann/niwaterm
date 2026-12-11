@@ -183,7 +183,7 @@ export function createPopup(opts: PopupOptions) {
     captureFile = null;
     let output: string | undefined;
     try {
-      output = readFileSync(file, "utf8");
+      output = decodeCapturedStdout(readFileSync(file));
     } catch {}
     try {
       unlinkSync(file);
@@ -429,3 +429,15 @@ export function createPopup(opts: PopupOptions) {
 }
 
 export type Popup = ReturnType<typeof createPopup>;
+
+/**
+ * `--capture-stdout`でシェルにリダイレクトさせたファイルの中身を文字列にする。
+ * Windows PowerShell 5.1の`>`はBOM付きUTF-16LEで書き出す（pwsh 7・POSIXシェルはUTF-8）ため、
+ * BOMで判別する。UTF-8のBOMも取り除く
+ */
+export function decodeCapturedStdout(bytes: Uint8Array): string {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return new TextDecoder("utf-16le").decode(bytes.subarray(2));
+  }
+  return new TextDecoder("utf-8").decode(bytes);
+}
