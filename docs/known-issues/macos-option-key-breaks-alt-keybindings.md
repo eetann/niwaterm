@@ -27,7 +27,7 @@ macOSのOptionキーは修飾キーではなく代替文字の入力として扱
 | Option+J | `"∆"` | `KeyJ` | `true` |
 | Option+N | `"˜"`（デッドキー） | `KeyN` | `true` |
 
-`src/mainview/tile-keybindings.ts`の`keyBodyFromEvent`は既定で`e.key`を見るため、
+`src/core/tile-keybindings.ts`の`keyBodyFromEvent`は既定で`e.key`を見るため、
 `"π"`は`alt+p`のバインドに一致しない。
 
 **対応**: `e.altKey`が立っている時だけ、物理キー位置の`e.code`（`KeyP`→`p`、

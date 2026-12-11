@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
-import type { PreparedCommandTemplate } from "../../shared/command-template";
+import type { PreparedCommandTemplate } from "../../core/command-template";
 import { CommandTemplateDialog } from "./command-template-dialog";
 
 const worktreeTemplate: PreparedCommandTemplate = {

@@ -1209,7 +1209,7 @@ html.has-status-bar {
  * 罫線・ブロック文字（█ ▀ ▐ ─ │ 等）を行の高さいっぱいへ引き伸ばす。
  * フォントのグリフはfont-size基準の高さしか無く、行間（lineHeight - フォントのセル高）の分だけ
  * 上下に隙間ができてしまうため、█のインク矩形を行ボックスへ写す縦方向の変換をかける。
- * 係数はJS側で実測してCSS変数へ入れる（src/mainview/cell-glyph.ts）。
+ * 係数はJS側で実測してCSS変数へ入れる（src/core/cell-glyph.ts）。
  * transformを効かせるためinline-blockにする必要があるが、連続する文字はまとめて1つのspanに
  * 入るので、run内の文字送りは通常のテキストのまま保たれる。
  */
@@ -1224,7 +1224,7 @@ html.has-status-bar {
  * シェード文字（░ ▒ ▓）をフォントのグリフではなくセル矩形の塗りつぶしで描く。
  * グリフはドットや斜線の網掛けなので、そのまま出すと濃淡の階調に見えないうえ、
  * 上のセル充填で縦へ引き伸ばすとパターンが割れて縞が出る。
- * 濃さはJS側がフラグメントごとに --shade-alpha へ入れる（src/mainview/cell-glyph.ts）。
+ * 濃さはJS側がフラグメントごとに --shade-alpha へ入れる（src/core/cell-glyph.ts）。
  * text-fill-colorでグリフだけを消すのは、colorを透明にするとcurrentColor＝塗りの色まで
  * 消えてしまうため。字送りはグリフのadvanceがそのまま残るので通常のテキストと変わらない。
  */

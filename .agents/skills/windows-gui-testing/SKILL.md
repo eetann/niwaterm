@@ -216,4 +216,4 @@ bash→powershell.exeの二重引用ですぐ壊れる）。既定のExecutionPo
 
 診断用に一時的なconsole.errorログを仕込む場合、tabId等の識別子をログに含めないと
 どのタブの出力か特定できず原因調査が困難になる。`createTerminalSession`の呼び出し元
-（`src/bun/workspace.ts`の`spawnSession`）でtabIdを渡せるようにしてからログに含めること。
+（`src/core/board.ts`の`spawnSession`）でtabIdを渡せるようにしてからログに含めること。

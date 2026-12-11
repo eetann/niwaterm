@@ -3,7 +3,9 @@
 // ディストロごとに1回だけwsl.exeで問い合わせてキャッシュする。ユーザーはプロファイルの`-u`を見ず、
 // ディストロの既定ユーザーのホームを引く（自動検出するプロファイルは`wsl.exe -d <name>`だけのため）。
 
-import { extractWslDistro } from "./wsl-cwd";
+import type { HostPlatform } from "../core/host-platform";
+import { HOST_PLATFORM } from "./host-platform";
+import { extractWslDistro } from "../core/wsl-cwd";
 
 export interface WslHomeResolver {
   /**
@@ -18,7 +20,7 @@ export interface CreateWslHomeResolverOptions {
   onResolved(): void;
   /** ディストロのホームを問い合わせる。テストで差し替えられるよう引数化している */
   lookup?: (distro: string) => Promise<string | null>;
-  platform?: NodeJS.Platform;
+  platform?: HostPlatform;
 }
 
 async function lookupWslHome(distro: string): Promise<string | null> {
@@ -41,7 +43,7 @@ async function lookupWslHome(distro: string): Promise<string | null> {
 }
 
 export function createWslHomeResolver(opts: CreateWslHomeResolverOptions): WslHomeResolver {
-  const platform = opts.platform ?? process.platform;
+  const platform = opts.platform ?? HOST_PLATFORM;
   const lookup = opts.lookup ?? lookupWslHome;
   /** ディストロ名 → ホーム。問い合わせ中はundefined、失敗はnull（再問い合わせしない） */
   const homes = new Map<string, string | null | undefined>();

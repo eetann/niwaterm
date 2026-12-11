@@ -11,7 +11,7 @@
  * ページへ届くので、isTrustedを見るWebアプリでも効く。
  */
 import type { ParsedKeyBinding } from "@niwaterm/config";
-import type { KeyboardEventLike } from "./tile-keybindings";
+import type { KeyboardEventLike } from "../core/tile-keybindings";
 
 /** ページからmainviewへ送るメッセージ。detailのJSONに`niwatermKey`キーで載せる */
 export type BrowserKeyForwardMessage =

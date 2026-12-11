@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
-import type { SidebarBoardItem, SidebarWorkspaceItem } from "./sidebar-props";
+import type { SidebarBoardItem, SidebarWorkspaceItem } from "../../core/sidebar-props";
 import { SidebarWorkspaceList } from "./sidebar-workspace-list";
 
 const COLLAPSED_WORKSPACES_STORAGE_KEY = "niwaterm:sidebarCollapsedWorkspaces";

@@ -5,7 +5,7 @@ import {
   buildBrowserKeyForwardScript,
   parseBrowserKeyForwardMessage,
 } from "./browser-key-forward";
-import { createKeybindResolver, type KeyboardEventLike } from "./tile-keybindings";
+import { createKeybindResolver, type KeyboardEventLike } from "../core/tile-keybindings";
 
 interface FakeKeydown extends KeyboardEventLike {
   isComposing: boolean;

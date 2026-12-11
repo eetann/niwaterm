@@ -15,8 +15,8 @@ import {
   CommandList,
   CommandShortcut,
 } from "@/components/ui/command";
-import type { BoardId } from "../../bun/workspace";
-import type { WorkspaceId } from "../../bun/workspace-manager";
+import type { BoardId } from "../../core/workspace";
+import type { WorkspaceId } from "../../core/workspace-manager";
 import {
   boardPhaseActionDefs,
   COMMAND_PALETTE_ACTIONS,

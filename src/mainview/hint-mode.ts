@@ -2,7 +2,7 @@
 // 「どれをジャンプ先にするか」「押されたら何をするか」は呼び出し側（index.ts）が組み立てて
 // HintTargetとして渡す。このモジュールはラベルの配置・絞り込み・後片付けだけを担う。
 
-import { assignHintLabels, matchHintInput } from "./hint-labels";
+import { assignHintLabels, matchHintInput } from "../core/hint-labels";
 
 export interface HintTarget {
   /** ラベルの位置決めに使う要素。ジャンプ自体はjumpへ委ねるのでクリックはしない */

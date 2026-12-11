@@ -2,7 +2,7 @@ import { builtinThemes, DEFAULT_THEME, isThemeName, type ThemeColors } from "@ni
 import type { Decorator, Preview } from "@storybook/react-vite";
 import "../src/mainview/index.css";
 import { TooltipProvider } from "../src/mainview/components/ui/tooltip";
-import { isLightBackground } from "../src/mainview/theme-mode";
+import { isLightBackground } from "../src/core/theme-mode";
 // index.cssより後に読み込み、同じ詳細度のルールを上書きさせる
 import "./preview.css";
 

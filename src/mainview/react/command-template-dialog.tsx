@@ -32,7 +32,7 @@ import {
   type PreparedCommandTemplate,
   type PreparedCommandTemplateField,
   quoteShellArg,
-} from "../../shared/command-template";
+} from "../../core/command-template";
 import { moveTabFocus } from "../tab-focus";
 
 export interface CommandTemplateDialogProps {

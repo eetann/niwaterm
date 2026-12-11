@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
-import type { ConfigSummary } from "../../bun/config-summary";
+import type { ConfigSummary } from "../../core/config-summary";
 import { ConfigDialog } from "./config-dialog";
 
 const loadedSummary: ConfigSummary = {

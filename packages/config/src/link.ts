@@ -70,7 +70,7 @@ const URL_BODY = `[^${DELIMITERS}]*[^${DELIMITERS}${TRAILING}]`;
 
 /**
  * 既定のURL判定ルール。実際に開けるスキームはhttp/https/mailtoに限られるため
- * （src/bun/open-link.tsのisAllowedLinkUrl）、既定では他のスキームを拾わない。
+ * （src/core/open-link.tsのisAllowedLinkUrl）、既定では他のスキームを拾わない。
  * メールアドレスはスキーム無しで書かれるのでmailto:を補って開く。
  * ユーザー設定から`rules: [...defaultLinkRules, 独自ルール]`と書けるよう、解決済みの形ではなく
  * 設定ファイルに書くのと同じ形で持つ

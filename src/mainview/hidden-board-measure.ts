@@ -1,4 +1,4 @@
-import type { TileId, TileLeaf, TileNode } from "../bun/tile-layout";
+import type { TileId, TileLeaf, TileNode } from "../core/tile-layout";
 
 export interface HiddenTileMeasureOptions {
   /** 測定用の要素を一時的に置く親。#tile-treeと同じ内寸になるよう#screenを渡す */

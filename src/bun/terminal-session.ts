@@ -18,107 +18,22 @@ import {
   type CopyModeKeyPress,
   type CopyModeMatch,
   type CopyModeSearch,
-  type CopyModeSelectionMode,
   type CopyModeState,
   viewportOffsetForCursor,
-} from "./copy-mode";
-import {
-  createGhosttyTerminal,
-  type CursorShape,
-  type KittyImage,
-  type KittyPlacement,
-  type MouseEventInput,
-  type MouseShape,
-  type PromptLocation,
-} from "./ghostty";
-import { createPty, type PtyOptions } from "./pty";
-import { decodePwdReport } from "./pwd-report";
-
-/**
- * `tab capture`で取り出す範囲。linesを省くと画面に見えている範囲（アクティブエリア）だけ、
- * 数値なら末尾からその行数（スクロールバックへ遡る）、"all"ならスクロールバックの先頭から
- */
-export type CaptureOptions = { lines?: number | "all" };
-
-export type TerminalSessionCallbacks = {
-  /** PTY出力によりVT状態が変わった時に呼ばれる。描画スケジューリングは呼び出し側の責務 */
-  onOutput?: () => void;
-  /** codeはシグナル等で終了コードを持たずに終わった場合null */
-  onExit?: (code: number | null) => void;
-  /** シェル統合が送るOSC 7/9/1337でカレントディレクトリが変化した時に呼ばれる */
-  onPwdChanged?: (cwd: string) => void;
-  /** BEL文字(0x07)を受け取った時に呼ばれる */
-  onBell?: () => void;
-  /**
-   * シェル統合が報告した実行中のコマンド行が変わった時に呼ばれる。nullは実行中のコマンドが無い
-   * （プロンプトへ戻った）状態。シェル統合のOSC 133から拾う
-   */
-  onRunningCommandChanged?: (command: string | null) => void;
-};
-
-export type TerminalSessionOptions = PtyOptions &
-  TerminalSessionCallbacks & {
-    /** スクロールバックとして保持する行数の上限。省略時はghostty.ts側のフォールバック値 */
-    maxScrollback?: number;
-  };
-
-/** コピーモードの描画に必要な情報。座標はすべてビューポート座標（webviewがそのまま桁×セル幅で置ける） */
-export interface CopyModeRenderState {
-  /** コピーモードのカーソル位置。スクロールでビューポート外へ出ている場合はnull */
-  cursor: { x: number; y: number } | null;
-  selectionMode: CopyModeSelectionMode;
-  /** 選択範囲を行ごとの桁区間へ落としたもの（両端とも含む） */
-  selectionRows: Array<{ y: number; startX: number; endX: number }>;
-  /** 検索文字列に一致した箇所（ビューポート内のみ。入力中は打ちかけの文字列で先行表示する） */
-  searchRows: Array<{ y: number; startX: number; endX: number }>;
-  /** 検索文字列の入力中に表示するプロンプト（"/foo" / "?foo"）。入力中でなければnull */
-  searchPrompt: string | null;
-  /** 「パターンが見つかりません」等の一時メッセージ。無ければnull */
-  message: string | null;
-}
-
-export interface TerminalRenderState {
-  kind: "terminal";
-  html: string;
-  /**
-   * インデックス指定色（SGRの30-37・38;5;N等）用のパレットCSS。中身は
-   * `:root{--vt-palette-0: #...;...}` の256色分で、htmlはこれをvar()で参照する。
-   * 内容が前回と変わったときだけ入り、変化なしならnull（index.tsが差分を判定する）
-   */
-  paletteCss: string | null;
-  cursorX: number;
-  cursorY: number;
-  cursorVisible: boolean;
-  cursorShape: CursorShape;
-  /** ビューポートが最新行に追従しているか。falseはスクロールバックを閲覧中 */
-  viewportPinned: boolean;
-  /**
-   * htmlのビューポート先頭が画面座標（スクロールバックを含む絶対行）の何行目か。webviewが
-   * 表示中のHTML上の位置を画面座標へ直すのに使う（ドラッグ選択中は描画を保留するため、
-   * bun側の現在のビューポート位置とずれていることがある）
-   */
-  viewportOffset: number;
-  /** アプリがマウスレポートを有効にしているか（trueならwebview側はマウス操作を転送する） */
-  mouseTracking: boolean;
-  /** ボタン非押下時の移動も報告が要るモード（DECSET 1003）か */
-  mouseAnyMotion: boolean;
-  /** アプリがOSC 22で指定したマウスポインタの形（CSSのcursorの値） */
-  mouseShape: MouseShape;
-  /** vi風コピーモード中の状態。コピーモードでなければnull */
-  copyMode: CopyModeRenderState | null;
-  /** Kitty graphics protocolで表示した画像の配置（ビューポートに掛かっているもののみ） */
-  kittyPlacements: KittyPlacement[];
-  /**
-   * kittyPlacementsが参照する画像。rgbaBase64がnullのものは同じウィンドウへ送信済みのため
-   * 中身を省いたもの（index.tsのdropSentKittyImages）で、webviewは手元のキャッシュを使う
-   */
-  kittyImages: Array<Omit<KittyImage, "rgbaBase64"> & { rgbaBase64: string | null }>;
-  /**
-   * アプリが同期出力（DEC 2026）で描画を保留している間に、保留の開始時点のフレームを
-   * 返しているか。trueの間はhtmlが変わらないため、webviewは同じ内容の差し替えを省ける
-   */
-  renderHeld: boolean;
-}
+} from "../core/copy-mode";
+import type {
+  CaptureOptions,
+  CopyModeRenderState,
+  MouseEventInput,
+  PromptLocation,
+  TerminalRenderState,
+  TerminalSession,
+  TerminalSessionCallbacks,
+  TerminalSessionOptions,
+} from "../core/terminal-session";
+import { createGhosttyTerminal } from "./ghostty";
+import { createPty } from "./pty";
+import { decodePwdReport } from "../core/pwd-report";
 
 /**
  * runCommandWhenReadyで積んだコマンドを流すまでの、PTY出力が途切れてからの静穏時間。
@@ -164,7 +79,7 @@ export function splitPaletteCss(html: string): { paletteCss: string | null; body
   };
 }
 
-export function createTerminalSession(opts: TerminalSessionOptions) {
+export function createTerminalSession(opts: TerminalSessionOptions): TerminalSession {
   const pty = createPty({
     shell: opts.shell,
     cols: opts.cols,
@@ -819,5 +734,3 @@ export function createTerminalSession(opts: TerminalSessionOptions) {
     dispose,
   };
 }
-
-export type TerminalSession = ReturnType<typeof createTerminalSession>;

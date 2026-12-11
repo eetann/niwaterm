@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createGhosttyTerminal, type SemanticPromptEvent } from "./ghostty";
-import { splitCells } from "../shared/wide-char";
+import { splitCells } from "../core/wide-char";
 
 const encoder = new TextEncoder();
 

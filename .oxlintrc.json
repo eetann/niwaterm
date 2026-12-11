@@ -19,10 +19,42 @@
   },
   "overrides": [
     {
-      "files": ["**/*.test.ts", "**/*.test.tsx"],
+      "files": [
+        "**/*.test.ts",
+        "**/*.test.tsx"
+      ],
       "rules": {
         "typescript/await-thenable": "off",
         "typescript/no-implied-eval": "off"
+      }
+    },
+    {
+      "files": [
+        "src/core/**/*.ts"
+      ],
+      "excludeFiles": [
+        "src/core/testing.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "bun",
+                  "bun:*",
+                  "node:*",
+                  "electrobun",
+                  "electrobun/*",
+                  "**/bun/*",
+                  "**/mainview/*"
+                ],
+                "message": "src/core/はBun・Node・Electrobunに依存させない。必要な処理は引数で受け取る"
+              }
+            ]
+          }
+        ]
       }
     }
   ],

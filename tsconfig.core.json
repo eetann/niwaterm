@@ -1,0 +1,10 @@
+{
+	// src/core/がBun・Node・DOMのAPIに触れていないことを型で確かめる設定（`bun run lint`が使う）
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		"lib": ["ESNext"],
+		"types": []
+	},
+	"include": ["src/core/**/*", "tsconfig.core.d.ts"],
+	"exclude": ["src/core/**/*.test.ts", "src/core/testing.ts"]
+}

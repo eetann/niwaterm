@@ -186,7 +186,7 @@ export function resolveIpcEndpoint(): IpcEndpoint {
  * （`C:\Users\...`）へ戻す。ドライブマウント配下はディストロの9p名前空間には現れず、
  * UNC形式にするとWindows側から辿れないため、UNCより先にこちらで畳む。
  * 形が違えばnull（`/etc/wsl.conf`でマウント先を変えている環境も同様）。
- * src/bun/wsl-cwd.tsのwslMountPathToWindowsPathと**意図的に重複**しているので、変更時は両方揃えること
+ * src/core/wsl-cwd.tsのwslMountPathToWindowsPathと**意図的に重複**しているので、変更時は両方揃えること
  */
 function toWindowsDrivePath(path: string): string | null {
   const m = /^\/mnt\/([A-Za-z])(\/.*)?$/.exec(path);
@@ -977,7 +977,7 @@ export async function listKeybindings(endpoint: IpcEndpoint): Promise<ListKeybin
   }
 }
 
-// 設定値サマリの型はsrc/bun/config-summary.tsと合わせる（CLIパッケージからアプリ本体の
+// 設定値サマリの型はsrc/core/config-summary.tsと合わせる（CLIパッケージからアプリ本体の
 // ソースはimportできないため、ipcSocketPathと同じく意図的な重複）
 export interface ConfigSummaryEntry {
   /** 設定ファイルでのフィールド名（セクション名は含めない） */

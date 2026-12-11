@@ -5,35 +5,11 @@
 import { homedir } from "node:os";
 import { defaultMacLang, fillMissingLocale } from "./macos-locale";
 import { findNativeArtifact } from "./native-artifacts";
-import { applyWslCdArg, windowsPathToWslMountPath } from "./wsl-cwd";
+import { HOST_PLATFORM } from "./host-platform";
+import type { PtyOptions } from "../core/terminal-session";
+import { applyWslCdArg, windowsPathToWslMountPath } from "../core/wsl-cwd";
 
 const isWindows = process.platform === "win32";
-
-export interface PtyOptions {
-  /** 起動するシェルの実行コマンド。スペース区切りで単純分割される（クォート・エスケープ非対応）。省略時はOS標準シェル */
-  shell?: string;
-  cols: number;
-  rows: number;
-  cwd?: string;
-  term?: string;
-  /** 追加で設定する環境変数（process.envへ上書きマージする） */
-  env?: Record<string, string>;
-  /**
-   * 指定すると、シェルの対話セッションの代わりにこのコマンドを実行する（ワンショット実行）。
-   * シェルの-l -c/-Command相当でexecされるため、コマンド終了=シェルプロセス終了となり、
-   * PTYのonExitが自然に発火する（popupのワンショット実行で使用）。ログインシェル経由なので
-   * .zshrc/.bash_profile等でのみPATHに追加されたコマンドも解決できる
-   */
-  command?: string;
-  /**
-   * 指定すると、commandの標準出力をこのファイルパスへリダイレクトする
-   * （`popup open --capture-stdout`用。UIはPTY自体に残ったまま描画され、
-   * コマンドの標準出力だけを分離してファイルへ落とす。fzf-tmuxの`fzf ... > $fifo`と同じ発想）。
-   * 常にWindows側の絶対パス（アプリ本体側のtmpdir()）で渡される。wsl.exeプロファイルの場合は
-   * windowsPathToWslMountPathでLinux側から書けるパスへ変換した上でbash -l -c経由で実行する
-   */
-  captureStdoutTo?: string;
-}
 
 export interface Pty {
   readonly pid: number;
@@ -282,7 +258,7 @@ export function createPty(opts: PtyOptions): Pty {
   // wsl.exeプロファイル起動時、Windows側のcwdをそのままBun.spawnへ渡すと
   // Linux側で/mnt/c/...等にマップされてしまうため、必要ならcmdへ--cdを追記する
   // （詳細: wsl-cwd.ts）
-  const spawnCwd = applyWslCdArg(cmd, opts.cwd);
+  const spawnCwd = applyWslCdArg(cmd, opts.cwd, HOST_PLATFORM);
   appendCommandArgs(cmd, opts.command, opts.captureStdoutTo);
 
   const env = buildEnv(cmd, term, opts.env);

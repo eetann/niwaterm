@@ -10,7 +10,7 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
-import type { WorkspaceId } from "../../bun/workspace-manager";
+import type { WorkspaceId } from "../../core/workspace-manager";
 
 export interface WorkspacePickerItem {
   workspaceId: WorkspaceId;

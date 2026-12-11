@@ -2,7 +2,7 @@
 // ConfigSummaryをそのまま並べるだけで、表示以外の判断はここでは持たない
 // （CLIの`niwa config show`と同じ内容を出すため）。
 import { CircleAlert } from "lucide-react";
-import type { ConfigSummary } from "../../bun/config-summary";
+import type { ConfigSummary } from "../../core/config-summary";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";

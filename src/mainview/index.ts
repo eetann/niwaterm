@@ -29,19 +29,19 @@ import {
 import { createElement, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { NiwaRPC } from "../bun/index";
-import type { CursorShape, MouseAction, MouseButton, MouseShape } from "../bun/ghostty";
-import type { CopyModeInitialSelection } from "../bun/copy-mode";
-import type { CopyModeRenderState } from "../bun/terminal-session";
+import type { CursorShape, MouseAction, MouseButton, MouseShape } from "../core/terminal-session";
+import type { CopyModeInitialSelection } from "../core/copy-mode";
+import type { CopyModeRenderState } from "../core/terminal-session";
 import {
   applyKittyGraphics,
   clearKittyGraphics,
   pruneKittyImages,
   storeKittyImages,
 } from "./kitty-images";
-import type { ConfigSummary } from "../bun/config-summary";
-import type { LayoutListEntry } from "../bun/project-config";
-import type { PopupRenderState } from "../bun/popup";
-import type { TabRenderState } from "../bun/workspace";
+import type { ConfigSummary } from "../core/config-summary";
+import type { LayoutListEntry } from "../core/layout-presets";
+import type { PopupRenderState } from "../core/popup";
+import type { TabRenderState } from "../core/workspace";
 import {
   findNode,
   listLeaves,
@@ -50,22 +50,22 @@ import {
   type TileId,
   type TileNode,
   type TileSplit,
-} from "../bun/tile-layout";
+} from "../core/tile-layout";
 import type {
   AppRenderState,
   BoardId,
   PendingSpawnLayout,
   WorkspaceId,
   WorkspaceListEntry,
-} from "../bun/workspace-manager";
+} from "../core/workspace-manager";
 import { measureHiddenTiles } from "./hidden-board-measure";
 import { DOM_READY_PROBE_CODE, isDomReadyProbeLoaded } from "./browser-dom-ready-probe";
-import { collectBrowserTabIds, nextLayerRect, type LayerRect } from "./browser-webview-layer";
+import { collectBrowserTabIds, nextLayerRect, type LayerRect } from "../core/browser-webview-layer";
 import {
   type CollapsedSplit,
   findCollapsedSplit,
   keepCollapsedSplit,
-} from "./tile-close-transition";
+} from "../core/tile-close-transition";
 import { buildExecBrowserJsScript } from "./browser-js-bridge";
 import { buildBrowserKeyForwardScript, parseBrowserKeyForwardMessage } from "./browser-key-forward";
 import {
@@ -81,11 +81,16 @@ import { installDomTooltip } from "./dom-tooltip";
 import { createHoverButtons } from "./hover-buttons";
 import { createStatusBar, type StatusBarMode } from "./status-bar";
 import { shouldRecoverImeFocus } from "./ime-focus";
-import { keyToBytes } from "./key-to-bytes";
-import { compileLinkRules, type CompiledLinkRule, findLinkAt, type LinkSpan } from "./link-detect";
-import { domMouseButton, mouseModsFromEvent, wheelReport } from "./mouse";
-import { extractNavigatedUrl } from "./navigated-url";
-import { normalizeUrl } from "./normalize-url";
+import { keyToBytes } from "../core/key-to-bytes";
+import {
+  compileLinkRules,
+  type CompiledLinkRule,
+  findLinkAt,
+  type LinkSpan,
+} from "../core/link-detect";
+import { domMouseButton, mouseModsFromEvent, wheelReport } from "../core/mouse";
+import { extractNavigatedUrl } from "../core/navigated-url";
+import { normalizeUrl } from "../core/normalize-url";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { BrowserToolbar } from "./react/browser-toolbar";
 import {
@@ -110,24 +115,24 @@ import { SelectionMenu, type SelectionMenuUserItem } from "./react/selection-men
 import { SidebarToolbar } from "./react/sidebar-toolbar";
 import { WorkspacePicker, type WorkspacePickerItem } from "./react/workspace-picker";
 
-import { boardLabel, buildSidebarWorkspaceItems, workspaceLabel } from "./react/sidebar-props";
+import { boardLabel, buildSidebarWorkspaceItems, workspaceLabel } from "../core/sidebar-props";
 import { SidebarSwitcher, type SidebarSwitcherView } from "./react/sidebar-switcher";
 import {
   SidebarWorkspaceList,
   type SidebarApplyLayoutRequest,
 } from "./react/sidebar-workspace-list";
 import { TAB_DRAG_MIME, TileTabBar, type TabDragPayload } from "./react/tile-tab-bar";
-import { isLightBackground } from "./theme-mode";
-import { tileContentInset } from "./tile-corner";
+import { isLightBackground } from "../core/theme-mode";
+import { tileContentInset } from "../core/tile-corner";
 import { syncScrollbarMode } from "./scrollbar-mode";
-import { resolveTileDropZone, splitForDropZone, type TileDropZone } from "./tile-drop-zone";
+import { resolveTileDropZone, splitForDropZone, type TileDropZone } from "../core/tile-drop-zone";
 import {
   actionToTileCommand,
   copyModeTextFromEvent,
   createKeybindResolver,
   keyboardEventToCopyModeKeys,
   type TileCommand,
-} from "./tile-keybindings";
+} from "../core/tile-keybindings";
 import {
   type CellGlyphTransform,
   computeCellGlyphTransform,
@@ -136,18 +141,18 @@ import {
   isIdentityCellGlyphTransform,
   measureInkExtent,
   shadeAlphaPercent,
-} from "./cell-glyph";
-import { cellAt, type TermCell } from "./term-cells";
-import { remapSelection, selectionCells, type TextSelectionOffsets } from "./term-selection";
+} from "../core/cell-glyph";
+import { cellAt, type TermCell } from "../core/term-cells";
+import { remapSelection, selectionCells, type TextSelectionOffsets } from "../core/term-selection";
 import {
   clampPopupGeometry,
   type PopupDragMode,
   type PopupGeometry,
   resolvePopupDrag,
   toPercentGeometry,
-} from "../shared/popup-geometry";
-import { isCellJoiner, isWideChar, splitCells } from "../shared/wide-char";
-import type { CommandTemplateAction, PreparedCommandTemplate } from "../shared/command-template";
+} from "../core/popup-geometry";
+import { isCellJoiner, isWideChar, splitCells } from "../core/wide-char";
+import type { CommandTemplateAction, PreparedCommandTemplate } from "../core/command-template";
 
 const screenEl = document.getElementById("screen") as HTMLDivElement;
 const tileTreeEl = document.getElementById("tile-tree") as HTMLDivElement;

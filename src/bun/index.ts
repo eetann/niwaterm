@@ -7,7 +7,7 @@ import Electrobun, {
   Screen,
   Utils,
 } from "electrobun/bun";
-import type { PopupGeometry } from "../shared/popup-geometry";
+import type { PopupGeometry } from "../core/popup-geometry";
 import { APP_VARIANT } from "./app-variant.generated";
 import {
   type CompiledCopyModeKeymap,
@@ -47,64 +47,72 @@ import {
   defaultSidebarConfig,
   scaleLineHeight,
 } from "@niwaterm/config";
-import { AGENT_STATUS_TAB_VAR } from "./board";
-import { applyAndBindStartupLayout } from "./board-startup";
-import { decideResumeCommand, isBoardResumeEnabled } from "./resume-command";
-import { isBuiltinLayoutName } from "./builtin-layouts";
-import type { CopyModeInitialSelection } from "./copy-mode";
-import { createBrowserBridge } from "./browser-bridge";
+import { AGENT_STATUS_TAB_VAR } from "../core/board";
+import { applyAndBindStartupLayout } from "../core/board-startup";
+import { decideResumeCommand, isBoardResumeEnabled } from "../core/resume-command";
+import { isBuiltinLayoutName } from "../core/builtin-layouts";
+import type { CopyModeInitialSelection } from "../core/copy-mode";
+import { createBrowserBridge } from "../core/browser-bridge";
 import { captureUrlScreenshot } from "./browser-screenshot";
+import { createAppSession } from "./app-session";
+import { HOST_PLATFORM } from "./host-platform";
+import { popupCaptureFiles } from "./popup-capture-files";
 import { readClipboardText, setClipboardWriteListener, writeClipboardText } from "./clipboard";
 import {
   cleanupConfigImportDir,
   configDirPath,
   configFilePath,
-  decideConfigLoadOutcome,
   loadAndResolveConfig,
 } from "./config";
-import type { ConfigDiagnostic } from "./config-diagnostics";
+import { decideConfigLoadOutcome } from "../core/config-resolve";
+import type { ConfigDiagnostic } from "../core/config-diagnostics";
 import { findConfigTypesBuildDir, syncConfigTypes } from "./config-module";
-import { buildConfigSummary, type ConfigSummary } from "./config-summary";
+import { buildConfigSummary, type ConfigSummary } from "../core/config-summary";
 import { watchConfigFile } from "./config-watcher";
-import type { CustomViewCallResult, CustomViewHandlersHandle } from "./custom-view-handlers";
+import type { CustomViewCallResult, CustomViewHandlersHandle } from "../core/custom-view-handlers";
 import { createDirExistenceCache, dirExistsSync } from "./dir-existence";
-import type { MouseEventInput } from "./ghostty";
-import type { CommandTemplateAction, PreparedCommandTemplate } from "../shared/command-template";
+import type { MouseEventInput } from "../core/terminal-session";
+import type { CommandTemplateAction, PreparedCommandTemplate } from "../core/command-template";
+import { type CommandTemplatesHandle } from "../core/command-templates";
+import { createFileRememberedValuesStore, rememberedValuesFilePath } from "./remembered-values";
+import type { HoverButtonEntry, HoverButtonsHandle } from "../core/hover-buttons";
+import { createIpcServer, ipcSocketPath, type IpcServer } from "./ipc-server";
 import {
-  type CommandTemplatesHandle,
-  createFileRememberedValuesStore,
-  rememberedValuesFilePath,
-} from "./command-templates";
-import type { HoverButtonEntry, HoverButtonsHandle } from "./hover-buttons";
-import {
-  createIpcServer,
   type HoverButtonListEntry,
-  ipcSocketPath,
-  type IpcServer,
   type StatusBarRefreshResult,
   type StatusBarToggleResult,
-} from "./ipc-server";
-import { applyBuiltinLayout, applyLayoutPreset, type ApplyLayoutResult } from "./layout-apply";
-import { listResolvedLayouts, loadProjectPreset, type LayoutListEntry } from "./project-config";
-import { DEFAULT_RESIZE_AMOUNT } from "./niwa-api";
-import { isAllowedLinkUrl } from "./open-link";
-import { resolveBoardNewTabCwd, resolveWorktreeInputPath } from "./board-worktree";
+} from "../core/ipc-handler";
+import {
+  applyBuiltinLayout,
+  applyLayoutPreset,
+  type ApplyLayoutResult,
+} from "../core/layout-apply";
+import { listResolvedLayouts, type LayoutListEntry } from "../core/layout-presets";
+import { createLayoutSource, loadProjectPreset } from "./project-config";
+import { DEFAULT_RESIZE_AMOUNT } from "../core/niwa-api";
+import { isAllowedLinkUrl } from "../core/open-link";
+import { resolveBoardNewTabCwd, resolveWorktreeInputPath } from "../core/board-worktree";
 import {
   backupFilePathOf,
   loadPersistedState,
-  type PersistedState,
   persistedFilePath,
   savePersistedState,
   savePersistedStateSync,
 } from "./persistence";
-import type { SelectionMenuEntry, SelectionMenuHandle } from "./selection-menu";
-import { detectShellProfiles, resolveShellProfileCommand } from "./shell-profiles";
+import { type PersistedState } from "../core/persistence";
+import type { SelectionMenuEntry, SelectionMenuHandle } from "../core/selection-menu";
+import { detectShellProfiles } from "./shell-profiles";
+import { resolveShellProfileCommand } from "../core/shell-profiles";
 import {
   createSidebarToolbar,
   type SidebarToolbarDefinition,
   type SidebarToolbarHandle,
-} from "./sidebar-toolbar";
-import { createStatusBar, type StatusBarDefinition, type StatusBarHandle } from "./status-bar";
+} from "../core/sidebar-toolbar";
+import {
+  createStatusBar,
+  type StatusBarDefinition,
+  type StatusBarHandle,
+} from "../core/status-bar";
 import { createWslHomeResolver } from "./wsl-home";
 import {
   listLeaves,
@@ -112,11 +120,11 @@ import {
   type SplitPlacement,
   type TabId,
   type TileId,
-} from "./tile-layout";
+} from "../core/tile-layout";
 import { enableWindowTransparency } from "./win-window";
 import { sendWindowsNotification } from "./windows-notification";
 import { createMacNotifier } from "./mac-notification";
-import { createNotificationClickPoller } from "./notification-click-poller";
+import { createNotificationClickPoller } from "../core/notification-click-poller";
 import {
   defaultWindowFrame,
   isFrameRestorable,
@@ -128,9 +136,9 @@ import {
   windowStateFilePath,
 } from "./window-state";
 import { loadUiState, saveUiState, uiStateFilePath } from "./ui-state";
-import { createWindowManager, type WindowId, type WindowOps } from "./window-manager";
-import { buildWorktreeRemoveInvocation } from "./worktree-remove-command";
-import type { AppRenderState, BoardId, WorkspaceId } from "./workspace-manager";
+import { createWindowManager, type WindowId, type WindowOps } from "../core/window-manager";
+import { buildWorktreeRemoveInvocation } from "../core/worktree-remove-command";
+import type { AppRenderState, BoardId, WorkspaceId } from "../core/workspace-manager";
 
 // macOSではメニューが無いとCmd+C/Cmd+V等のkey equivalentがWebViewに届かないため、標準メニューを設定する。
 // これはmacOS固有の事情（key equivalentがメニュー経由で配送される）への対処なので他OSでは設定しない
@@ -1069,6 +1077,9 @@ const windowManager = createWindowManager({
   initialCols: 80,
   initialRows: 24,
   onDirty,
+  createSession: createAppSession,
+  platform: HOST_PLATFORM,
+  popupCaptureFiles,
   restoreFrom,
   getDefaultShell: () => defaultShell,
   getDefaultCwd: () => workspaceDefaultCwd,
@@ -1470,7 +1481,10 @@ function createWindowRpc(windowId: WindowId) {
     handlers: {
       requests: {
         listBoardLayouts: async ({ boardId }: { boardId: BoardId }) => ({
-          layouts: await listResolvedLayouts(windowManager.getBoardFocusedCwd(boardId), layouts),
+          layouts: await listResolvedLayouts(
+            windowManager.getBoardFocusedCwd(boardId),
+            createLayoutSource(layouts),
+          ),
         }),
         selectionMenuItems: async ({ tabId, text }: { tabId: TabId; text: string }) => {
           const cwd = windowManager.getTabVar(tabId, "cwd");
@@ -1786,6 +1800,7 @@ function createWindowRpc(windowId: WindowId) {
                   path,
                   windowManager.getBoardFocusedCwd(boardId),
                   windowManager.getBoardFocusedShell(boardId),
+                  HOST_PLATFORM,
                 );
           windowManager.setBoardWorktreePath(boardId, resolved);
         },
@@ -1828,7 +1843,7 @@ function createWindowRpc(windowId: WindowId) {
           // 解決起点はそのBoardのフォーカス中タブのcwd。そのタブで`niwa layout apply`を
           // 叩いたのと同じ解決になり、プロジェクトローカルのプリセットも同じ顔ぶれで引ける
           const cwd = windowManager.getBoardFocusedCwd(boardId);
-          applyAndBindStartupLayout(windowManager, shellProfiles, layouts, {
+          applyAndBindStartupLayout(windowManager, shellProfiles, createLayoutSource(layouts), {
             boardId,
             preset,
             ...(cwd !== undefined ? { cwd } : {}),

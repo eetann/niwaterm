@@ -21,7 +21,7 @@ import {
 import { Kbd } from "@/components/ui/kbd";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import type { TabId, TileId } from "../../bun/tile-layout";
+import type { TabId, TileId } from "../../core/tile-layout";
 
 export interface TileTabBarTabItem {
   tabId: TabId;

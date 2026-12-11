@@ -5,20 +5,10 @@
 // ミスの温床になるため（詳細: .mywork/work-logs/2026-08-22-tab-respawn-command-non-login-shell-path-issue.md）。
 
 import { homedir } from "node:os";
+import type { ShellRunOptions, ShellRunResult } from "../core/niwa-api";
+import { HOST_PLATFORM } from "./host-platform";
 import { appendCommandArgs, buildEnv, shellCommand } from "./pty";
-import { applyWslCdArg } from "./wsl-cwd";
-
-export interface ShellRunOptions {
-  shell?: string;
-  cwd?: string;
-  env?: Record<string, string>;
-}
-
-export interface ShellRunResult {
-  exitCode: number;
-  stdout: string;
-  stderr: string;
-}
+import { applyWslCdArg } from "../core/wsl-cwd";
 
 export async function runShellCommand(
   command: string,
@@ -26,7 +16,7 @@ export async function runShellCommand(
 ): Promise<ShellRunResult> {
   const term = process.env["TERM"] ?? "xterm-256color";
   const cmd = shellCommand(opts.shell);
-  const spawnCwd = applyWslCdArg(cmd, opts.cwd);
+  const spawnCwd = applyWslCdArg(cmd, opts.cwd, HOST_PLATFORM);
   appendCommandArgs(cmd, command, undefined);
 
   const proc = Bun.spawn(cmd, {

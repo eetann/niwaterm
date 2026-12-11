@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { NO_DRAG_REGION_CLASS } from "../drag-region";
-import { lucideIconKey } from "../lucide-icon-name";
+import { lucideIconKey } from "../../core/lucide-icon-name";
 
 export interface SidebarToolbarProps {
   config: ResolvedSidebarToolbarConfig;

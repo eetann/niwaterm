@@ -4,8 +4,8 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { extractNavigatedUrl } from "../navigated-url";
-import { normalizeUrl } from "../normalize-url";
+import { extractNavigatedUrl } from "../../core/navigated-url";
+import { normalizeUrl } from "../../core/normalize-url";
 
 export interface BrowserToolbarProps {
   webviewEl: WebviewTagElement;

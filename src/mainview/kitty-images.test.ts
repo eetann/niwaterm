@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { KittyPlacement } from "../bun/ghostty";
+import type { KittyPlacement } from "../core/terminal-session";
 import { placementRect } from "./kitty-images";
 
 const base: KittyPlacement = {

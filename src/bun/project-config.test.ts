@@ -2,16 +2,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { LayoutsConfig } from "@niwaterm/config";
-import { BUILTIN_LAYOUT_DESCRIPTIONS } from "./builtin-layouts";
 import {
-  listResolvedLayouts,
   loadProjectLayouts,
   loadProjectPreset,
   projectConfigFilePath,
-  resolveLayoutPresetByName,
   resolveProjectRoot,
-  resolveTabCwd,
 } from "./project-config";
 
 let root: string;
@@ -132,120 +127,10 @@ describe("loadProjectLayouts", () => {
   });
 });
 
-describe("resolveLayoutPresetByName", () => {
-  const GLOBAL: LayoutsConfig = {
-    dev: { description: "global dev", layout: { kind: "tile", tabs: [{ name: "global" }] } },
-    onlyGlobal: { layout: { kind: "tile", tabs: [{}] } },
-  };
-
-  test("同名プリセットはプロジェクト側が勝つ", async () => {
-    await writeProjectConfig(root, DEV_PRESET_SOURCE);
-    const resolved = await resolveLayoutPresetByName("dev", root, GLOBAL);
-    expect(resolved).toMatchObject({
-      kind: "config",
-      projectRoot: root,
-      preset: { description: "project dev" },
-    });
-  });
-
-  test("プロジェクトに無ければグローバルへフォールバックし、projectRootはnullになる", async () => {
-    await writeProjectConfig(root, DEV_PRESET_SOURCE);
-    const resolved = await resolveLayoutPresetByName("onlyGlobal", root, GLOBAL);
-    expect(resolved?.projectRoot).toBeNull();
-  });
-
-  test(".niwaterm/が無ければグローバルのみで解決する", async () => {
-    const resolved = await resolveLayoutPresetByName("dev", root, GLOBAL);
-    expect(resolved).toMatchObject({
-      kind: "config",
-      projectRoot: null,
-      preset: { description: "global dev" },
-    });
-  });
-
-  test("どちらにも無ければnull", async () => {
-    expect(await resolveLayoutPresetByName("missing", root, GLOBAL)).toBeNull();
-  });
-
-  test("設定に無いビルトイン名はビルトインとして解決される", async () => {
-    expect(await resolveLayoutPresetByName("empty", root, GLOBAL)).toEqual({
-      kind: "builtin",
-      name: "empty",
-      projectRoot: null,
-    });
-  });
-
-  test("同名のユーザー定義プリセットがあればビルトインは隠れる", async () => {
-    const shadowed: LayoutsConfig = { empty: { layout: { kind: "tile", tabs: [{}] } } };
-    const resolved = await resolveLayoutPresetByName("empty", root, shadowed);
-    expect(resolved?.kind).toBe("config");
-  });
-});
-
-describe("listResolvedLayouts", () => {
-  const GLOBAL: LayoutsConfig = {
-    dev: { description: "global dev", layout: { kind: "tile", tabs: [{}] } },
-    zzz: { layout: { kind: "tile", tabs: [{}] } },
-  };
-
-  const BUILTIN_EMPTY = {
-    name: "empty",
-    description: BUILTIN_LAYOUT_DESCRIPTIONS.empty,
-    projectRoot: null,
-    builtin: true,
-  };
-
-  test("プロジェクト→グローバル→ビルトインの順に並び、同名はプロジェクト側だけを返す", async () => {
-    await writeProjectConfig(root, DEV_PRESET_SOURCE);
-    expect(await listResolvedLayouts(root, GLOBAL)).toEqual([
-      { name: "dev", description: "project dev", projectRoot: root },
-      { name: "zzz", projectRoot: null },
-      BUILTIN_EMPTY,
-    ]);
-  });
-
-  test(".niwaterm/が無ければグローバルとビルトインのみ", async () => {
-    expect(await listResolvedLayouts(root, GLOBAL)).toEqual([
-      { name: "dev", description: "global dev", projectRoot: null },
-      { name: "zzz", projectRoot: null },
-      BUILTIN_EMPTY,
-    ]);
-  });
-
-  test("ビルトインと同名のユーザー定義プリセットがあれば、ビルトイン側は出さない", async () => {
-    const shadowed: LayoutsConfig = {
-      empty: { description: "user empty", layout: { kind: "tile", tabs: [{}] } },
-    };
-    expect(await listResolvedLayouts(root, shadowed)).toEqual([
-      { name: "empty", description: "user empty", projectRoot: null },
-    ]);
-  });
-});
-
 describe("loadProjectPreset", () => {
   test("永続化済みのprojectRootから直接プリセットを引く（起動時用）", async () => {
     await writeProjectConfig(root, DEV_PRESET_SOURCE);
     expect((await loadProjectPreset(root, "dev"))?.description).toBe("project dev");
     expect(await loadProjectPreset(root, "missing")).toBeNull();
-  });
-});
-
-describe("resolveTabCwd", () => {
-  test("cwd未指定ならbaseそのもの", () => {
-    expect(resolveTabCwd(undefined, "/proj")).toBe("/proj");
-  });
-
-  test("相対パスはbase基準で解決する", () => {
-    expect(resolveTabCwd("packages/cli", "/proj")).toBe("/proj/packages/cli");
-    expect(resolveTabCwd("./packages/cli", "/proj")).toBe("/proj/packages/cli");
-  });
-
-  test("絶対パスはそのまま", () => {
-    expect(resolveTabCwd("/elsewhere", "/proj")).toBe("/elsewhere");
-  });
-
-  test("baseが無ければ素通し（newTab側の既定＝ホームに委ねる）", () => {
-    expect(resolveTabCwd(undefined, undefined)).toBeUndefined();
-    expect(resolveTabCwd("rel", undefined)).toBe("rel");
   });
 });

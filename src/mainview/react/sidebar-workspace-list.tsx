@@ -29,9 +29,9 @@ import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ResolvedBoardPhase } from "@niwaterm/config";
 import { cn } from "@/lib/utils";
-import type { LayoutListEntry } from "../../bun/project-config";
-import type { BoardId } from "../../bun/workspace";
-import type { WorkspaceId } from "../../bun/workspace-manager";
+import type { LayoutListEntry } from "../../core/layout-presets";
+import type { BoardId } from "../../core/workspace";
+import type { WorkspaceId } from "../../core/workspace-manager";
 import {
   type SidebarBoardAgentInfo,
   type SidebarBoardItem,
@@ -40,7 +40,7 @@ import {
   sidebarDropIndex,
   type SidebarPopupItem,
   type SidebarWorkspaceItem,
-} from "./sidebar-props";
+} from "../../core/sidebar-props";
 
 /** サイドバーから選ばれたレイアウトプリセット。適用は既存タブを閉じるため、確認は呼び出し側が取る */
 export interface SidebarApplyLayoutRequest {

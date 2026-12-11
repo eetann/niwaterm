@@ -11,6 +11,16 @@ import {
 } from "bun:ffi";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
+import type {
+  CursorShape,
+  KittyImage,
+  KittyPlacement,
+  MouseAction,
+  MouseButton,
+  MouseEventInput,
+  MouseShape,
+  PromptLocation,
+} from "../core/terminal-session";
 import { findNativeArtifact } from "./native-artifacts";
 import { decodePng } from "./png-decode";
 
@@ -377,8 +387,12 @@ const KITTY_IMAGE_STORAGE_LIMIT = 64n * 1024n * 1024n;
 const RENDER_DATA_CURSOR_VISUAL_STYLE = 10;
 
 // GhosttyRenderStateCursorVisualStyle（インデックスがそのままenum値に対応する）
-const CURSOR_SHAPES = ["bar", "block", "underline", "block_hollow"] as const;
-export type CursorShape = (typeof CURSOR_SHAPES)[number];
+const CURSOR_SHAPES = [
+  "bar",
+  "block",
+  "underline",
+  "block_hollow",
+] as const satisfies readonly CursorShape[];
 
 // GhosttyMouseShape（インデックスがそのままenum値に対応する）。値はCSSのcursorプロパティの名前で、
 // OSC 22で指定される名前もCSSのcursorと同じ語彙
@@ -417,8 +431,7 @@ const MOUSE_SHAPES = [
   "nwse-resize",
   "zoom-in",
   "zoom-out",
-] as const;
-export type MouseShape = (typeof MOUSE_SHAPES)[number];
+] as const satisfies readonly MouseShape[];
 
 // GhosttyMouseEncoderOption
 const MOUSE_OPT_SIZE = 2;
@@ -426,11 +439,11 @@ const MOUSE_OPT_ANY_BUTTON_PRESSED = 3;
 const MOUSE_OPT_TRACK_LAST_CELL = 4;
 
 // GhosttyMouseAction
-const MOUSE_ACTIONS = { press: 0, release: 1, motion: 2 } as const;
+const MOUSE_ACTIONS: Record<MouseAction, number> = { press: 0, release: 1, motion: 2 };
 
 // GhosttyMouseButton。four以降はX11由来のホイール割り当て（4=上, 5=下, 6=左, 7=右）で、
 // libghostty-vt側がSGR等のボタンコード（64〜67）へ変換する
-const MOUSE_BUTTONS = {
+const MOUSE_BUTTONS: Record<MouseButton, number> = {
   left: 1,
   right: 2,
   middle: 3,
@@ -438,36 +451,13 @@ const MOUSE_BUTTONS = {
   wheelDown: 5,
   wheelLeft: 6,
   wheelRight: 7,
-} as const;
+};
 
 // GhosttyMods
 const MODS_SHIFT = 1 << 0;
 const MODS_CTRL = 1 << 1;
 const MODS_ALT = 1 << 2;
 const MODS_SUPER = 1 << 3;
-
-export type MouseAction = keyof typeof MOUSE_ACTIONS;
-export type MouseButton = keyof typeof MOUSE_BUTTONS;
-
-export interface MouseMods {
-  shift?: boolean;
-  ctrl?: boolean;
-  alt?: boolean;
-  super?: boolean;
-}
-
-/** webview側で観測したマウス操作。RPCでそのまま運ぶためプリミティブのみで構成する */
-export interface MouseEventInput {
-  action: MouseAction;
-  /** 押されている（または離された）ボタン。ボタンを伴わない移動はnull */
-  button: MouseButton | null;
-  /** ターミナル描画領域(.term)の左上を原点とするピクセル座標。領域外の負値・超過値も許容する */
-  x: number;
-  y: number;
-  mods: MouseMods;
-  /** このイベント時点でいずれかのボタンが押されているか（領域外へのドラッグ継続判定に使う） */
-  anyButtonPressed: boolean;
-}
 
 // GhosttyFormatterFormat
 const FORMAT_PLAIN = 0;
@@ -490,40 +480,6 @@ export interface CursorState {
   y: number;
   visible: boolean;
   shape: CursorShape;
-}
-
-/** Kitty graphicsの配置1件。座標はビューポート基準で、寸法はターミナルに伝えたセル寸法基準のピクセル */
-export interface KittyPlacement {
-  /** 描く画像（KittyImage.key） */
-  imageKey: string;
-  /** 左上のセル。上へスクロールアウトしかけた配置ではrowが負になる */
-  col: number;
-  row: number;
-  /** セル左上からのずらし量 */
-  xOffset: number;
-  yOffset: number;
-  /** 描画サイズ */
-  width: number;
-  height: number;
-  /** 画像から切り出す範囲 */
-  sourceX: number;
-  sourceY: number;
-  sourceWidth: number;
-  sourceHeight: number;
-  /** 負なら文字より奥、0以上なら文字より手前に描く */
-  z: number;
-}
-
-export interface KittyImage {
-  /**
-   * 画像の世代番号。同じ画像IDの再送でも変わり、プロセス全体で一意なので
-   * そのままキャッシュのキーに使える
-   */
-  key: string;
-  width: number;
-  height: number;
-  /** 1ピクセル4バイトのRGBAをbase64にしたもの */
-  rgbaBase64: string;
 }
 
 export interface KittyGraphicsState {
@@ -562,14 +518,6 @@ function toRgba(pixels: Uint8Array, bytesPerPixel: number): Uint8Array {
 // 設定ファイル経由の既定値は@niwaterm/configのdefaultTerminalConfig.scrollbackが持つ
 const FALLBACK_MAX_SCROLLBACK = 10_000;
 
-/** findPromptが返すプロンプトの位置。行はいずれも画面座標（スクロールバックを含む絶対行） */
-export interface PromptLocation {
-  /** OSC 133のAでマークされた行。プロンプトブロックの先頭で、powerlevel10kなら区切りの空行 */
-  row: number;
-  /** コマンドを打った行（プロンプトブロックの最終行）。単一行プロンプトならrowと同じ */
-  inputRow: number;
-}
-
 /** searchMatchesが返す一致。画面座標（スクロールバックを含む絶対行）で、桁は両端とも含む */
 export interface SearchMatch {
   start: { x: number; y: number };
@@ -600,7 +548,7 @@ export function createGhosttyTerminal(
   // 🙇‍♂️のようなZWJ連結や❤️（異体字セレクタ付き）を1つのセルへ収める。libghostty-vtの既定はオフで、
   // オフのままだとコードポイントごとにセルを割り当てるため、グラフェム単位で幅を数えるTUIと
   // 桁がずれる。RIS・DECSTRで戻らないよう現在値ではなく既定値として設定する（既定値の設定は
-  // 現在値も書き換える）。webview側のセル分割（src/shared/wide-char.tsのsplitCells）は
+  // 現在値も書き換える）。webview側のセル分割（src/core/wide-char.tsのsplitCells）は
   // この割り当てを前提にしている
   const graphemeModeConfig = new Uint8Array(4);
   new DataView(graphemeModeConfig.buffer).setUint16(0, MODE_GRAPHEME_CLUSTER, true);

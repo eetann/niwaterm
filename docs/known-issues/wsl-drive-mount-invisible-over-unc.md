@@ -45,7 +45,7 @@ falling back to home directory: Error: ENOENT: no such file or directory, uv_spa
 | ファイル | 関数 | 通る場面 |
 | --- | --- | --- |
 | `packages/cli/src/ipc-client.ts` | `toAppAccessiblePath` | CLIからアプリへディレクトリのパスを渡すとき・アプリが持つパスと突き合わせるとき |
-| `src/bun/wsl-cwd.ts` | `resolveActualCwd` | タブがOSC 7で報告したcwdを新しいタブへ引き継ぐとき |
+| `src/core/wsl-cwd.ts` | `resolveActualCwd` | タブがOSC 7で報告したcwdを新しいタブへ引き継ぐとき |
 
 `/etc/wsl.conf`でマウント先を変えている環境（`/c`等）はこの変換に乗らない（`/mnt/`前提）。
 その場合は従来どおりUNCへ変換され、同じ症状が残る。

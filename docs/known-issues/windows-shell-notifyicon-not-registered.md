@@ -44,7 +44,7 @@ niwaterm側でWindows専用の代替実装を追加した（`src/bun/windows-not
 - [CLIリファレンス](/guide/cli.md) — `niwa notify`
 - `src/bun/windows-notification.ts` — PowerShell経由のWinRT Toast実装本体
 - `src/bun/index.ts` — `process.platform`によるsendNotificationの分岐
-- `src/bun/niwa-api.ts` — `niwa.notify`
+- `src/core/niwa-api.ts` — `niwa.notify`
 - `src/bun/ipc-server.ts` — `POST /notify`エンドポイント
 - `packages/cli/src/commands/notify.ts` — `niwa notify`コマンド
 - `packages/config/src/niwa.ts` — `NiwaNotifyOptions`型

@@ -15,13 +15,9 @@
 import { stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { LayoutPreset, LayoutsConfig, NiwatermProjectConfig } from "@niwaterm/config";
-import {
-  BUILTIN_LAYOUT_DESCRIPTIONS,
-  BUILTIN_LAYOUT_NAMES,
-  type BuiltinLayoutName,
-  isBuiltinLayoutName,
-} from "./builtin-layouts";
-import { importFreshConfig, normalizeLayouts } from "./config";
+import type { LayoutSource } from "../core/layout-presets";
+import { normalizeLayouts } from "../core/config-resolve";
+import { importFreshConfig } from "./config";
 
 /** プロジェクトルート直下に置く設定ディレクトリ名 */
 export const PROJECT_CONFIG_DIR_NAME = ".niwaterm";
@@ -140,43 +136,6 @@ export async function loadProjectLayouts(projectRoot: string): Promise<LayoutsCo
   return normalizeLayouts(config.layouts, `${projectConfigFilePath(projectRoot)} layouts`);
 }
 
-/** プリセット1件と、それがどこから解決されたか */
-export type ResolvedLayoutPreset =
-  | {
-      kind: "config";
-      name: string;
-      preset: LayoutPreset;
-      /** プロジェクトローカル由来ならそのルート。グローバル設定由来ならnull */
-      projectRoot: string | null;
-    }
-  | {
-      kind: "builtin";
-      name: BuiltinLayoutName;
-      /** ビルトインは設定ファイル由来ではないため常にnull（trust判定の対象外） */
-      projectRoot: null;
-    };
-
-/**
- * プリセット名を解決する。project → global → ビルトインの順で探し、同名はproject側が優先される
- * （どちらが効いたかはResolvedLayoutPreset.projectRootで判別でき、CLI側の表示・trust promptの
- * 要否判定に使う）。ビルトインを最後に見るのは、同名のユーザー定義プリセットを隠さないため。
- */
-export async function resolveLayoutPresetByName(
-  name: string,
-  cwd: string | undefined,
-  globalLayouts: LayoutsConfig,
-): Promise<ResolvedLayoutPreset | null> {
-  const projectRoot = await resolveProjectRoot(cwd);
-  if (projectRoot) {
-    const preset = (await loadProjectLayouts(projectRoot))[name];
-    if (preset) return { kind: "config", name, preset, projectRoot };
-  }
-  const global = globalLayouts[name];
-  if (global) return { kind: "config", name, preset: global, projectRoot: null };
-  if (isBuiltinLayoutName(name)) return { kind: "builtin", name, projectRoot: null };
-  return null;
-}
-
 /** 起動時レイアウト用。永続化済みのprojectRootから直接プリセットを引く（探索は行わない） */
 export async function loadProjectPreset(
   projectRoot: string,
@@ -185,58 +144,7 @@ export async function loadProjectPreset(
   return (await loadProjectLayouts(projectRoot))[name] ?? null;
 }
 
-export interface LayoutListEntry {
-  name: string;
-  description?: string;
-  /** プロジェクトローカル由来ならそのルート。グローバル設定・ビルトイン由来ならnull */
-  projectRoot: string | null;
-  /** 設定ファイルではなくビルトイン（builtin-layouts.ts）由来 */
-  builtin?: boolean;
-}
-
-/**
- * cwdから見えるプリセットを一覧する。同名は優先される側だけを返す（実際にapplyされる方に揃える）。
- * 並び順はproject → global → ビルトインで、その中は名前順
- */
-export async function listResolvedLayouts(
-  cwd: string | undefined,
-  globalLayouts: LayoutsConfig,
-): Promise<LayoutListEntry[]> {
-  const projectRoot = await resolveProjectRoot(cwd);
-  const projectLayouts = projectRoot ? await loadProjectLayouts(projectRoot) : {};
-  const toEntry = (name: string, preset: LayoutPreset, root: string | null): LayoutListEntry => {
-    const entry: LayoutListEntry = { name, projectRoot: root };
-    if (preset.description !== undefined) entry.description = preset.description;
-    return entry;
-  };
-  const projectEntries = Object.entries(projectLayouts)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([name, preset]) => toEntry(name, preset, projectRoot));
-  const globalEntries = Object.entries(globalLayouts)
-    .filter(([name]) => !(name in projectLayouts))
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([name, preset]) => toEntry(name, preset, null));
-  const builtinEntries = BUILTIN_LAYOUT_NAMES.filter(
-    (name) => !(name in projectLayouts) && !(name in globalLayouts),
-  ).map((name) => ({
-    name,
-    description: BUILTIN_LAYOUT_DESCRIPTIONS[name],
-    projectRoot: null,
-    builtin: true,
-  }));
-  return [...projectEntries, ...globalEntries, ...builtinEntries];
-}
-
-/**
- * レイアウトプリセットのtabConfig.cwdを解決する。
- * 相対パスはbase（プロジェクトローカルならprojectRoot、そうでなければCLIのcwd）基準で解決し、
- * 未指定ならbaseそのものを使う（baseも無ければundefinedを返し、newTab側の既定＝ホームに委ねる）
- */
-export function resolveTabCwd(
-  tabCwd: string | undefined,
-  base: string | undefined,
-): string | undefined {
-  if (tabCwd === undefined) return base;
-  if (isAbsolute(tabCwd)) return tabCwd;
-  return base ? resolve(base, tabCwd) : tabCwd;
+/** グローバル設定のlayoutsと、ディスク上のプロジェクトローカル設定を合わせたプリセットの読み出し元 */
+export function createLayoutSource(global: LayoutsConfig): LayoutSource {
+  return { global, resolveProjectRoot, loadProjectLayouts };
 }

@@ -142,7 +142,7 @@ export function fromWorkspaces(workspaces: WorkspaceListEntry[]): SourceMap {
 /**
  * 設定の要約からビュー・フェーズ・ステータスバーの部品の候補を作る。
  * customViewsのエントリはキーがそのままidだが、1つも定義が無いときだけ
- * `views`という別のキーでプレースホルダが入る（src/bun/config-summary.ts）ので取り除く
+ * `views`という別のキーでプレースホルダが入る（src/core/config-summary.ts）ので取り除く
  */
 export function fromConfig(
   sections: { name: string; entries: { key: string; value: string }[] }[],

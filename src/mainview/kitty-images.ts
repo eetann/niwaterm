@@ -1,7 +1,7 @@
 // Kitty graphics protocolの画像を.termの上下に重ねたレイヤへ描く。
 // 画像の解釈・保持・配置計算はbun側（libghostty-vt）で済んでおり、ここは届いた配置どおりに置くだけ
-import type { KittyPlacement } from "../bun/ghostty";
-import type { TerminalRenderState } from "../bun/terminal-session";
+import type { KittyPlacement } from "../core/terminal-session";
+import type { TerminalRenderState } from "../core/terminal-session";
 
 type KittyImageMessage = TerminalRenderState["kittyImages"][number];
 
