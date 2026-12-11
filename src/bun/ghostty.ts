@@ -1405,7 +1405,8 @@ export function createGhosttyTerminal(
   /**
    * スクロールバックとして保持する行数の上限を設定する。生成後も変更でき、
    * 下げた場合はその時点で上限を超える履歴が破棄される。
-   * libghostty側の刈り込みはページ単位のため、実際に残る行数は指定値より数十〜百行ほど多くなる
+   * libghosttyは上限を超えた時点で最古のページを丸ごと捨てるため、実際に残る行数は
+   * 指定値より数百行ほど少なくなることがある
    */
   function setScrollbackMaxLines(lines: number): void {
     const limit = new BigUint64Array([BigInt(lines)]);

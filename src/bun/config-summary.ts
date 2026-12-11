@@ -417,9 +417,9 @@ export function buildConfigSummary(input: ConfigSummaryInput): ConfigSummary {
           {
             key: "scrollback",
             value: `${input.terminal.scrollback}行`,
-            // 刈り込みがページ単位で実際に遡れる行数は指定値より多くなる。
-            // 値だけを出すと「設定より多く残っている」と見えてしまう
-            note: "実際に遡れる行数はこれより数十〜数百行多くなる（刈り込みがページ単位のため）",
+            // 上限を超えると最古のページを丸ごと捨てるため、残る行数は指定値を下回ることがある。
+            // 値だけを出すと「設定した行数まで遡れない」と見えてしまう
+            note: "実際に遡れる行数はこれより数百行ほど少なくなることがある（古い行をまとめて捨てるため）",
           },
         ],
       },

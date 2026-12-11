@@ -272,7 +272,7 @@ describe("buildConfigSummary", () => {
     expect(entry(summary, "terminal", "scrollback")).toEqual({
       key: "scrollback",
       value: "50000行",
-      note: "実際に遡れる行数はこれより数十〜数百行多くなる（刈り込みがページ単位のため）",
+      note: "実際に遡れる行数はこれより数百行ほど少なくなることがある（古い行をまとめて捨てるため）",
     });
   });
 });
