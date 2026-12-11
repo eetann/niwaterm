@@ -41,7 +41,8 @@ test("上限を超える大量の出力で古い行が刈り込まれても、�
   // 出力が終わった後のプロンプトへ打ち込んだ内容も、画面に出る
   await app.niwa.echoAndWait(tabId, "after-bulk-output");
   const all = await app.niwa.ok(["tab", "capture", "--tab", tabId, "--scrollback"]);
-  // 刈り込みはページ単位なので上限ちょうどにはならないが、全部は残らない
+  // 全部は残らない。刈り込みは上限を超えた時点で最古のページ（桁数次第で数百行）を丸ごと捨てるため、
+  // 残る行数は上限を下回ることもある。バイト数上限の頭打ち（約900行）と区別できればよい
   expect(hasLine(all, "bulk-1")).toBe(false);
-  expect(all.split("\n").length).toBeGreaterThan(SCROLLBACK);
+  expect(all.split("\n").length).toBeGreaterThan(SCROLLBACK / 2);
 }, 180_000);

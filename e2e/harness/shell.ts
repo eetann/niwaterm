@@ -18,10 +18,13 @@ export function envValueCommand(label: string, name: string): string {
   return isWindows ? `echo "${label}=[$env:${name}]"` : `echo "${label}=[$${name}]"`;
 }
 
-/** `<label>=[...]`の中身を読む。見つからなければundefined */
+/**
+ * `<label>=[...]`の中身を読む。見つからなければundefined。
+ * 狭いタイルでは長い値が折り返され、画面の内容に改行が混ざって取れるため、改行は取り除く
+ */
 export function pickBracketed(text: string, label: string): string | undefined {
   const matches = [...text.matchAll(new RegExp(`${label}=\\[([^\\]$]*)\\]`, "g"))];
-  return matches.at(-1)?.[1];
+  return matches.at(-1)?.[1]?.replace(/\r?\n/g, "");
 }
 
 /** 端末のベル（BEL）を鳴らすコマンド */

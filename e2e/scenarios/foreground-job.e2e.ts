@@ -28,15 +28,18 @@ test.skipIf(!isMac)("edit-command-lineで開いたvimが、リサイズしても
   await app.niwa.ok(["tab", "send-keys", "--tab", tab.id, "--", "C-o"]);
   await app.niwa.waitForCapture(tab.id, /^~\s*$/m);
 
-  // vimが動いていれば答えが返る。止まっているとzshのプロンプトが受け取り、答えは出ない
+  // vimが動いていれば答えが返る。止まっているとzshのプロンプトが受け取り、答えは出ない。
+  // リサイズの再描画は表示済みの答えを消すため、待つのは短く切り上げて呼び出し側で聞き直す
   let sequence = 0;
   const vimColumns = async (): Promise<number> => {
     const label = `C${++sequence}`;
     await app.niwa.sendLine(tab.id, `:echo "${label}=" . &columns`);
     const pattern = new RegExp(`${label}=(\\d+)`);
-    return Number(pattern.exec(await app.niwa.waitForCapture(tab.id, pattern))![1]);
+    return Number(
+      pattern.exec(await app.niwa.waitForCapture(tab.id, pattern, { timeoutMs: 2000 }))![1],
+    );
   };
-  const before = await vimColumns();
+  const before = await waitFor(vimColumns);
   await app.niwa.ok(["tile", "split", "--tile", tab.tileId, "--orientation", "vertical"]);
   await waitFor(async () => (await vimColumns()) < before, {
     message: "リサイズ後のvimが新しい桁数を返しませんでした",
