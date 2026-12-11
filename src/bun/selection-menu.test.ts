@@ -7,6 +7,7 @@ const niwa = {} as Niwa;
 const selection: SelectionMenuContext = {
   text: "README.md",
   tabId: "tab-1",
+  tileId: "tile-1",
   cwd: "/home/me",
 };
 

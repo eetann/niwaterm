@@ -57,6 +57,11 @@ export interface NiwaNewTabOptions {
   cwd?: string;
   /** shell.profilesで定義したid。省略時はdefaultShell */
   shellProfile?: string;
+  /**
+   * 指定すると、ターミナルではなくこのURLを開くブラウザタブを作る（CLIの`niwa tab new --url`相当）。
+   * ブラウザタブにはシェルが無いため、cwd・shellProfileは無視する
+   */
+  url?: string;
 }
 
 export interface NiwaTabVarApi {

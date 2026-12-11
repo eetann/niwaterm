@@ -269,9 +269,13 @@ export function createNiwaApi(deps: CreateNiwaApiDeps): NiwaApiHandle {
       create(opts) {
         const tileId = opts?.tileId ?? workspaceManager.getFocusedTileId();
         if (tileId === null) return null;
+        if (opts?.url !== undefined) {
+          const tabId = workspaceManager.newBrowserTab(tileId, opts.url);
+          return tabId ? { tabId } : null;
+        }
         const resolved = resolveShellProfileCommand(deps.getShellProfiles(), opts?.shellProfile);
         if (!resolved.ok) {
-          console.log(`[bun] niwa.tab.new: ${resolved.error}`);
+          console.log(`[bun] niwa.tab.create: ${resolved.error}`);
           return null;
         }
         const tabId = workspaceManager.newTab(tileId, resolved.command, opts?.cwd);

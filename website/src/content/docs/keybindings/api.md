@@ -74,15 +74,15 @@ niwa.keybind(
 
 ### タブ
 
-| API                                                                    | 動作                                                                                                                              |
-| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `niwa.tab.current()`                                                   | フォーカス中のタブの`{ tabId }`を返す                                                                                             |
-| `niwa.tab.create(opts?)`                                               | ターミナルのタブを開き、`{ tabId }`を返す。`opts`は`{ tileId?, cwd?, shellProfile? }`。`tileId`を省くとフォーカス中のタイルに開く |
-| `niwa.tab.sendKeys(tabId, ...keys)`                                    | タブへキーを送る。文字列と`Enter` / `Escape` / `C-a`のようなキーの名前を並べて渡せる                                              |
-| `niwa.tab.show(tabId)`                                                 | タブへ移る。別のワークスペースやBoardにあるタブなら、そこへ切り替える                                                             |
-| `niwa.tab.respawn(tabId, opts?)`                                       | タブで動いているプログラムを終了して起動し直す。`opts`は`{ cwd?, shellProfile?, command? }`                                       |
-| `niwa.tab.var.get(tabId, key)` / `niwa.tab.var.set(tabId, key, value)` | タブ変数を読む / 書く                                                                                                             |
-| `niwa.tab.var.find(key, value)`                                        | タブ変数`key`が`value`のタブを探し、`tabId`の配列を返す                                                                           |
+| API                                                                    | 動作                                                                                                                                                                                                                                                   |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `niwa.tab.current()`                                                   | フォーカス中のタブの`{ tabId }`を返す                                                                                                                                                                                                                  |
+| `niwa.tab.create(opts?)`                                               | タブを開き、`{ tabId }`を返す。`opts`は`{ tileId?, cwd?, shellProfile?, url? }`。`tileId`を省くとフォーカス中のタイルに開く。`url`を渡すと、ターミナルの代わりにそのURLの[ブラウザタブ](/niwaterm/browser/)を開く（`cwd`・`shellProfile`は使われない） |
+| `niwa.tab.sendKeys(tabId, ...keys)`                                    | タブへキーを送る。文字列と`Enter` / `Escape` / `C-a`のようなキーの名前を並べて渡せる                                                                                                                                                                   |
+| `niwa.tab.show(tabId)`                                                 | タブへ移る。別のワークスペースやBoardにあるタブなら、そこへ切り替える                                                                                                                                                                                  |
+| `niwa.tab.respawn(tabId, opts?)`                                       | タブで動いているプログラムを終了して起動し直す。`opts`は`{ cwd?, shellProfile?, command? }`                                                                                                                                                            |
+| `niwa.tab.var.get(tabId, key)` / `niwa.tab.var.set(tabId, key, value)` | タブ変数を読む / 書く                                                                                                                                                                                                                                  |
+| `niwa.tab.var.find(key, value)`                                        | タブ変数`key`が`value`のタブを探し、`tabId`の配列を返す                                                                                                                                                                                                |
 
 `shellProfile`には、[シェルの設定](/niwaterm/shell/)で決めたプロファイルのidを渡す。
 

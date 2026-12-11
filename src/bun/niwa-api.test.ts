@@ -328,6 +328,18 @@ describe("niwa.tab", () => {
     expect(workspaceManager.hasTab(result?.tabId ?? "")).toBe(true);
   });
 
+  test("createにurlを渡すと指定タイルへそのURLのブラウザタブを作る", () => {
+    const { niwa, workspaceManager } = createTestSetup();
+    const tileId = (workspaceManager.snapshot().workspace.board!.layout as TileLeaf).id;
+    const tabId = niwa.tab.create({ tileId, url: "https://example.com" })?.tabId as string;
+    const leaf = workspaceManager.snapshot().workspace.board!.layout as TileLeaf;
+    expect(leaf.tabIds).toContain(tabId);
+    expect(workspaceManager.snapshot().workspace.board!.tabs[tabId]).toEqual({
+      kind: "browser",
+      url: "https://example.com",
+    });
+  });
+
   test("var.set/getでタブ変数を読み書きできる", () => {
     const { niwa, workspaceManager } = createTestSetup();
     const tabId = (workspaceManager.snapshot().workspace.board!.layout as TileLeaf)

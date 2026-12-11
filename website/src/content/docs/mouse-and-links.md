@@ -56,15 +56,36 @@ mouse: {
 
 1つ目の引数`selection`には、選んだ範囲の情報が入る。
 
-| 項目    | 内容                                                                                                      |
-| ------- | --------------------------------------------------------------------------------------------------------- |
-| `text`  | 選んだ文字列                                                                                              |
-| `tabId` | 選んだ文字列があるタブのid                                                                                |
-| `cwd`   | そのタブが今いるディレクトリ。[シェル統合](/niwaterm/shell-integration/)を入れていないと`undefined`になる |
+| 項目     | 内容                                                                                                      |
+| -------- | --------------------------------------------------------------------------------------------------------- |
+| `text`   | 選んだ文字列                                                                                              |
+| `tabId`  | 選んだ文字列があるタブのid                                                                                |
+| `tileId` | そのタブがあるタイルのid。ポップアップの中で選んだときは、フォーカス中のタイルのid                        |
+| `cwd`    | そのタブが今いるディレクトリ。[シェル統合](/niwaterm/shell-integration/)を入れていないと`undefined`になる |
 
 2つ目の引数`niwa`では、コマンドの実行（`niwa.shell.run`）やポップアップ（`niwa.popup.open`）といったniwatermの操作ができる。使える操作は[niwa API](/niwaterm/keybindings/api/)を参照。
 
 選んだ文字列をコマンドに渡すときは、空白や記号が入っていてもそのまま渡せるように`'...'`で囲む。相対パスを開くには`cwd`が要るので、シェル統合を入れておく。
+
+選んだURLを同じタイルの[ブラウザタブ](/niwaterm/browser/)で開くには、`niwa.tab.create`に`tileId`と`url`を渡す。次の例では、選んだ文字列がURLなら同じタイルのブラウザタブで、ファイルのパスならOSの既定のアプリで開く。
+
+```ts
+mouse: {
+  selectionMenu: (selection, niwa) => {
+    const path = selection.text.trim();
+    const opener = process.platform === "win32" ? "explorer.exe" : "open";
+    return [
+      {
+        label: "開く",
+        run: () =>
+          /^https?:\/\//.test(path)
+            ? niwa.tab.create({ tileId: selection.tileId, url: path })
+            : niwa.shell.run(`${opener} '${path}'`, { cwd: selection.cwd }),
+      },
+    ];
+  },
+},
+```
 
 ## URLをクリックで開く
 

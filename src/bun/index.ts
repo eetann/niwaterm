@@ -1135,6 +1135,14 @@ function handleBell(tabId: TabId): void {
 }
 
 /**
+ * タブのあるタイルのid。ポップアップのタブはタイルに属さず所在を引けないため、フォーカス中の
+ * タイルで代える（タイルが1つも無ければ空文字列）
+ */
+function tileIdForTabOrFocused(tabId: TabId): string {
+  return windowManager.locateTab(tabId)?.tileId ?? windowManager.getFocusedTileId() ?? "";
+}
+
+/**
  * ターミナル出力の中のリンクがクリックされた時の処理。niwa.on("open-link", ...)が登録されて
  * いればそちらへ丸ごと委ね、無ければ既定の処理（link.openの設定に従って開く）を行う。
  * URLはPTY越しの出力（リモートホスト由来を含む）なので、どちらへ渡す前にもスキームを検証する
@@ -1144,9 +1152,8 @@ function handleOpenLink(tabId: TabId, url: string, text: string): void {
     console.log(`[bun] blocked opening link with disallowed scheme: ${url}`);
     return;
   }
-  // ポップアップのタブはタイルに属さず所在を引けないため、開き先のタイルはフォーカス中のものにする
-  // （タイルが1つも無ければ空文字列。既定の処理はブラウザタブを作れず外部ブラウザへ倒れる）
-  const tileId = windowManager.locateTab(tabId)?.tileId ?? windowManager.getFocusedTileId() ?? "";
+  // タイルが1つも無いと空文字列になり、既定の処理はブラウザタブを作れず外部ブラウザへ倒れる
+  const tileId = tileIdForTabOrFocused(tabId);
   const cwd = windowManager.getTabVar(tabId, "cwd");
   const event: NiwaLinkEvent = {
     url,
@@ -1471,6 +1478,7 @@ function createWindowRpc(windowId: WindowId) {
             items: await selectionMenu.build({
               text,
               tabId,
+              tileId: tileIdForTabOrFocused(tabId),
               cwd: cwd.found ? cwd.value : undefined,
             }),
           };

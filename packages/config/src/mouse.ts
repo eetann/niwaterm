@@ -10,6 +10,11 @@ export interface SelectionMenuContext {
   text: string;
   /** 選択があるタブのid */
   tabId: string;
+  /**
+   * 選択があるタブのタイルのid。niwa.tab.createのtileIdへ渡すと同じタイルにタブを開ける。
+   * ポップアップのタブはタイルに属さないため、フォーカス中のタイルのid（タイルが無ければ空文字列）
+   */
+  tileId: string;
   /** そのタブが報告している作業ディレクトリ（OSC7シェル統合）。未報告ならundefined */
   cwd: string | undefined;
 }
