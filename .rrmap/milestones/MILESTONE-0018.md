@@ -23,5 +23,5 @@ Electrobun（Bunメインプロセス＋WebView）から Native Shell（https://
 ## 2026-12時点の評価
 
 - 作者（huacnlee）は長年OSSをメンテしてきた実績があり、longbridge（会社）の後ろ盾がある。外部PRも数時間でマージされる
-- 一方で公開から2ヶ月で、毎週のようにRust APIの破壊的変更が入る。niwatermはターミナル描画をRust拡張で書くことになり、その影響を直接受ける。v1.0が出るか破壊的変更のペースが落ちるまでは試作止まりにする
+- 一方で公開から2ヶ月で、毎週のようにRust APIの破壊的変更が入る。niwatermはターミナル描画をRust拡張で書くことになり、その影響を直接受ける
 - UIはTSX＋Tailwindで書けるがDOMではないため、React・shadcnの資産は使えない。JSはQuickJSで動くため、Bun.Terminal・bun:ffiも使えない
