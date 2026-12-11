@@ -76,6 +76,9 @@ cp -r contrib/agent-integration/claude-code/prompt-jump/mod ~/.config/claude-mod
 CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 claude --plugin-dir ~/.config/claude-mods/niwaterm-prompt-jump
 ```
 
+modを直したら、`claude plugin test <mod>`（リポジトリでは`mise run test:mods`）で`mod/tests/`のテストを流す。
+Claude Codeのセッションを立てずに、帯の描画とButtonを押したときの動きを確かめられる。
+
 `claude plugin validate <mod>`で、読み込まれる形になっているか確かめられる。これを一度実行すると
 `mod/.claude-plugin/types/`へ動かしているビルドの型定義が出るので、`mod/tsconfig.json`だけで
 エディタの型が付く（生成物はClaude Code側のgitignoreで無視される）。

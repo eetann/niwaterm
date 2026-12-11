@@ -390,6 +390,15 @@ else
 fi
 '''
 
+[tasks."test:mods"]
+description = "contrib/配下のClaude Codeのmodを検証し、テストを流す（claude plugin validate / test）"
+run = '''
+for mod in contrib/agent-integration/claude-code/*/mod; do
+  claude plugin validate "$mod" >/dev/null || { claude plugin validate "$mod"; exit 1; }
+  claude plugin test "$mod" || exit 1
+done
+'''
+
 # mainブランチ（メインワークツリー、daily側）でdevブランチ（gtrで追加したworktree、wip側）の
 # 変更を取り込むためのタスク。ビルドロックが同一project_root配下だと競合するため、
 # 実体自体を分けている（詳細は本ファイル冒頭のコメント参照）。
