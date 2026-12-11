@@ -1,11 +1,9 @@
 ---
 id: MILESTONE-0019
 title: 移行で機能を落とさないためのテストを固める
-status: planned
-hidden: false
+status: completed
+hidden: true
 ---
-
-
 現行のElectrobun版に対して、E2Eテスト（`e2e/`、`mise run e2e`）と単体テストを厚くする。MILESTONE-0018（nshへの移行）で機能を落とさないための土台で、ここで全部通る状態を移行の基準にする。E2Eの基盤はTASK-0296で作った（流し方・書き方: docs/build/e2e-testing.md）。
 
 ## 進め方
