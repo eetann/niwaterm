@@ -1,0 +1,16 @@
+[package]
+name = "nsh-term-native"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+nsh-core = "0.9.0"
+nsh-base = { version = "0.9.0", default-features = false, features = ["term"] }
+portable-pty = "0.9"
+tokio = { version = "1", default-features = false, features = ["sync"] }
+libghostty-vt = "0.2.2"
+rquickjs = { package = "quickjs-jit", version = "=0.14.2", default-features = false, features = ["std", "loader"] }
+oxc = { version = "=0.153.0", features = ["transformer", "codegen", "semantic"] }

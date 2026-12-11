@@ -1,0 +1,11 @@
+{
+  "name": "nsh-term",
+  "id": "com.example.nshterm",
+  "version": "1.0.0",
+  "build": 1,
+  "dependencies": {
+    "nsh-term-native": {
+      "path": "ext/nsh-term-native"
+    }
+  }
+}
