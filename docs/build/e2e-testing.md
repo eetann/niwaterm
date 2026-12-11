@@ -22,11 +22,18 @@ mise run e2e tabs popup # ファイル名の一部で絞る
 
 ### 環境変数
 
-| 変数                 | 用途                                                                                             |
-| -------------------- | ------------------------------------------------------------------------------------------------ |
-| `NIWA_E2E_LAUNCHER`  | 起動する実行ファイル。別実装（nsh版など）を流すときに指定する。省略時はwipビルドのlauncherを探す |
-| `NIWA_E2E_CLI`       | `niwa` CLIの起動コマンド（空白区切り）。省略時はこのリポジトリの`packages/cli`をBunで実行する     |
-| `NIWA_E2E_KEEP`      | 付けると、テスト後に使い捨てディレクトリ（設定・状態・`app.log`）を消さずに残す                  |
+| 変数                  | 用途                                                                                             |
+| --------------------- | ------------------------------------------------------------------------------------------------ |
+| `NIWA_E2E_LAUNCHER`   | 起動する実行ファイル。別実装（nsh版など）を流すときに指定する。省略時はwipビルドのlauncherを探す |
+| `NIWA_E2E_CLI`        | `niwa` CLIの起動コマンド（空白区切り）。省略時はこのリポジトリの`packages/cli`をBunで実行する    |
+| `NIWA_E2E_WSL_DISTRO` | WSLのタブの確認に使うディストロ（`NixOS`など）。省略時はWSLの確認を飛ばす（下の注意を参照）      |
+| `NIWA_E2E_KEEP`       | 付けると、テスト後に使い捨てディレクトリ（設定・状態・`app.log`）を消さずに残す                  |
+
+**`NIWA_E2E_WSL_DISTRO`は、WSL側の作業を保存して閉じてから、Windowsのターミナルで指定する。** WSLのタブを開くテストの最中に`wslservice.exe`（WSL 2.7.11）がクラッシュし、WSLのVMごと落ちたことがある（因果は未確定）。そうなると、常用中のインスタンスのWSLタブも、WSL上で動くAIエージェントも巻き込まれ、保存したばかりのファイルが空になることもある。
+
+```powershell
+$env:NIWA_E2E_WSL_DISTRO = "NixOS"; bun e2e/run.ts windows
+```
 
 失敗したときは、エラーに出る「最後の画面」（`tab capture`の内容）と、`NIWA_E2E_KEEP=1`で残した`app.log`を見る。
 
@@ -50,4 +57,7 @@ electrobun devを経由せずlauncherを直接起動するのは、Hutchのグ�
 - シェルの出力は固定のsleepで待たず、`waitForCapture`・`echoAndWait`で`tab capture`をポーリングする
 - 起動するシェルはrcを読まない素のシェル（Windowsは`powershell.exe -NoProfile`、macOSは`bash --norc`）に固定している。打ち込むコマンドは両方で同じ結果になるものにする（`echo`など）
 - `echoAndWait`は目印を`""`で分断して打ち込む（`echo abc""def`）。打ち込んだ行そのものが画面に出るので、分断しないと出力を待つ前に一致してしまう
-- 設定を変えるテストは`launchApp({ config })`か`app.writeConfig()`を使う。JSONで表せる値だけを書ける
+- 設定を変えるテストは`launchApp({ config })`か`app.writeConfig()`を使う。関数はJSONで表せないので`js("(niwa) => { ... }")`で埋め込む
+- CLIに無いniwa API（`niwa.shell.run`など）は、設定の`niwa.on("bell", ...)`から呼び、タブでベルを鳴らして動かす。結果はタブ変数へ書き、`waitForTabVar`で読む
+- 前回の状態の復元を確かめるときは、`waitForPersisted`で保存を待ってから`app.restart()`で起動し直す（強制終了なので終了時の保存は走らない）
+- OSごとに書き方の違うコマンドは`e2e/harness/shell.ts`に、端末サイズの読み取りは`e2e/harness/term-size.ts`に置く

@@ -2,21 +2,40 @@
 // 状態（IPCソケット・workspaces.json）はNIWATERM_STATE_DIR、設定はNIWATERM_CONFIG_DIRで
 // 使い捨てのディレクトリへ向けるため、常用中のインスタンス（daily・手元のwip）とは何も共有しない。
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createNiwa, type Niwa } from "./niwa";
 import { resolveLauncher, testShellCommand } from "./target";
 import { waitFor } from "./wait";
 
-/** 設定ファイルへ書くオブジェクト。JSONで表せる範囲だけを扱う */
+/** 設定ファイルへ書くオブジェクト。JSONで表せない値（関数）は`js()`で埋め込む */
 export type TestConfig = Record<string, unknown>;
 
+const RAW_JS = "__niwaE2eRawJs";
+
+/**
+ * 設定ファイルへJavaScriptの式をそのまま埋め込む（`keybindings`の関数など）。
+ * 式は設定ファイルの中で評価されるので、テスト側の変数は文字列として埋め込んでおく
+ */
+export function js(source: string): unknown {
+  return { [RAW_JS]: source };
+}
+
 export interface LaunchOptions {
-  /** 既定の設定（シェルの固定）へ重ねる設定 */
-  config?: TestConfig;
+  /**
+   * 既定の設定（シェルの固定）へ重ねる設定。設定から参照するファイル（シェルの起動スクリプト等）を
+   * 使い捨てディレクトリへ置きたいときは関数にする。引数はそのルートで、呼ぶ時点でconfig/・state/は
+   * できている（前回の状態のファイルを先に置いておくのにも使える）
+   */
+  config?: TestConfig | ((root: string) => TestConfig);
   /** 起動してIPCが応答するまでの上限 */
   startTimeoutMs?: number;
+  /**
+   * アプリへ渡す環境変数を足す。undefinedはその変数を消す。起動元のターミナルから
+   * 引き継がれうる変数（TMUX等）がタブへ漏れないことを確かめるのに使う
+   */
+  env?: Record<string, string | undefined>;
 }
 
 export interface TestApp {
@@ -27,6 +46,13 @@ export interface TestApp {
   readonly stateDir: string;
   /** 設定ファイルを書き換える（ホットリロードの確認用） */
   writeConfig(config: TestConfig): void;
+  /**
+   * 同じ設定・状態ディレクトリのまま、プロセスを止めて起動し直す（前回の状態の復元の確認用）。
+   * 止め方は強制終了なので、終了時の保存は走らない。保存済みの内容は先に確かめておく
+   */
+  restart(): Promise<void>;
+  /** プロセスを強制終了する。使い捨てディレクトリは残るので、restart()で起動し直せる */
+  kill(): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -34,7 +60,7 @@ export interface TestApp {
  * 起動元の環境から引き継ぐと、接続先や挙動が常用中のインスタンスへ寄ってしまう変数。
  * niwatermのタブ内からテストを流したときに付いてくる
  */
-function isolatedEnv(extra: Record<string, string>): Record<string, string> {
+function isolatedEnv(extra: Record<string, string | undefined>): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value === undefined) continue;
@@ -42,7 +68,11 @@ function isolatedEnv(extra: Record<string, string>): Record<string, string> {
     if (key === "TMUX" || key === "TMUX_PANE") continue;
     env[key] = value;
   }
-  return { ...env, ...extra };
+  for (const [key, value] of Object.entries(extra)) {
+    if (value === undefined) delete env[key];
+    else env[key] = value;
+  }
+  return env;
 }
 
 function configSource(config: TestConfig): string {
@@ -50,7 +80,23 @@ function configSource(config: TestConfig): string {
     ...config,
     shell: { default: testShellCommand(), ...(config["shell"] as object) },
   };
-  return `export default ${JSON.stringify(merged, null, 2)};\n`;
+  const raws: string[] = [];
+  const json = JSON.stringify(
+    merged,
+    (_key, value: unknown) => {
+      if (value && typeof value === "object" && RAW_JS in value) {
+        raws.push((value as Record<string, string>)[RAW_JS]!);
+        return `${RAW_JS}:${raws.length - 1}`;
+      }
+      return value;
+    },
+    2,
+  );
+  const source = json.replace(
+    new RegExp(`"${RAW_JS}:(\\d+)"`, "g"),
+    (_match, index: string) => raws[Number(index)]!,
+  );
+  return `export default ${source};\n`;
 }
 
 export async function launchApp(options: LaunchOptions = {}): Promise<TestApp> {
@@ -63,22 +109,20 @@ export async function launchApp(options: LaunchOptions = {}): Promise<TestApp> {
   const writeConfig = (config: TestConfig) => {
     writeFileSync(join(configDir, "niwaterm.config.ts"), configSource(config));
   };
-  writeConfig(options.config ?? {});
+  writeConfig(typeof options.config === "function" ? options.config(root) : (options.config ?? {}));
 
   const socket = join(stateDir, "niwaterm.sock");
   const niwa = createNiwa(socket);
-  const log = Bun.file(join(root, "app.log"));
-  const proc = Bun.spawn([launcher], {
-    cwd: root,
-    env: isolatedEnv({
-      NIWATERM_STATE_DIR: stateDir,
-      NIWATERM_CONFIG_DIR: configDir,
-      // macOSのbashが起動のたびにzshへの移行を促す文言を出し、画面の内容が揃わなくなるため
-      BASH_SILENCE_DEPRECATION_WARNING: "1",
-    }),
-    stdout: log,
-    stderr: log,
-  });
+  const startTimeoutMs = options.startTimeoutMs ?? 60_000;
+  const env = options.env ?? {};
+  let proc = spawnApp(launcher, root, env);
+
+  const kill = async () => {
+    // 終了済みのPIDはOSが別のプロセスへ割り当て直すため、もう一度止めに行くと無関係なプロセスを巻き込む
+    if (proc.exitCode !== null || proc.signalCode !== null) return;
+    await killTree(proc.pid);
+    await proc.exited;
+  };
 
   const app: TestApp = {
     niwa,
@@ -86,9 +130,14 @@ export async function launchApp(options: LaunchOptions = {}): Promise<TestApp> {
     configDir,
     stateDir,
     writeConfig,
+    kill,
+    restart: async () => {
+      await kill();
+      proc = spawnApp(launcher, root, env);
+      await waitUntilReady(niwa, root, startTimeoutMs);
+    },
     stop: async () => {
-      await killTree(proc.pid);
-      await proc.exited;
+      await kill();
       if (process.env["NIWA_E2E_KEEP"]) return;
       // Windowsは終了直後もしばらくファイルを掴んでいることがあるため、消せなくても失敗にしない
       try {
@@ -98,25 +147,44 @@ export async function launchApp(options: LaunchOptions = {}): Promise<TestApp> {
   };
 
   try {
-    await waitFor(async () => (await niwa.run(["ping"])).code === 0, {
-      timeoutMs: options.startTimeoutMs ?? 60_000,
-      message: `niwatermが起動しませんでした（ログ: ${join(root, "app.log")}）`,
-    });
-    // 起動直後の最初のタブはPTYの起動がwebviewのサイズ確定を待つため、captureできるまで待つ
-    const tabId = await waitFor(
-      async () => (await niwa.list()).workspaces[0]?.boards[0]?.tabs[0]?.id,
-      {
-        message: "最初のタブが作られませんでした",
-      },
-    );
-    await waitFor(async () => (await niwa.run(["tab", "capture", "--tab", tabId])).code === 0, {
-      message: "最初のタブの画面を取得できませんでした",
-    });
+    await waitUntilReady(niwa, root, startTimeoutMs);
   } catch (err) {
     await app.stop();
     throw err;
   }
   return app;
+}
+
+function spawnApp(launcher: string, root: string, env: Record<string, string | undefined>) {
+  // 再起動しても前回までのログを消さないよう追記で開く
+  const log = openSync(join(root, "app.log"), "a");
+  return Bun.spawn([launcher], {
+    cwd: root,
+    env: isolatedEnv({
+      NIWATERM_STATE_DIR: join(root, "state"),
+      NIWATERM_CONFIG_DIR: join(root, "config"),
+      // macOSのbashが起動のたびにzshへの移行を促す文言を出し、画面の内容が揃わなくなるため
+      BASH_SILENCE_DEPRECATION_WARNING: "1",
+      ...env,
+    }),
+    stdout: log,
+    stderr: log,
+  });
+}
+
+async function waitUntilReady(niwa: Niwa, root: string, timeoutMs: number): Promise<void> {
+  await waitFor(async () => (await niwa.run(["ping"])).code === 0, {
+    timeoutMs,
+    message: `niwatermが起動しませんでした（ログ: ${join(root, "app.log")}）`,
+  });
+  // 起動直後の最初のタブはPTYの起動がwebviewのサイズ確定を待つため、captureできるまで待つ
+  const tabId = await waitFor(
+    async () => (await niwa.list()).workspaces[0]?.boards[0]?.tabs[0]?.id,
+    { message: "最初のタブが作られませんでした" },
+  );
+  await waitFor(async () => (await niwa.run(["tab", "capture", "--tab", tabId])).code === 0, {
+    message: "最初のタブの画面を取得できませんでした",
+  });
 }
 
 /**
@@ -149,4 +217,21 @@ async function descendants(pid: number): Promise<number[]> {
   const children = text.split("\n").filter(Boolean).map(Number);
   const nested = await Promise.all(children.map((child) => descendants(child)));
   return [...children, ...nested.flat()];
+}
+
+/** workspaces.json（前回の状態）の保存が条件を満たすまで待つ。保存は変更から少し遅れて走る */
+export async function waitForPersisted(
+  app: TestApp,
+  predicate: (text: string) => boolean,
+): Promise<string> {
+  const path = join(app.stateDir, "workspaces.json");
+  return waitFor(
+    async () => {
+      const file = Bun.file(path);
+      if (!(await file.exists())) return undefined;
+      const text = await file.text();
+      return predicate(text) ? text : undefined;
+    },
+    { message: `${path}へ期待した状態が保存されませんでした` },
+  );
 }

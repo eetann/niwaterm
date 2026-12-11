@@ -26,7 +26,14 @@ export interface ListTree {
         activeTabId: string;
         tabIds: string[];
       }[];
-      tabs: { id: string; tileId: string; kind: string; active: boolean; exited: boolean }[];
+      tabs: {
+        id: string;
+        tileId: string;
+        kind: string;
+        active: boolean;
+        exited: boolean;
+        vars: Record<string, string>;
+      }[];
     }[];
   }[];
 }
@@ -51,6 +58,12 @@ export interface Niwa {
    * 打ち込む側では`""`で分断しておく（bash・PowerShellとも`a""b`を`ab`として出力する）
    */
   echoAndWait(tabId: string, marker: string): Promise<string>;
+  /** 全ワークスペース・Boardからタブを探す。見つからなければundefined */
+  findTab(
+    tabId: string,
+  ): Promise<ListTree["workspaces"][number]["boards"][number]["tabs"][number] | undefined>;
+  /** タブ変数が設定されるまで待ち、その値を返す */
+  waitForTabVar(tabId: string, key: string, options?: WaitOptions): Promise<string>;
 }
 
 /** 標準出力の`key: value`形式（`tab: tab-3`・`tile: tile-2, tab: tab-4`）から値を取り出す */
@@ -122,10 +135,25 @@ export function createNiwa(socket: string): Niwa {
     }
   };
 
+  const list = async () => JSON.parse(await ok(["list", "--json"])) as ListTree;
+  const findTab: Niwa["findTab"] = async (tabId) => {
+    const tree = await list();
+    return tree.workspaces
+      .flatMap((w) => w.boards)
+      .flatMap((b) => b.tabs)
+      .find((t) => t.id === tabId);
+  };
+
   return {
     run,
     ok,
-    list: async () => JSON.parse(await ok(["list", "--json"])) as ListTree,
+    list,
+    findTab,
+    waitForTabVar: (tabId, key, options = {}) =>
+      waitFor(async () => (await findTab(tabId))?.vars[key], {
+        message: `${tabId}のタブ変数${key}が設定されませんでした`,
+        ...options,
+      }),
     capture,
     sendLine,
     waitForCapture,
