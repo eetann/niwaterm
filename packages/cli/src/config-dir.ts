@@ -1,0 +1,12 @@
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+
+/**
+ * 利用者の設定ディレクトリ。アプリ側のsrc/bun/config.tsのconfigDirPath()と同じ規則で、
+ * NIWATERM_CONFIG_DIRがあればそちらを使う（このパッケージはアプリのコードをimportしないため重複させている）
+ */
+export function configDirPath(): string {
+  const override = process.env["NIWATERM_CONFIG_DIR"];
+  if (override) return resolve(override);
+  return join(homedir(), ".config", "niwaterm");
+}

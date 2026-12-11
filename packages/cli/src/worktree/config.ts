@@ -31,13 +31,13 @@
 //
 // 設定ファイルの読み込みはsrc/bun/config.ts・project-config.tsにも実装があるが、このパッケージは
 // 別ワークスペースパッケージでsrc/bunをimportできないため、意図的に重複させている
-// （ipc-client.tsのipcSocketPath()・init.tsのconfigDirPath()と同じ方針）。
+// （ipc-client.tsのipcSocketPath()・config-dir.tsのconfigDirPath()と同じ方針）。
 // アプリ側のimportFreshConfig()のような一時ディレクトリへのコピーは行わない。あれはBunの
 // import()キャッシュを回避してホットリロードするための仕掛けで、1回で終わるCLIプロセスには要らない。
 
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { configDirPath } from "../config-dir";
 import { gitConfigSection } from "./git";
 import {
   DEFAULT_WORKTREE_DIR_TEMPLATE,
@@ -169,7 +169,7 @@ export interface WorktreeDirSources {
 export function worktreeDirSourcesFor(repoRoot: string): WorktreeDirSources {
   return {
     projectConfigPath: join(repoRoot, ".niwaterm", "config.ts"),
-    globalConfigPath: join(homedir(), ".config", "niwaterm", "niwaterm.config.ts"),
+    globalConfigPath: join(configDirPath(), "niwaterm.config.ts"),
     gitCwd: repoRoot,
   };
 }

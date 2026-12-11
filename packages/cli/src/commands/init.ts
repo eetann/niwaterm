@@ -2,21 +2,15 @@
 // テンプレートはpackages/config/examples/を実体として使い、内容の重複を避ける
 // （examplesを更新すればinitにもそのまま反映される）。
 //
-// 設定ディレクトリの解決ロジックはsrc/bun/config.tsのconfigDirPath()と、型定義の同期は
+// 設定ディレクトリの解決ロジック（../config-dir.ts）はsrc/bun/config.tsのconfigDirPath()と、型定義の同期は
 // src/bun/config-module.tsのsyncConfigTypes()と同じ内容だが、このパッケージは別ワークスペース
 // パッケージでsrc/bunをimportできないため、意図的に重複させている
 // （ipc-client.tsのipcSocketPath()と同じ方針）。変更時は必ず両方を揃えること。
 
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { define } from "gunshi";
-
-function configDirPath(): string {
-  const override = process.env["NIWATERM_CONFIG_DIR"];
-  if (override) return resolve(override);
-  return join(homedir(), ".config", "niwaterm");
-}
+import { configDirPath } from "../config-dir";
 
 const EXAMPLES_DIR = join(import.meta.dir, "../../../config/examples");
 // このCLIはnpm未公開でリポジトリ内のソースをそのまま`bin`として実行する構成のため、

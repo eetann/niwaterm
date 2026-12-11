@@ -84,7 +84,7 @@ export default defineConfig({
 
 環境変数`NIWATERM_CONFIG_DIR`に絶対パスを入れて起動すると、`~/.config/niwaterm/`の代わりにそのディレクトリの設定を読む。普段の設定を変えずに別の設定を試したいときに使う。
 
-雛形は`NIWATERM_CONFIG_DIR=<パス> niwa init`で作れる。この環境変数は、niwatermが開いたタブのシェルには引き継がれない。
+雛形は`NIWATERM_CONFIG_DIR=<パス> niwa init`で作れる。`niwa worktree`のように`niwa`コマンド自身が設定（`worktree`の項目）を読むときも、この環境変数があればそのディレクトリの設定を読む。この環境変数は、niwatermが開いたタブのシェルには引き継がれない。
 
 ## ホットリロード
 
