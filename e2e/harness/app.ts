@@ -2,11 +2,11 @@
 // 状態（IPCソケット・workspaces.json）はNIWATERM_STATE_DIR、設定はNIWATERM_CONFIG_DIRで
 // 使い捨てのディレクトリへ向けるため、常用中のインスタンス（daily・手元のwip）とは何も共有しない。
 
-import { mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createNiwa, type Niwa } from "./niwa";
-import { resolveLauncher, testShellCommand } from "./target";
+import { resolveCli, resolveLauncher, testShellCommand } from "./target";
 import { waitFor } from "./wait";
 
 /** 設定ファイルへ書くオブジェクト。JSONで表せない値（関数）は`js()`で埋め込む */
@@ -36,6 +36,11 @@ export interface LaunchOptions {
    * 引き継がれうる変数（TMUX等）がタブへ漏れないことを確かめるのに使う
    */
   env?: Record<string, string | undefined>;
+  /**
+   * タブのシェルから`niwa`コマンドを使えるようにする（PATHの先頭へラッパーを置く）。
+   * シェル統合やタブ内からのCLI呼び出し（`--tab`省略時の対象）を確かめるのに使う
+   */
+  cliOnPath?: boolean;
 }
 
 export interface TestApp {
@@ -112,9 +117,10 @@ export async function launchApp(options: LaunchOptions = {}): Promise<TestApp> {
   writeConfig(typeof options.config === "function" ? options.config(root) : (options.config ?? {}));
 
   const socket = join(stateDir, "niwaterm.sock");
-  const niwa = createNiwa(socket);
+  const niwa = createNiwa(socket, configDir);
   const startTimeoutMs = options.startTimeoutMs ?? 60_000;
-  const env = options.env ?? {};
+  const env = { ...options.env };
+  if (options.cliOnPath) Object.assign(env, pathWithCli(join(root, "bin")));
   let proc = spawnApp(launcher, root, env);
 
   const kill = async () => {
@@ -153,6 +159,26 @@ export async function launchApp(options: LaunchOptions = {}): Promise<TestApp> {
     throw err;
   }
   return app;
+}
+
+/**
+ * binDirへ`niwa`のラッパーを書き、それを先頭に足したPATHを返す。接続先はタブへ注入される
+ * NIWATERM_SOCKETで決まるので、ラッパーはCLIを起動するだけでよい
+ */
+function pathWithCli(binDir: string): Record<string, string> {
+  mkdirSync(binDir, { recursive: true });
+  const cli = resolveCli();
+  if (process.platform === "win32") {
+    writeFileSync(join(binDir, "niwa.cmd"), `@${cli.map((part) => `"${part}"`).join(" ")} %*\r\n`);
+  } else {
+    const path = join(binDir, "niwa");
+    writeFileSync(path, `#!/bin/sh\nexec ${cli.map((part) => `'${part}'`).join(" ")} "$@"\n`);
+    chmodSync(path, 0o755);
+  }
+  // WindowsはPATHの名前が`Path`のことがあり、別名で足すと2つ並んでどちらが効くか定まらない
+  const key = Object.keys(process.env).find((name) => name.toUpperCase() === "PATH") ?? "PATH";
+  const separator = process.platform === "win32" ? ";" : ":";
+  return { [key]: `${binDir}${separator}${process.env[key] ?? ""}` };
 }
 
 function spawnApp(launcher: string, root: string, env: Record<string, string | undefined>) {

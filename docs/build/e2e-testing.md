@@ -61,3 +61,8 @@ electrobun devを経由せずlauncherを直接起動するのは、Hutchのグ�
 - CLIに無いniwa API（`niwa.shell.run`など）は、設定の`niwa.on("bell", ...)`から呼び、タブでベルを鳴らして動かす。結果はタブ変数へ書き、`waitForTabVar`で読む
 - 前回の状態の復元を確かめるときは、`waitForPersisted`で保存を待ってから`app.restart()`で起動し直す（強制終了なので終了時の保存は走らない）
 - OSごとに書き方の違うコマンドは`e2e/harness/shell.ts`に、端末サイズの読み取りは`e2e/harness/term-size.ts`に置く
+- タブの中から`niwa`を叩く（`--tab`省略時の対象、シェル統合）ときは`launchApp({ cliOnPath: true })`にする。使い捨てディレクトリの`bin/`に`niwa`のラッパーを置き、アプリのPATHの先頭へ足す
+- CLIには`NIWATERM_CONFIG_DIR`も渡している。`worktree`のフックのようにCLI自身が設定を読むコマンドが、手元の設定ではなくテスト用の設定を読むようにするため
+- タブ・BoardのIDは再起動で振り直される。再起動の前後で同じものを指したいときは、名前やタブ変数（プリセットの`vars`など）で探す
+- gitを使うテストは`e2e/harness/git.ts`の`hasGit`で`test.skipIf`する。gitはテストを流す環境の持ち物で、Windows実機に入っているとは限らない
+- 統合スクリプト（`.ps1`）をタブのPowerShellに読ませるときは`-ExecutionPolicy Bypass`を付ける。実行ポリシーが既定のままの環境では読み込めない

@@ -9,6 +9,18 @@ export interface CliResult {
   stderr: string;
 }
 
+/** `niwa list --json`のBoardの分割の木 */
+export type LayoutNode =
+  | { kind: "leaf"; id: string }
+  | {
+      kind: "split";
+      id: string;
+      orientation: "vertical" | "horizontal";
+      ratio: number;
+      first: LayoutNode;
+      second: LayoutNode;
+    };
+
 /** `niwa list --json`の形のうち、テストで読む部分 */
 export interface ListTree {
   workspaces: {
@@ -19,6 +31,11 @@ export interface ListTree {
       id: string;
       name: string | null;
       active: boolean;
+      autoName: string | null;
+      phase: string | null;
+      worktreePath: string | null;
+      startup: { preset: string; restoreMode: string } | null;
+      layout: LayoutNode;
       tiles: {
         id: string;
         focused: boolean;
@@ -30,8 +47,11 @@ export interface ListTree {
         id: string;
         tileId: string;
         kind: string;
+        name: string | null;
         active: boolean;
+        url: string | null;
         exited: boolean;
+        autoZoom: boolean;
         vars: Record<string, string>;
       }[];
     }[];
@@ -73,7 +93,7 @@ export function pickId(stdout: string, key: string): string {
   return match[1];
 }
 
-export function createNiwa(socket: string): Niwa {
+export function createNiwa(socket: string, configDir: string): Niwa {
   const cli = resolveCli();
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
@@ -81,6 +101,8 @@ export function createNiwa(socket: string): Niwa {
     if (value !== undefined && !key.startsWith("NIWATERM_")) env[key] = value;
   }
   env["NIWATERM_SOCKET"] = socket;
+  // CLI自身が設定を読むコマンド（worktreeのフック等）に、手元の設定ではなくテスト用の設定を読ませる
+  env["NIWATERM_CONFIG_DIR"] = configDir;
   env["NO_COLOR"] = "1";
 
   const run = async (args: string[]): Promise<CliResult> => {
