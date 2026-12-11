@@ -304,6 +304,12 @@ export default define({
             : resolve(cwd, explicit);
       const added = await addWorktree({ repoRoot, path, branch, source: source.source });
       if (!added.ok) failAndExit(`worktree newに失敗しました: ${added.error}`);
+      // Boardに記録するパスは、次回以降の`worktree new`/`open`/`remove`が突き合わせる
+      // `git worktree list`の表記に揃える。設定から組んだパスはシンボリックリンク
+      // （macOSの/var→/private/varなど）を含みうるため、そのままだと同じワークツリーと判定できない
+      const relisted = await listWorktrees(repoRoot);
+      const createdEntry = relisted.ok ? findWorktreeByBranch(relisted.worktrees, branch) : null;
+      if (createdEntry) path = createdEntry.path;
       console.log(`created: ${path}`);
     }
 
