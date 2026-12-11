@@ -89,7 +89,15 @@ test("名前と並びは再起動後も残る", async () => {
     (await workspaces()).map((w) => ({ name: w.name, boards: w.boards.map((b) => b.name) }));
   const before = await shape();
   expect(before.map((w) => w.name)).toEqual(["alpha-space", "beta-space"]);
-  await waitForPersisted(app, (text) => text.includes("alpha-space") && text.includes("second"));
+  // "second"は移動前から保存されているので、名前の有無だけで待つと移動の保存より先に
+  // 再起動してしまう。移動先のワークスペースに入った保存を待つ
+  await waitForPersisted(app, (text) => {
+    const saved = JSON.parse(text) as {
+      workspaces: { name?: string; boards: { name?: string }[] }[];
+    };
+    const beta = saved.workspaces.find((w) => w.name === "beta-space");
+    return beta?.boards.some((b) => b.name === "second") === true;
+  });
   await app.restart();
   expect(await shape()).toEqual(before);
 });
