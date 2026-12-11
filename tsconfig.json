@@ -23,6 +23,6 @@
 			"electrobun/view": ["./.hutch/devkit/api/browser/index.ts"]
 		}
 	},
-	"include": ["src/**/*"],
+	"include": ["src/**/*", "e2e/**/*"],
 	"exclude": ["node_modules", "dist", "build"]
 }

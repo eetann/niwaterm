@@ -372,6 +372,24 @@ mise run win:pull-config-types
 echo "ビルドしました（$APP_NAME、起動はしていない）。タスクバー等のショートカットから起動すると反映されています"
 '''
 
+# E2Eテスト（e2e/、詳細: docs/build/e2e-testing.md）。テスト対象はwipのビルド済みlauncherで、
+# テストごとに使い捨ての設定・状態ディレクトリで起動するため、起動中のwip・dailyとは干渉しない。
+# ビルドはしないので、アプリ側を変えたら先にwipをビルドしておく（Windowsはmise run win:build）。
+# WSL上ではアプリを起動できず、CLIもNIWATERM_SOCKETを見ずにdailyへ繋がるため、
+# Windows側へ同期してWindowsのBunで実行する
+[tasks.e2e]
+description = "niwa CLI経由のE2Eテストを実行する（引数はテストファイル名の一部。WSLならWindows実機へ同期して実行）"
+usage = 'arg "[filter]" var=#true help="実行するテストファイル名の一部（省略時は全部）"'
+run = '''
+if grep -qi microsoft /proc/version 2>/dev/null; then
+  mise run win:sync
+  WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
+  powershell.exe -NoProfile -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME; cmd /c 'bun e2e/run.ts ${usage_filter:-} 2>&1'; exit \$LASTEXITCODE"
+else
+  bun e2e/run.ts ${usage_filter:-}
+fi
+'''
+
 # mainブランチ（メインワークツリー、daily側）でdevブランチ（gtrで追加したworktree、wip側）の
 # 変更を取り込むためのタスク。ビルドロックが同一project_root配下だと競合するため、
 # 実体自体を分けている（詳細は本ファイル冒頭のコメント参照）。

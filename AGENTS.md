@@ -34,6 +34,7 @@ Electrobun + libghostty-vt (bun:ffi) + 自前描画(webview) 構成。
   - **`-Doptimize=ReleaseFast`必須**。Debugビルドはスクロール1行あたり約700µsかかり、PTY読み取りのイベントループごと止まる（docs/known-issues/libghostty-vt-debug-build-makes-scrolling-slow.md）
 - `bun run lint` / `bun run lint:fix` — oxlintによる静的解析（チェックのみ / 自動修正あり）。tsrs（Rust製のTypeScript型チェッカー）による型チェックも兼ねる（`.oxlintrc.json`の`options.typeCheck`）。テストは型を見ないので、型エラーはここでしか検出されない
 - `bun run format` / `bun run format:check` — oxfmtによるフォーマット（書き込みあり / チェックのみ）
+- `mise run e2e [ファイル名の一部]` — ビルド済みのwipを使い捨ての設定・状態ディレクトリで起動し、`niwa` CLIだけで操作するE2Eテスト（e2e/）を流す。ビルドはしない。WSLならWindows側で実行する。起動中のwip・dailyには干渉しない（詳細: docs/build/e2e-testing.md）
 - `bun run storybook` — src/mainview/react/のコンポーネントを状態別に確認するStorybookを起動する。ストーリーはコンポーネントの隣に`*.stories.tsx`で置く（詳細: docs/build/storybook.md）
 - `mise run docs:dev` / `mise run docs:build` — ユーザー向けドキュメントサイト（website/、Astro Starlight）の開発サーバー起動 / 静的ビルド。依存はwebsite/側で別に持つ。配色・書体はdocs/brand/brand-guide.mdに従う
 - `vendor/libghostty/` はgitignore。再現手順・vendorの更新が必要かの見分け方: docs/build/macos-build.md（**Zig 0.17.0以上が必要**。使うghosttyのタグとZigのバージョンは`mise.toml`の`[vars]`）

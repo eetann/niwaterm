@@ -5,10 +5,10 @@
 	"license": "MIT",
 	"workspaces": ["packages/*"],
 	"scripts": {
-		"lint": "oxlint src packages .storybook website",
-		"lint:fix": "oxlint --fix src packages .storybook website",
-		"format": "oxfmt src packages .storybook website",
-		"format:check": "oxfmt --check src packages .storybook website",
+		"lint": "oxlint src packages e2e .storybook website",
+		"lint:fix": "oxlint --fix src packages e2e .storybook website",
+		"format": "oxfmt src packages e2e .storybook website",
+		"format:check": "oxfmt --check src packages e2e .storybook website",
 		"test": "bun test",
 		"storybook": "storybook dev -p 6006",
 		"build-storybook": "storybook build"
