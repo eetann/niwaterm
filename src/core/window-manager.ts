@@ -1,6 +1,6 @@
 // ADR 0001の最上位階層であるWindow（OSウィンドウ）を束ねる層。OSウィンドウ1枚につき
 // WorkspaceManagerを1つ持ち、idだけを受け取るCLI・RPCの操作を持ち主のウィンドウへ振り分ける。
-// bun/index.tsとipc-server.tsはこのモジュールをWorkspaceManagerとして扱えるため、
+// bun/index.tsとipc-handler.tsはこのモジュールをWorkspaceManagerとして扱えるため、
 // ウィンドウを意識しない操作（tab/tile/board/workspaceのid指定）は呼び出し側の変更なしで通る。
 //
 // ウィンドウは2種類ある（ADR 0007）。

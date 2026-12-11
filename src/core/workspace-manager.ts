@@ -877,7 +877,7 @@ export function createWorkspaceManager(opts: WorkspaceManagerOptions) {
   }
 
   // niwa.tab.show向け（tmuxのselect-pane、CLIの`tab focus`相当）。所属ワークスペース・boardへの切替・
-  // タイルフォーカス・タブのアクティブ化をまとめて行う。ウィンドウ前面化はCLI版(ipc-server.tsの
+  // タイルフォーカス・タブのアクティブ化をまとめて行う。ウィンドウ前面化はCLI版(ipc-handler.tsの
   // /show-tab)のみの責務（niwa APIはniwatermウィンドウ内から呼ばれるため不要）
   function showTab(tabId: TabId): boolean {
     const location = locateTab(tabId);

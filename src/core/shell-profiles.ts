@@ -67,7 +67,7 @@ export type ResolveShellProfileResult =
 /**
  * shellProfileIdをshell.tsのcommand文字列に解決する。IDがundefinedならcommandもundefined
  * （デフォルトシェルへフォールバックする指示）。未知のIDはエラーを返す
- * （index.tsのRPCハンドラ・ipc-server.tsの/new-tab両方から共通で使う）
+ * （index.tsのRPCハンドラ・ipc-handler.tsの/new-tab両方から共通で使う）
  */
 export function resolveShellProfileCommand(
   profiles: ShellProfile[],

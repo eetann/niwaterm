@@ -517,7 +517,7 @@ describe("applyLayoutPreset (target: new-board)", () => {
 
   test("単一タイルのプリセットではinvocationCwdが最初のタブに使われる", () => {
     const { mgr, sessionOpts } = createTestWorkspaceManager();
-    // 実運用ではipc-server.tsがnewBoardにも同じcwdを渡す（プレースホルダー自体がこのcwdで作られる）
+    // 実運用ではipc-handler.tsがnewBoardにも同じcwdを渡す（プレースホルダー自体がこのcwdで作られる）
     const boardId = newBoardInActiveWorkspace(mgr, "/proj");
     const preset: LayoutPreset = { layout: { kind: "tile", tabs: [{ name: "editor" }] } };
 
@@ -532,7 +532,7 @@ describe("applyLayoutPreset (target: new-board)", () => {
 
   test("invocationCwdはcwd未指定のタブすべてに既定値として使われ、tabConfig.cwdがあれば優先される", () => {
     const { mgr, sessionOpts } = createTestWorkspaceManager();
-    // 実運用ではipc-server.tsがnewBoardにも同じcwdを渡す（プレースホルダー自体がこのcwdで作られる）
+    // 実運用ではipc-handler.tsがnewBoardにも同じcwdを渡す（プレースホルダー自体がこのcwdで作られる）
     const boardId = newBoardInActiveWorkspace(mgr, "/invocation/dir");
     const preset: LayoutPreset = {
       layout: {
