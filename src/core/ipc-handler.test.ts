@@ -3099,8 +3099,10 @@ describe("GET /layouts, POST /apply-layout", () => {
     expect(res.status).toBe(400);
   });
 
-  test("POST /apply-layout: 検証に失敗するプリセット（focus重複）は400を返す", async () => {
-    createServerWithLayouts(LAYOUTS);
+  test("POST /apply-layout: 検証に失敗するプリセット（focus重複）は400を返し、Boardを作らない", async () => {
+    const { mgr } = createServerWithLayouts(LAYOUTS);
+    const boardsBefore = mgr.listWorkspaces().flatMap((w) => w.boards.map((b) => b.boardId));
+    const activeBefore = mgr.snapshot().workspace.activeBoardId;
 
     const res = await request("/apply-layout", {
       method: "POST",
@@ -3109,6 +3111,10 @@ describe("GET /layouts, POST /apply-layout", () => {
     });
 
     expect(res.status).toBe(400);
+    expect(mgr.listWorkspaces().flatMap((w) => w.boards.map((b) => b.boardId))).toEqual(
+      boardsBefore,
+    );
+    expect(mgr.snapshot().workspace.activeBoardId).toBe(activeBefore);
   });
 
   test("POST /apply-layout: 適用したプリセット名をBoardに記録する（既定はrestoreMode: restore）", async () => {

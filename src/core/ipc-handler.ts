@@ -12,7 +12,12 @@ import { changeBoardStartup, checkLayoutTrust, startupCwdFields } from "./board-
 import type { BrowserBridge } from "./browser-bridge";
 import type { ConfigSummary } from "./config-summary";
 import { buildKeybindList } from "./keybind-list";
-import { applyBuiltinLayout, applyLayoutPreset, type ApplyLayoutTarget } from "./layout-apply";
+import {
+  applyBuiltinLayout,
+  applyLayoutPreset,
+  type ApplyLayoutTarget,
+  validateLayoutPreset,
+} from "./layout-apply";
 import {
   type LayoutSource,
   listResolvedLayouts,
@@ -1138,6 +1143,11 @@ export function createIpcHandler(deps: IpcHandlerDeps): IpcHandler {
       parsed.name,
     );
     if (denied) return c.json({ ok: false, ...denied });
+    // new-boardは適用より先にBoardを作るため、誤りのあるプリセットで空のBoardが残らないよう先に検証する
+    if (resolved.kind !== "builtin") {
+      const invalid = validateLayoutPreset(resolved.preset, getShellProfiles());
+      if (invalid) return c.json({ ok: false, error: invalid }, 400);
+    }
 
     const target = parsed.target ?? "new-board";
     let boardId: string;
