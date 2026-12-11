@@ -570,9 +570,15 @@ html.has-status-bar {
  * そこだけ不透明に寄ってしまうため。重ねる濃さは--chrome-bgと同じ20%で、
  * 不透明に塗れる場所（--chrome-bg）と透ける場所（ここ）で沈み具合が揃う
  */
+/*
+ * min-heightは中身（TabsListの実際の高さh-9）と揃える。中身はReactが後から描くため、これが無いと
+ * 描画前に測った高さ0のタブバーを前提にした行数でPTYが起動し、直後のリサイズを取りこぼすTUIが
+ * 誤ったサイズのまま固着する
+ */
 .tab-bar {
   display: flex;
   flex: 0 0 auto;
+  min-height: calc(var(--spacing) * 9);
   /* 枠の弧と平行に見えるよう、タイルの丸みから余白ぶんを引いた丸みを上の角に付ける */
   border-radius: max(0px, var(--tile-radius) - var(--tile-inset))
     max(0px, var(--tile-radius) - var(--tile-inset)) 0 0;
