@@ -87,6 +87,39 @@ describe("popup holdOnExit", () => {
   });
 });
 
+describe("popup 起動前の入力", () => {
+  function openPendingPopup() {
+    const handle: { current: FakeHandle | null } = { current: null };
+    let seq = 0;
+    const popup = createPopup({
+      genTabId: () => `tab-${++seq}`,
+      onDirty: () => {},
+      createSession: fakeSessionFactory(handle),
+    });
+    popup.open({}, { cols: 80, rows: 24 });
+    return { popup, handle };
+  }
+
+  test("起動前に届いた入力は捨てず、起動直後にPTYへ書く", () => {
+    const { popup, handle } = openPendingPopup();
+    popup.handleInput("echo hi");
+    popup.handleInput("\r");
+    expect(handle.current).toBeNull();
+
+    popup.handleResize(80, 24, 8, 16);
+    expect(handle.current?.writes).toEqual(["echo hi\r"]);
+  });
+
+  test("起動前に閉じたポップアップの入力は、次に開いたポップアップへ持ち越さない", () => {
+    const { popup, handle } = openPendingPopup();
+    popup.handleInput("echo hi");
+    popup.close();
+    popup.open({}, { cols: 80, rows: 24 });
+    popup.handleResize(80, 24, 8, 16);
+    expect(handle.current?.writes).toEqual([]);
+  });
+});
+
 describe("decodeCapturedStdout", () => {
   test("BOM付きUTF-16LE（Windows PowerShell 5.1のリダイレクト）を読める", () => {
     const body = Buffer.from("選択した行\r\n", "utf16le");

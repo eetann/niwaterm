@@ -102,6 +102,8 @@ export function createPopup(opts: PopupOptions) {
   // openPopupOpts/inheritedはその起動に必要な情報を一時的に保持するだけの箱
   let pendingOpts: OpenPopupOptions | null = null;
   let pendingInherited: InheritedTabSnapshot | null = null;
+  /** 起動前に届いたキー入力（tab send-keys等）。起動直後にそのままPTYへ書く */
+  let queuedInput = "";
   // popup open --wait（CLI）がPTY終了まで待つための待機列。close/takeForPromotion
   // いずれの経路でポップアップが「開いていない」状態に戻っても解放する。
   // 解決値はcaptureStdout時のキャプチャ結果（無ければundefined）
@@ -123,6 +125,7 @@ export function createPopup(opts: PopupOptions) {
     vars.clear();
     pendingOpts = null;
     pendingInherited = null;
+    queuedInput = "";
     exited = false;
   }
 
@@ -168,6 +171,10 @@ export function createPopup(opts: PopupOptions) {
       },
       onPwdChanged: (cwd) => vars.set("cwd", cwd),
     });
+    if (queuedInput !== "") {
+      session.write(queuedInput);
+      queuedInput = "";
+    }
   }
 
   function settleCloseWaiters(output: string | undefined): void {
@@ -304,6 +311,10 @@ export function createPopup(opts: PopupOptions) {
   function handleInput(data: string): void {
     if (exited) {
       close();
+      return;
+    }
+    if (pendingOpts) {
+      queuedInput += data;
       return;
     }
     session?.write(data);
