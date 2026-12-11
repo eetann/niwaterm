@@ -15,7 +15,7 @@ mise run e2e            # 全部
 mise run e2e tabs popup # ファイル名の一部で絞る
 ```
 
-- **ビルドはしない**。テスト対象はwipのビルド済みlauncherなので、アプリ側を変えたら先にビルドしておく（Windowsは`mise run win:build`、macOSは`mise run start`）
+- **ビルドはしない**。テスト対象はwipのビルド済みlauncherなので、アプリ側を変えたら先にビルドしておく（Windowsは`mise run win:build`、macOSは`mise run start`）。ビルドの出力先が複数残っているときは新しいほうを使い、隔離用の環境変数に未対応の古いビルドなら起動せずにエラーにする
 - WSLからは自動でWindows側へ同期し、WindowsのBunで実行する。WSL上ではアプリを起動できないうえ、CLIが`NIWATERM_SOCKET`を見ずにTCPブリッジで既定のインスタンス（daily）へ繋がるため、ハーネスはWindows・macOS以外では起動を拒否する
 - Windows・macOS上で直接流すなら`bun e2e/run.ts [ファイル名の一部...]`
 - 起動中のwip・dailyはそのままでよい。テスト用のインスタンスは別に立ち上がり、終われば消える。テスト中はウィンドウが何度か開閉するので、その間は手元で操作しない（フォーカスを奪い合う）
