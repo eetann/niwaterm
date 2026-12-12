@@ -38,7 +38,9 @@ fn openpty(size: PtySize) -> io::Result<(OwnedFd, OwnedFd)> {
             &mut slave,
             std::ptr::null_mut(),
             std::ptr::null_mut(),
-            &mut ws,
+            // macOSのlibcは`*mut winsize`、Linuxは`*const winsize`を取る。生ポインタなら
+            // 両方へそのまま渡せる（`&mut`だとLinuxでclippyのunnecessary_mut_passedに掛かる）
+            &raw mut ws,
         )
     };
     if r != 0 {

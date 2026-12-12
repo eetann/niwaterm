@@ -194,15 +194,16 @@ fn pty_is_the_controlling_terminal() {
     assert!(out.contains("CTTY_OK"), "{out:?}");
 }
 
-/// Ctrl+Cの0x03は端末の行規律がSIGINTへ変えて、フォアグラウンドのジョブへ届ける
+/// Ctrl+Cの0x03は端末の行規律がSIGINTへ変えて、フォアグラウンドのジョブへ届ける。
+/// 打ったコマンド行も端末のエコーで出力に混ざるので、目印は引用符で割って出力とだけ一致させる
 #[cfg(unix)]
 #[test]
 fn ctrl_c_interrupts_foreground_job() {
     let (pty, rx) = spawn(command(&["sh"], None, &[]));
-    pty.write(b"sleep 30; echo NOT_INTERRUPTED\r");
+    pty.write(b"sleep 30; echo NOT_\"\"INTERRUPTED\r");
     std::thread::sleep(Duration::from_millis(500));
     pty.write(b"\x03");
-    pty.write(b"echo AFTER_INTR\r");
+    pty.write(b"echo AFTER_\"\"INTR\r");
     let mut out = Vec::new();
     wait_for(&rx, &mut out, "AFTER_INTR\r\n");
     assert!(!String::from_utf8_lossy(&out).contains("NOT_INTERRUPTED\r\n"));
