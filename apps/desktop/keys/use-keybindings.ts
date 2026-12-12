@@ -77,6 +77,7 @@ export function useKeybindings(
       return result.action === "ok";
     },
     quit: window.quit,
+    reloadConfig: () => config.reload(),
     openUi: window.openUi,
     newWindow: window.newWindow,
     closeWindow: window.closeWindow,

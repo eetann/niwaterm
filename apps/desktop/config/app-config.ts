@@ -58,9 +58,12 @@ export interface AppConfig {
   resolved: () => ResolvedConfig;
   /** 設定ファイルの見張りを始める。返り値で止める */
   watch(): () => void;
+  /** 設定ファイルを今すぐ読み直す（見張りを始める前は何もしない） */
+  reload(): void;
 }
 
 export function createAppConfig(options: AppConfigOptions): AppConfig {
+  let reloadNow = () => {};
   const host: ConfigHost = {
     platform: options.platform,
     // 画像はファイルのまま読ませる（theme/background.tsが描き方を振り分ける）
@@ -174,7 +177,7 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
         console.error("[config] @niwaterm/configが見つからないため、設定ファイルを読みません");
         return () => {};
       }
-      const stop = watchUserConfig({
+      const watching = watchUserConfig({
         entry: `${options.configDir}/niwaterm.config.ts`,
         packageEntry: options.packageEntry,
         host: vmHost,
@@ -189,7 +192,12 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
           console.error(`[config] 設定ファイルを読めませんでした: ${message}`);
         },
       });
-      return stop;
+      reloadNow = watching.reload;
+      return () => {
+        reloadNow = () => {};
+        watching.stop();
+      };
     },
+    reload: () => reloadNow(),
   };
 }

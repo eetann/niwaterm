@@ -53,6 +53,7 @@ function App() {
         lineHeight={() => null}
         holdInput={keys.awaiting}
         onHeldKey={keys.heldKey}
+        config={config}
         runAction={(action) => keys.runAction(action)}
         uiRequest={uiRequest}
         onUiRequestTaken={() => uiRequest.set(null)}

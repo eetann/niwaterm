@@ -18,6 +18,7 @@ import { hostPlatform } from "../host-platform";
 import { CommandPalette } from "../ui/command-palette";
 import { buildPaletteItems, type PaletteItem } from "../ui/command-palette-items";
 import { CommandTemplateDialog } from "../ui/command-template-dialog";
+import { ConfigSummaryDialog } from "../ui/config-summary-dialog";
 import type { AppState } from "./app-state";
 import { WORKSPACES_VIEW_ID } from "./Sidebar";
 
@@ -27,7 +28,8 @@ export type UiRequest =
   | { kind: "commandPalette" }
   | { kind: "pickBoardPhase"; boardId: string }
   | { kind: "moveBoardToWorkspace"; boardId: string }
-  | { kind: "setBoardWorktree"; boardId: string };
+  | { kind: "setBoardWorktree"; boardId: string }
+  | { kind: "showConfig" };
 
 type PaletteAction = Exclude<KeybindAction, "command-palette">;
 
@@ -89,6 +91,7 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
   const picker = signal<Picker | null>(null);
   const paletteOpen = signal(false);
   const templateDialog = signal<OpenTemplate | null>(null);
+  const configOpen = signal(false);
 
   /** Boardの表示名（サイドバーと同じ）・所属ワークスペース */
   const boardInfo = (boardId: string) => {
@@ -280,6 +283,9 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
       case "setBoardWorktree":
         openWorktreePrompt(request.boardId);
         return;
+      case "showConfig":
+        if (options.config) configOpen.set(true);
+        return;
     }
   };
 
@@ -333,6 +339,17 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
             modKeyLabel={hostPlatform() === "darwin" ? "Cmd" : "Ctrl"}
             onSubmit={submitTemplate}
             onCancel={closeTemplate}
+          />
+        )}
+      </If>
+      <If when={configOpen() ? options.config : null}>
+        {(config) => (
+          <ConfigSummaryDialog
+            summary={() => config().summary()}
+            onClose={() => {
+              configOpen.set(false);
+              refocus();
+            }}
           />
         )}
       </If>

@@ -17,7 +17,14 @@ export interface UserConfigOptions {
 }
 
 /** 設定ファイルを読み、変更を見張る。返す関数で見張りをやめる */
-export function watchUserConfig(options: UserConfigOptions): () => void {
+export interface UserConfigWatch {
+  /** 見張りをやめる */
+  stop(): void;
+  /** 変化を待たずに今すぐ読み直す */
+  reload(): void;
+}
+
+export function watchUserConfig(options: UserConfigOptions): UserConfigWatch {
   const vm = createConfigVm(options.entry, options.packageEntry, options.host);
   let watcher: ConfigWatcher | undefined;
   // 読めなかったときも前に読めたファイルを見張り続ける。直した保存を拾うため
@@ -50,8 +57,11 @@ export function watchUserConfig(options: UserConfigOptions): () => void {
   }
 
   reload();
-  return () => {
-    watcher?.close();
-    vm.dispose();
+  return {
+    stop() {
+      watcher?.close();
+      vm.dispose();
+    },
+    reload,
   };
 }

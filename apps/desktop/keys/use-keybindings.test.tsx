@@ -160,3 +160,13 @@ test("ワークスペースを足すと、Boardの移動先に選べて移せる
   expect(app.shows("label:候補")).toBe(false);
   expect(app.shows("text:boards:2+0")).toBe(true);
 });
+
+test("パレットから今効いている設定の一覧を開き、Escapeで閉じる", async () => {
+  const app = await open("./fixtures/keys.tsx", { width: 800, height: 600 });
+  await runFromPalette(app, "Show Settings");
+  expect(app.shows("label:設定")).toBe(true);
+  expect(app.shows("text:appearance")).toBe(true);
+  await app.keyboard.press("escape");
+  await app.wait(50);
+  expect(app.shows("label:設定")).toBe(false);
+});

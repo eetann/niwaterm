@@ -27,6 +27,8 @@ export interface CommandTarget {
   quit(): void;
   /** フォーカス中のウィンドウに入力欄・候補の一覧・コマンドパレットを開く */
   openUi(request: UiRequest): void;
+  /** 設定ファイルを今すぐ読み直す */
+  reloadConfig(): void;
   /** 新しいウィンドウを開く */
   newWindow(): void;
   /** フォーカス中のウィンドウを閉じる（メインウィンドウならアプリを終える） */
@@ -185,6 +187,12 @@ export function runTileCommand(command: TileCommand, target: CommandTarget): voi
       return;
     case "newWindow":
       target.newWindow();
+      return;
+    case "reloadConfig":
+      target.reloadConfig();
+      return;
+    case "showConfig":
+      target.openUi({ kind: "showConfig" });
       return;
     // 検索して選ぶパレットからは誤爆しやすいので、OSの閉じるボタンと違い確かめる
     case "closeWindow":
