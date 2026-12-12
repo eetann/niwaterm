@@ -1,4 +1,4 @@
-// nsh版のアプリがCLIへ答えるハンドラー。ウィンドウは1つだけで、スクリーンショットなど
+// nsh版のアプリがCLIへ答えるハンドラー。スクリーンショットなど
 // まだ無い機能は「使えない」と答える。
 
 import { createIpcHandler, type IpcHandler } from "../../../src/core/ipc-handler";
@@ -7,6 +7,7 @@ import type { WorkspaceManager } from "../../../src/core/workspace-manager";
 import { hoverButtonContextOf } from "../../../src/core/tab-context";
 import type { StatusBarOps } from "../../../src/core/ipc-handler";
 import type { AppConfig } from "../config/app-config";
+import type { WindowManager } from "../layout/app-state";
 import { createLayoutSource } from "../config/project-config";
 import { createNshBrowserBridge } from "../browser/browser-bridge";
 
@@ -15,19 +16,21 @@ const UNAVAILABLE = { ok: false as const, error: "not available in this build ye
 export interface AppIpcOptions {
   appVariant: string;
   pid: number;
-  workspaceManager: WorkspaceManager;
+  /** idで持ち主のウィンドウへ振り分けるWindowManager */
+  windowManager: WindowManager;
   config: AppConfig;
   statusBarOps: StatusBarOps;
 }
 
 export function createAppIpcHandler(options: AppIpcOptions): IpcHandler {
-  const { workspaceManager, config } = options;
+  const { windowManager, config } = options;
+  const workspaceManager: WorkspaceManager = windowManager;
   const windowOps: WindowOps = {
-    newWindow: () => null,
-    closeWindow: () => false,
-    listWindows: () => [],
-    windowIdOfTab: () => null,
-    managerOf: () => workspaceManager,
+    newWindow: (cwd) => windowManager.newWindow(cwd),
+    closeWindow: (windowId) => windowManager.closeWindow(windowId),
+    listWindows: () => windowManager.listWindows(),
+    windowIdOfTab: (tabId) => windowManager.windowIdOfTab(tabId),
+    managerOf: (windowId) => windowManager.managerOf(windowId),
   };
   return createIpcHandler({
     appVariant: options.appVariant,

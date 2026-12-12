@@ -1,17 +1,17 @@
-// アプリのレイアウト（Workspace・Board・Tile・Tab）の状態。モデルはコアのWorkspaceManagerが持ち、
-// ここは端末セッションの作り方を渡し、描画に要る形（`LayoutView`）をsignalで配る。
+// アプリのレイアウト（Window・Workspace・Board・Tile・Tab）の状態。モデルはコアのWindowManagerが持ち、
+// ここは端末セッションの作り方を渡し、ウィンドウごとに描画に要る形（`LayoutView`）をsignalで配る。
 
-import { signal } from "nsh";
+import { signal, type Signal } from "nsh";
 import type { PersistedState } from "../../../src/core/persistence";
 import type { PopupCaptureFiles, PopupRenderState } from "../../../src/core/popup";
 import type { CreateTerminalSession } from "../../../src/core/terminal-session";
 import type { TabId, TileId, TileNode } from "../../../src/core/tile-layout";
-import {
-  createWorkspaceManager,
-  type AppRenderState,
-  type PendingSpawnLayout,
-  type WorkspaceManager,
-  type WorkspaceManagerOptions,
+import { createWindowManager, type WindowId } from "../../../src/core/window-manager";
+import type {
+  AppRenderState,
+  PendingSpawnLayout,
+  WorkspaceManager,
+  WorkspaceManagerOptions,
 } from "../../../src/core/workspace-manager";
 import { hostPlatform } from "../host-platform";
 import { createNshSession, type NshTerminalRenderState } from "../terminal/session";
@@ -62,6 +62,12 @@ function toView(state: AppRenderState): LayoutView {
   };
 }
 
+export type WindowManager = ReturnType<typeof createWindowManager>;
+
+/**
+ * アプリ全体、またはウィンドウ1枚の状態。アプリ全体のもの（createAppStateの返り値）は、managerが
+ * idで持ち主のウィンドウへ振り分けるWindowManagerで、viewはフォーカス中のウィンドウのもの
+ */
 export interface AppState {
   manager: WorkspaceManager;
   view: () => LayoutView;
@@ -70,6 +76,17 @@ export interface AppState {
   /** モデルが変わるたびに増える（描画に出ない変化、タブのcwdなども含む）。ステータスバーの評価し直しに使う */
   revision: () => number;
   dispose(): void;
+}
+
+/** アプリ全体の状態。ウィンドウの一覧と、ウィンドウごとの状態を持つ */
+export interface AppStates extends AppState {
+  manager: WindowManager;
+  /** 開いているウィンドウ。先頭がメインウィンドウ（状態を保存する方） */
+  windows: () => WindowId[];
+  /** ウィンドウ1枚の状態。BoardViewへ渡す */
+  forWindow(windowId: WindowId): AppState;
+  /** フォーカスがOSウィンドウ`windowId`へ移った（id省略時の操作対象がこのウィンドウになる） */
+  focusWindow(windowId: WindowId): void;
 }
 
 export interface AppStateOptions {
@@ -93,45 +110,63 @@ export interface AppStateOptions {
   restoreFrom?: PersistedState | null;
   /** 状態を保存する。省略時（前回の状態を読めなかったときなど）は保存しない */
   persist?: (state: PersistedState) => void;
-  /** ウィンドウにフォーカスがあるか。あるあいだは画面に出ているタブのベルの印を既読として消す */
-  isWindowFocused?: () => boolean;
+  /** OSウィンドウにフォーカスがあるか。あるあいだは画面に出ているタブのベルの印を既読として消す */
+  isWindowFocused?: (windowId: WindowId) => boolean;
 }
 
-export function createAppState(options: AppStateOptions): AppState {
-  let scheduled = false;
+const EMPTY_VIEW: LayoutView = {
+  layout: null,
+  focusedTileId: null,
+  zoomedTileId: null,
+  tabNames: {},
+  bellTabIds: [],
+  autoZoomTabIds: [],
+  popup: null,
+  browserUrls: {},
+  sessionIds: {},
+  pending: [],
+};
+
+const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+export function createAppState(options: AppStateOptions): AppStates {
   const revision = signal(0);
   let disposed = false;
-  const view = signal<LayoutView>(
-    {
-      layout: null,
-      focusedTileId: null,
-      zoomedTileId: null,
-      tabNames: {},
-      bellTabIds: [],
-      autoZoomTabIds: [],
-      popup: null,
-      browserUrls: {},
-      sessionIds: {},
-      pending: [],
-    },
-    { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) },
-  );
+  const views = new Map<WindowId, Signal<LayoutView>>();
+  const windows = signal<WindowId[]>([]);
+  const focusedWindow = signal<WindowId>("");
+  const forWindowCache = new Map<WindowId, AppState>();
 
-  // 出力のたびに呼ばれるので、まとめて1回だけ組み立て直す
-  function scheduleRefresh(): void {
+  // 出力のたびに呼ばれるので、ウィンドウごとにまとめて1回だけ組み立て直す
+  const dirty = new Set<WindowId>();
+  let scheduled = false;
+  function scheduleRefresh(windowId: WindowId): void {
     // 閉じた後のPTYの終了などで呼ばれても、片付けたモデルには触らない
     if (disposed) return;
     schedulePersist();
+    dirty.add(windowId);
     if (scheduled) return;
     scheduled = true;
     queueMicrotask(() => {
       scheduled = false;
       if (disposed) return;
-      // 描き直すたびに拾うことで、タブ・Board・ワークスペースの切り替えのどれでも取りこぼさない
-      if (options.isWindowFocused?.()) manager.clearBellOnVisibleTabs();
-      view.set(toView(manager.snapshot()));
+      for (const id of dirty) refreshNow(id);
+      dirty.clear();
       revision.update((n) => n + 1);
     });
+  }
+  /** `clearBells`はfalseにすると見えているタブのベルの印を消さない（作っている最中の1回目。呼び出し元の準備がまだ） */
+  function refreshNow(windowId: WindowId, clearBells = true): void {
+    const view = views.get(windowId);
+    if (!view || !manager.hasWindow(windowId)) return;
+    // 描き直すたびに拾うことで、タブ・Board・ワークスペースの切り替えのどれでも取りこぼさない
+    if (clearBells && options.isWindowFocused?.(windowId))
+      manager.managerOf(windowId).clearBellOnVisibleTabs();
+    const snap = manager.snapshotOf(windowId);
+    if (snap) view.set(toView(snap));
+  }
+  function refreshAll(): void {
+    for (const id of views.keys()) scheduleRefresh(id);
   }
 
   // 保存は500msでまとめる（分割の比率のドラッグなどで書き込みが続かないように）
@@ -140,7 +175,9 @@ export function createAppState(options: AppStateOptions): AppState {
     if (persistTimer !== null) clearTimeout(persistTimer);
     persistTimer = null;
     try {
-      options.persist?.(manager.serializeForPersistence());
+      // メインウィンドウを閉じた後は、一時ウィンドウの中身で上書きしない
+      const state = manager.persistentState();
+      if (state) options.persist?.(state);
     } catch (err) {
       console.error(`[layout] 状態を保存できませんでした: ${String(err)}`);
     }
@@ -150,23 +187,63 @@ export function createAppState(options: AppStateOptions): AppState {
     persistTimer = setTimeout(persistNow, 500);
   }
 
-  const manager = createWorkspaceManager({
+  function addWindow(windowId: WindowId): void {
+    if (views.has(windowId)) return;
+    views.set(windowId, signal<LayoutView>(EMPTY_VIEW, { equals: sameJson }));
+    windows.set([...windows(), windowId]);
+  }
+
+  const manager = createWindowManager({
     initialCols: 80,
     initialRows: 24,
     onDirty: scheduleRefresh,
     restoreFrom: options.restoreFrom ?? null,
-    onAllWorkspacesClosed: options.onAllWorkspacesClosed,
+    onWindowOpened: (windowId) => {
+      addWindow(windowId);
+      focusedWindow.set(windowId);
+    },
+    onWindowClosed: (windowId) => {
+      views.delete(windowId);
+      forWindowCache.delete(windowId);
+      windows.set(windows().filter((id) => id !== windowId));
+      focusedWindow.set(manager.getFocusedWindowId());
+    },
+    onAllWindowsClosed: options.onAllWorkspacesClosed,
     ...options.configured,
     popupCaptureFiles: options.popupCaptureFiles,
     createSession: options.createSession ?? ((opts) => createNshSession(opts)),
     platform: hostPlatform(),
   });
-  view.set(toView(manager.snapshot()));
+  addWindow(manager.mainWindowId);
+  focusedWindow.set(manager.mainWindowId);
+  refreshNow(manager.mainWindowId, false);
+
+  function forWindow(windowId: WindowId): AppState {
+    const cached = forWindowCache.get(windowId);
+    if (cached) return cached;
+    const state: AppState = {
+      manager: manager.managerOf(windowId),
+      view: () => views.get(windowId)?.() ?? EMPTY_VIEW,
+      refresh: () => scheduleRefresh(windowId),
+      revision,
+      // ウィンドウを閉じるのはmanager.closeWindowで、アプリ全体の片付けはcreateAppStateの返り値が行う
+      dispose: () => {},
+    };
+    forWindowCache.set(windowId, state);
+    return state;
+  }
 
   return {
     manager,
-    view,
-    refresh: scheduleRefresh,
+    view: () => views.get(focusedWindow())?.() ?? EMPTY_VIEW,
+    windows,
+    forWindow,
+    focusWindow(windowId) {
+      manager.setFocusedWindow(windowId);
+      focusedWindow.set(manager.getFocusedWindowId());
+      scheduleRefresh(windowId);
+    },
+    refresh: refreshAll,
     revision,
     dispose() {
       if (disposed) return;

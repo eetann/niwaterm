@@ -196,6 +196,11 @@ export function BoardView(props: BoardViewProps) {
   effect(() => {
     const tabId = props.renameRequest?.();
     if (!tabId) return;
+    // ウィンドウごとにBoardViewがあるので、そのタブを持つウィンドウだけが開く
+    const owns = untracked(
+      () => props.app.manager.hasTab(tabId) || props.app.manager.locateBrowserTab(tabId) !== null,
+    );
+    if (!owns) return;
     untracked(() => {
       renaming.set({ tabId, name: props.app.view().tabNames[tabId] ?? tabId });
       props.renameRequest?.set(null);

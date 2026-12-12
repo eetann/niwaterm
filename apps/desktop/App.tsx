@@ -13,7 +13,7 @@ import { createAppIpcHandler } from "./ipc/app-ipc";
 import { serveIpc } from "./ipc/ipc-server";
 import { useKeybindings } from "./keys/use-keybindings";
 import { hostPlatform } from "./host-platform";
-import { createAppState, type AppState } from "./layout/app-state";
+import { createAppState, type AppState, type AppStates } from "./layout/app-state";
 import { BoardView } from "./layout/BoardView";
 import { popupCaptureFiles } from "./terminal/popup-capture-files";
 import { loadPersistedState, savePersistedState } from "./layout/persistence";
@@ -24,11 +24,8 @@ import type { StatusBarOps } from "../../src/core/ipc-handler";
 
 const variant = AppInfo.variant();
 
-/** OSウィンドウのフォーカス。開いた直後は前面に出るのでフォーカスがある状態から始める */
-const windowFocus = {
-  focused: true,
-  listeners: new Set<(focused: boolean) => void>(),
-};
+/** フォーカスのあるOSウィンドウ。メインウィンドウは開いた直後に前面へ出るので、入れた状態から始める */
+const focusedWindows = new Set<string>(["main"]);
 
 /** UIの配色を設定の`appearance`へ追従させる */
 function useAppTheme(config: AppConfig): void {
@@ -44,7 +41,7 @@ function useAppTheme(config: AppConfig): void {
 }
 
 /** CLI（niwa）からの接続を受ける。アプリを閉じるとソケットと`bridge-port`を消す */
-function useIpcServer(app: AppState, config: AppConfig, statusBarOps: StatusBarOps): void {
+function useIpcServer(app: AppStates, config: AppConfig, statusBarOps: StatusBarOps): void {
   const log = (message: string) => console.log(`[ipc] ${message}`);
   try {
     const serving = serveIpc({
@@ -53,7 +50,7 @@ function useIpcServer(app: AppState, config: AppConfig, statusBarOps: StatusBarO
       handler: createAppIpcHandler({
         appVariant: variant,
         pid: AppInfo.pid(),
-        workspaceManager: app.manager,
+        windowManager: app.manager,
         config,
         statusBarOps,
       }),
@@ -98,7 +95,8 @@ function App() {
   const app = createAppState({
     restoreFrom: persisted.kind === "restored" ? persisted.state : null,
     persist: persisted.kind === "unreadable" ? undefined : (state) => savePersistedState(state),
-    isWindowFocused: () => windowFocus.focused,
+    isWindowFocused: (windowId) =>
+      focusedWindows.has(windowId === app.manager.mainWindowId ? "main" : windowId),
     popupCaptureFiles,
     configured: {
       getDefaultShell: () => resolved()?.defaultShell,
@@ -154,58 +152,69 @@ function App() {
   useAppTheme(appConfig);
   const statusBar = useStatusBar(app, appConfig, () => AppInfo.homeDir());
   useIpcServer(app, appConfig, statusBar.ops);
+  const quit = () => {
+    app.dispose();
+    exit(0);
+  };
   const renameRequest = signal<string | null>(null);
   const keys = useKeybindings(
     app,
     appConfig,
-    () => {
-      app.dispose();
-      exit(0);
-    },
+    () => quit(),
     (tabId) => renameRequest.set(tabId),
     statusBar.ops,
   );
-  const onFocusChange = (focused: boolean) => {
-    // 戻ったら、見えているタブのベルの印を消すために描き直す
-    if (focused) app.refresh();
-    else keys.reset();
+  const onFocusChange = (windowId: string, focused: boolean) => {
+    const key = windowId === app.manager.mainWindowId ? "main" : windowId;
+    if (focused) {
+      focusedWindows.add(key);
+      // id省略の操作（CLI・キーバインド）の対象をこのウィンドウにし、見えているタブのベルの印を消す
+      app.focusWindow(windowId);
+    } else {
+      focusedWindows.delete(key);
+      keys.reset();
+    }
   };
-  windowFocus.listeners.add(onFocusChange);
-  cleanup(() => windowFocus.listeners.delete(onFocusChange));
   const ready = useStartupLayouts(app, appConfig);
   const appearance = appConfig.appearance;
   return (
-    <View class="flex-1 bg-background">
-      <View class="flex-1">
-        <If when={ready()}>
-          {() => (
-            <BoardView
-              app={app}
-              fontSize={() => appearance().fontSize}
-              lineHeight={() => appearance().lineHeight}
-              holdInput={keys.awaiting}
-              shellProfiles={() => appConfig.resolved().shellProfiles}
-              config={appConfig}
-              renameRequest={renameRequest}
-              onHeldKey={keys.heldKey}
-            />
-          )}
-        </If>
-      </View>
-      <StatusBar state={statusBar} mode={() => (keys.awaiting() ? "prefix" : "normal")} />
-    </View>
+    <Each of={app.windows()}>
+      {(windowId) => (
+        <Window
+          // メインウィンドウのidは固定にし、nshが覚える位置と大きさを次の起動へ引き継ぐ
+          id={windowId() === app.manager.mainWindowId ? "main" : windowId()}
+          title={variant}
+          onFocusChange={(e) => onFocusChange(windowId(), e.focused)}
+          onOpenChange={(e) => {
+            if (e.open) return;
+            // メインウィンドウを閉じたら、状態を保存して終える。一時ウィンドウは中身ごと捨てる
+            if (windowId() === app.manager.mainWindowId) quit();
+            else app.manager.closeWindow(windowId());
+          }}
+        >
+          <View class="flex-1 bg-background">
+            <View class="flex-1">
+              <If when={ready()}>
+                {() => (
+                  <BoardView
+                    app={app.forWindow(windowId())}
+                    fontSize={() => appearance().fontSize}
+                    lineHeight={() => appearance().lineHeight}
+                    holdInput={keys.awaiting}
+                    shellProfiles={() => appConfig.resolved().shellProfiles}
+                    config={appConfig}
+                    renameRequest={renameRequest}
+                    onHeldKey={keys.heldKey}
+                  />
+                )}
+              </If>
+            </View>
+            <StatusBar state={statusBar} mode={() => (keys.awaiting() ? "prefix" : "normal")} />
+          </View>
+        </Window>
+      )}
+    </Each>
   );
 }
 
-mount(() => (
-  <Window
-    id="main"
-    title={variant}
-    onFocusChange={(e) => {
-      windowFocus.focused = e.focused;
-      for (const listener of windowFocus.listeners) listener(e.focused);
-    }}
-  >
-    <App />
-  </Window>
-));
+mount(() => <App />);
