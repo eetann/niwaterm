@@ -384,6 +384,17 @@ impl Terminal {
         encode_paste(text, self.dec_mode(2004))
     }
 
+    /// アプリがOSC 22で指定したマウスポインタの形（GhosttyMouseShapeの値。0がdefault、8がtext）。
+    /// 指定が無ければtext
+    pub fn mouse_shape(&self) -> u32 {
+        let mut shape: std::ffi::c_int = 8;
+        if self.get(ffi::DATA_MOUSE_SHAPE, &mut shape) {
+            shape.max(0) as u32
+        } else {
+            8
+        }
+    }
+
     /// アプリがマウスのトラッキング（DEC 9・1000・1002・1003）を有効にしているか。
     /// 有効な間のクリック・ドラッグ・ホイールはアプリへ送り、選択やスクロールには使わない
     pub fn mouse_tracking(&self) -> bool {

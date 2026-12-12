@@ -845,6 +845,18 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
                 .flex_1()
                 .overflow_hidden()
                 .on_layout(on_layout)
+                .cursor({
+                    let session = session.clone();
+                    move || {
+                        rev.get();
+                        let shape = session
+                            .try_borrow()
+                            .ok()
+                            .and_then(|s| s.as_ref().map(|s| s.term.mouse_shape()))
+                            .unwrap_or(8);
+                        mouse::cursor(shape)
+                    }
+                })
                 .on_wheel(on_wheel)
                 .on_press_down(on_press_down)
                 .on_mouse_move(on_mouse_move)
@@ -878,8 +890,9 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
 /// OSC 8のリンクのうち開いてよいもの。アプリが出力したリンクから任意のスキーム
 /// （file:や独自スキームのハンドラ）を起動させない
 fn is_openable_link(uri: &str) -> bool {
-    uri.split_once(':')
-        .is_some_and(|(scheme, _)| ["http", "https", "mailto"].contains(&scheme.to_ascii_lowercase().as_str()))
+    uri.split_once(':').is_some_and(|(scheme, _)| {
+        ["http", "https", "mailto"].contains(&scheme.to_ascii_lowercase().as_str())
+    })
 }
 
 #[cfg(test)]

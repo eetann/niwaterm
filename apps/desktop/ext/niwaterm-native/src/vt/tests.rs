@@ -718,3 +718,13 @@ fn anchor_outlives_terminal() {
     drop(t);
     drop(anchor);
 }
+
+#[test]
+fn osc22_sets_mouse_shape() {
+    let (mut t, _) = term(80, 24);
+    assert_eq!(t.mouse_shape(), 8);
+    t.write(b"\x1b]22;pointer\x1b\\");
+    assert_eq!(t.mouse_shape(), 3);
+    t.write(b"\x1b]22;\x1b\\");
+    assert_eq!(t.mouse_shape(), 8);
+}

@@ -40,6 +40,40 @@ pub(super) fn wheel_lines(delta: &WheelDelta, line_height: f32, carry: &mut f32)
     whole as i32
 }
 
+/// OSC 22のマウスポインタの形（GhosttyMouseShapeの値）を、nshのポインタへ写す。
+/// nshに無い形は近いものにする
+pub(super) fn cursor(shape: u32) -> Cursor {
+    match shape {
+        2 => Cursor::Help,
+        3 => Cursor::Pointer,
+        4 => Cursor::Progress,
+        5 => Cursor::Wait,
+        6 | 7 => Cursor::Crosshair,
+        8 | 9 => Cursor::Text,
+        12 | 17 => Cursor::Move,
+        13 | 14 => Cursor::NotAllowed,
+        15 => Cursor::Grab,
+        16 => Cursor::Grabbing,
+        18 => Cursor::ColResize,
+        19 => Cursor::RowResize,
+        20 => Cursor::NResize,
+        21 => Cursor::EResize,
+        22 => Cursor::SResize,
+        23 => Cursor::WResize,
+        24 => Cursor::NeResize,
+        25 => Cursor::NwResize,
+        26 => Cursor::SeResize,
+        27 => Cursor::SwResize,
+        28 => Cursor::EwResize,
+        29 => Cursor::NsResize,
+        30 => Cursor::NeswResize,
+        31 => Cursor::NwseResize,
+        32 => Cursor::ZoomIn,
+        33 => Cursor::ZoomOut,
+        _ => Cursor::Default,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
