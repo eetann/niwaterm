@@ -20,6 +20,15 @@
   "overrides": [
     {
       "files": [
+        "apps/desktop/**/*.tsx"
+      ],
+      "globals": {
+        "If": "readonly",
+        "Each": "readonly"
+      }
+    },
+    {
+      "files": [
         "**/*.test.ts",
         "**/*.test.tsx"
       ],

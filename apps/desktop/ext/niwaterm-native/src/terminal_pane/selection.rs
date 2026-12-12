@@ -6,7 +6,7 @@ pub(super) type Pos = (u16, u64);
 
 /// ドラッグで広げる単位。ダブルクリックで単語、トリプルクリックで行
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Unit {
+pub(crate) enum Unit {
     Cell,
     Word,
     Line,

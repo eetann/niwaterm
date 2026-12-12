@@ -186,8 +186,9 @@ fn refuses_socket_of_live_process_and_replaces_stale_one() {
     assert!(err.contains("already in use"), "{err}");
     first.close();
 
-    // 強制終了で残ったソケットファイル（誰も待ち受けていない）は消して使い直す
-    drop(super::listener::Listener::bind_unix(&sock).unwrap());
+    // 強制終了で残ったソケットファイル（誰も待ち受けていない）は消して使い直す。
+    // 待ち受けを作って閉じる形にすると、並行するPTYのテストが起動する子へ一瞬受け継がれて生きて見える
+    std::fs::write(&sock, b"").unwrap();
     assert!(sock.exists());
     let mut second = IpcServer::new(path, false).unwrap();
     second.close();

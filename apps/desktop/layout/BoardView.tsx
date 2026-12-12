@@ -1,0 +1,108 @@
+// アクティブなBoardのタイルを描く。分割は比率どおりに並べ、タイルにはタブバーと、
+// アクティブなタブの端末を置く。
+
+import { computed, Text, View } from "nsh";
+import { TerminalPane } from "niwaterm-native";
+import type { TabId, TileLeaf, TileNode } from "../../../src/core/tile-layout";
+import type { AppState } from "./app-state";
+
+interface BoardViewProps {
+  app: AppState;
+  fontSize: () => number | null;
+}
+
+function findLeaf(node: TileNode, tileId: string): TileLeaf | null {
+  if (node.kind === "leaf") return node.id === tileId ? node : null;
+  return findLeaf(node.first, tileId) ?? findLeaf(node.second, tileId);
+}
+
+function TabBar(props: { app: AppState; tile: TileLeaf }) {
+  const { app, tile } = props;
+  return (
+    <View class="flex-row h-6 bg-muted">
+      <Each of={tile.tabIds}>
+        {(tabId) => {
+          const active = tabId() === tile.activeTabId;
+          return (
+            <View
+              class={
+                active
+                  ? "px-3 justify-center bg-background border-t-2 border-primary"
+                  : "px-3 justify-center"
+              }
+              onPress={() => app.manager.switchTab(tile.id, tabId())}
+            >
+              <Text class={active ? "text-xs text-foreground" : "text-xs text-muted-foreground"}>
+                {app.view().tabNames[tabId()] ?? tabId()}
+              </Text>
+            </View>
+          );
+        }}
+      </Each>
+    </View>
+  );
+}
+
+function TileView(props: BoardViewProps & { tile: TileLeaf }) {
+  const { app, tile } = props;
+  const tabId: TabId = tile.activeTabId;
+  const focused = computed(() => app.view().focusedTileId === tile.id);
+  // セッションが起動したら（番号が変わったら）端末の部品を作り直す
+  const sessionKey = computed(() => app.view().sessionIds[tabId] ?? 0);
+  return (
+    <View class={focused() ? "flex-1 border border-primary" : "flex-1 border border-border"}>
+      <TabBar app={app} tile={tile} />
+      <Each of={[sessionKey()]}>
+        {(id) => (
+          <TerminalPane
+            session={id() === 0 ? null : id()}
+            fontSize={props.fontSize()}
+            focus={focused()}
+            onResize={(e) =>
+              app.manager.handleResize(tabId, e.cols, e.rows, e.cellWidth, e.cellHeight)
+            }
+            onFocus={() => {
+              if (app.manager.getFocusedTileId() !== tile.id) app.manager.focusTile(tile.id);
+            }}
+          />
+        )}
+      </Each>
+    </View>
+  );
+}
+
+function NodeView(props: BoardViewProps & { node: TileNode }) {
+  const { node } = props;
+  if (node.kind === "leaf") return <TileView {...props} tile={node} />;
+  const row = node.direction === "row";
+  return (
+    <View class="flex-1" style={{ flexDirection: row ? "row" : "column", gap: 4 }}>
+      <View style={{ flexGrow: node.ratio, flexShrink: 1, flexBasis: 0 }}>
+        <NodeView {...props} node={node.first} />
+      </View>
+      <View style={{ flexGrow: 1 - node.ratio, flexShrink: 1, flexBasis: 0 }}>
+        <NodeView {...props} node={node.second} />
+      </View>
+    </View>
+  );
+}
+
+export function BoardView(props: BoardViewProps) {
+  // タイルの木が変わったときだけ組み直す（出力やフォーカスの移動では作り直さない）
+  const tree = computed(
+    () => {
+      const v = props.app.view();
+      if (!v.layout) return null;
+      if (v.zoomedTileId) return findLeaf(v.layout, v.zoomedTileId) ?? v.layout;
+      return v.layout;
+    },
+    { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) },
+  );
+  return (
+    <View class="flex-1">
+      <Each of={[tree()]}>
+        {(node) => <If when={node()}>{(n) => <NodeView {...props} node={n()} />}</If>}
+      </Each>
+    </View>
+  );
+}

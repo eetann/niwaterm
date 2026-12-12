@@ -5,6 +5,7 @@ mod config_vm;
 mod ipc_server;
 mod paths;
 pub mod pty;
+mod session;
 mod terminal_pane;
 pub mod vt;
 
@@ -17,6 +18,7 @@ fn native(registry: &mut Registry) {
         .class::<config_vm::ConfigVm>()
         .class::<config_vm::ConfigWatcher>()
         .class::<ipc_server::IpcServer>()
+        .class::<session::TermSession>()
         .module::<AppInfo>();
 }
 

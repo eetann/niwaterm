@@ -1,28 +1,20 @@
-// nsh版のアプリがCLIへ答えるハンドラー。レイアウト（Workspace・Board・Tile・Tab）をまだ
-// 持たないため、タブを扱う問い合わせには空のワークスペースとして答え、ブラウザ・ステータスバーなど
-// 無い機能は「使えない」と答える。
+// nsh版のアプリがCLIへ答えるハンドラー。ウィンドウは1つだけで、ブラウザ・ステータスバーなど
+// まだ無い機能は「使えない」と答える。
 
 import { createIpcHandler, type IpcHandler } from "../../../src/core/ipc-handler";
 import type { WindowOps } from "../../../src/core/window-manager";
-import { createWorkspaceManager } from "../../../src/core/workspace-manager";
+import type { WorkspaceManager } from "../../../src/core/workspace-manager";
 
 const UNAVAILABLE = { ok: false as const, error: "not available in this build yet" };
 
 export interface AppIpcOptions {
   appVariant: string;
   pid: number;
+  workspaceManager: WorkspaceManager;
 }
 
 export function createAppIpcHandler(options: AppIpcOptions): IpcHandler {
-  const workspaceManager = createWorkspaceManager({
-    initialCols: 80,
-    initialRows: 24,
-    onDirty: () => {},
-    onAllWorkspacesClosed: () => {},
-    createSession: () => {
-      throw new Error("terminal tabs are not available in this build yet");
-    },
-  });
+  const { workspaceManager } = options;
   const windowOps: WindowOps = {
     newWindow: () => null,
     closeWindow: () => false,

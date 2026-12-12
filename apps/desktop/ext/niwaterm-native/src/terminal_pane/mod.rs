@@ -1,37 +1,51 @@
-//! ターミナル1枚の部品。PTYの出力をlibghostty-vtのエミュレータ（`vt`）へ流し、ビューポートの`Frame`を
+//! ターミナル1枚の部品。端末セッション（`crate::session`）のビューポートの`Frame`を
 //! Canvasへ自前で描く（`paint`）。nsh-baseの`Terminal`は行をテキストとして並べるため、ZWJ連結の
 //! 絵文字・行の高さいっぱいの罫線とブロック要素・テーマの色・カーソルの形を満たせない。
 //!
 //! 文字の入力はIMEのため、カーソルの位置に置いた見えないテキスト欄で受ける。
+//! 部品の大きさに入る桁数・行数は`onResize`で知らせ、セッションの大きさはアプリ側（Board）が合わせる。
 
 mod keys;
 mod mouse;
 mod paint;
 mod scrollbar;
-mod selection;
+pub(crate) mod selection;
 
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
     rc::Rc,
-    sync::{Arc, Mutex},
 };
 
 use nsh_core::{element::input, keymap::When, prelude::*};
 
-use crate::pty::{self, Pty, PtyCommand, PtyEvent, PtySize};
+use crate::session::{Drag, Selected, Session};
 use crate::vt::{self, Scroll};
-use selection::{Pos, Unit};
+use selection::Pos;
+use selection::Unit;
 
 /// The props of [`TerminalPane`].
 #[derive(Debug, Clone, PartialEq, Props)]
 pub struct TerminalPaneProps {
-    /// 起動するコマンドライン（空白区切り）。省略時はOSの既定のシェル
-    pub command: Prop<Option<SharedString>>,
+    /// 描く端末セッションの番号（`TermSession.id()`）。起動前はnullで、大きさの知らせだけを出す。
+    /// 部品を作ったときの値を使い続けるので、変えるときは部品ごと作り直す
+    pub session: Prop<Option<f64>>,
     /// フォントの大きさ（ポイント）。省略時は13
     pub font_size: Prop<Option<f32>>,
     /// 行の高さ（ポイント）。省略時はフォントの大きさに合わせて決める（13のとき18）
     pub line_height: Prop<Option<f32>>,
+    /// trueのあいだ入力を受け取る（フォーカス中のタイル）。trueになったら入力欄へフォーカスを移す
+    pub focus: Prop<bool>,
+}
+
+/// The events of a [`TerminalPane`].
+#[derive(Debug, Clone, PartialEq, Event)]
+pub enum TerminalPaneEvent {
+    /// 部品の大きさに入る桁数・行数と、セルの寸法（ピクセル単位の報告に使う）が変わった。
+    /// アプリ側はこれでセッションを起動する・大きさを合わせる
+    #[args(cols, rows, cellWidth, cellHeight)]
+    Resize(f64, f64, f64, f64),
+    /// 入力を受け取るようになった（クリック・フォーカスの移動）
+    Focus,
 }
 
 #[cfg(windows)]
@@ -78,107 +92,7 @@ impl Dims {
         (cols, rows, cell)
     }
 }
-const SCROLLBACK: u64 = 10_000;
-/// libghostty-vtのコールバックから受け取った出来事を、`write`の後でまとめて処理するための入れ物
-type EventQueue = Arc<Mutex<Vec<vt::Event>>>;
-
-fn new_terminal(cols: u16, rows: u16) -> Result<(vt::Terminal, EventQueue), String> {
-    let queue: EventQueue = Arc::default();
-    let sink = queue.clone();
-    let term = vt::Terminal::new(cols, rows, SCROLLBACK, move |e| {
-        sink.lock().unwrap_or_else(|e| e.into_inner()).push(e);
-    })?;
-    Ok((term, queue))
-}
-
-fn take_events(queue: &EventQueue) -> Vec<vt::Event> {
-    std::mem::take(&mut *queue.lock().unwrap_or_else(|e| e.into_inner()))
-}
-
-/// PTYを起動し、出力をUIのスレッドの`on_output`へ流す。
-/// PTYの読み取りスレッドからはチャネルへ送るだけにし、UIのスレッドでまとめて受け取る
-fn spawn_pty(
-    command: Option<SharedString>,
-    size: PtySize,
-    mut on_output: impl FnMut(&[u8]) + 'static,
-) -> Result<Pty, String> {
-    let argv = pty::shell_command(command.as_deref(), cfg!(windows));
-    let env = pty::build_env(
-        std::env::vars_os(),
-        &argv,
-        "xterm-256color",
-        &crate::ipc_server::cli_connection_env(),
-        &pty::process_env_context(),
-    );
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
-    let pty = Pty::spawn(
-        PtyCommand {
-            argv,
-            cwd: None,
-            env,
-            size,
-        },
-        move |event| {
-            if let PtyEvent::Output(data) = event {
-                let _ = tx.send(data);
-            }
-        },
-    )
-    .map_err(|e| e.to_string())?;
-    spawn(async move {
-        while let Some(first) = rx.recv().await {
-            // 溜まっている分をまとめて1回で流し込む
-            let mut chunk = first;
-            while let Ok(more) = rx.try_recv() {
-                chunk.extend_from_slice(&more);
-            }
-            on_output(&chunk);
-        }
-    });
-    Ok(pty)
-}
-
-struct Session {
-    term: vt::Terminal,
-    queue: EventQueue,
-    pty: Option<Pty>,
-    selection: Option<Selected>,
-    drag: Option<Drag>,
-    /// Kitty graphicsの画像のdata URI（画像のkeyごと）。画面から消えた画像は捨てる
-    images: HashMap<u64, String>,
-}
-
-/// 選択範囲。両端は内容に付いて動く印なので、出力でスクロールバックが押し出されても
-/// 同じ文字を指し続ける
-struct Selected {
-    start: vt::Anchor,
-    end: vt::Anchor,
-    rectangle: bool,
-    /// 選んだときに代替スクリーンだったか。印は選んだときの画面に付くため、画面が
-    /// 切り替わったら選択を見せない
-    alternate: bool,
-}
-
-/// 選択のドラッグ中の状態
-struct Drag {
-    unit: Unit,
-    /// 押した位置を単位に合わせて広げた範囲
-    origin: (vt::Anchor, vt::Anchor),
-    rectangle: bool,
-}
-
 impl Session {
-    fn new(term: vt::Terminal, queue: EventQueue) -> Self {
-        Self {
-            term,
-            queue,
-            pty: None,
-            selection: None,
-            drag: None,
-            images: HashMap::new(),
-        }
-    }
-
     /// ビューポート上のセル単位の位置（小数）を、画面内に収めた履歴座標にする
     fn history_pos(&self, (col, row): (f32, f32)) -> Pos {
         let (cols, rows) = self.term.size();
@@ -297,21 +211,6 @@ impl Session {
             .collect()
     }
 
-    fn feed(&mut self, data: &[u8]) {
-        self.term.write(data);
-        for e in take_events(&self.queue) {
-            if let vt::Event::WritePty(bytes) = e
-                && let Some(p) = &self.pty
-            {
-                p.write(&bytes);
-            }
-        }
-    }
-
-    fn send(&self, data: &str) {
-        self.send_bytes(data.as_bytes());
-    }
-
     /// ビューポートに掛かるKitty graphicsの配置を読み、新しい画像はdata URIにして持っておく
     fn update_images(&mut self) -> Vec<vt::KittyPlacement> {
         let cache = &self.images;
@@ -332,44 +231,16 @@ impl Session {
         let line = frame.lines.get(row.max(0.0) as usize)?;
         line.cells.get(col.max(0.0) as usize)?.hyperlink.clone()
     }
-
-    /// 桁数・行数が変わっていれば端末とPTYへ伝え、変わったかを返す
-    fn fit(&mut self, (cols, rows, cell): (u16, u16, vt::CellSize)) -> bool {
-        if self.term.size() == (cols, rows) {
-            return false;
-        }
-        let _ = self.term.resize(cols, rows, cell);
-        if let Some(p) = &self.pty {
-            let _ = p.resize(PtySize { cols, rows });
-        }
-        true
-    }
-
-    /// 利用者の入力（キー・確定した文字・貼り付け）を送る。遡って見ている間なら最新の行へ戻し、
-    /// 戻したかを返す（呼び出し側が再描画する）
-    fn type_in(&mut self, data: &[u8]) -> bool {
-        self.send_bytes(data);
-        if data.is_empty() || self.term.viewport_pinned() {
-            return false;
-        }
-        self.term.scroll(Scroll::Bottom);
-        true
-    }
-
-    fn send_bytes(&self, data: &[u8]) {
-        if let Some(p) = &self.pty
-            && !data.is_empty()
-        {
-            p.write(data);
-        }
-    }
 }
 
 /// ターミナル1枚。
 #[component]
-pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
-    let command = props.command.get_untracked();
-    let session: Rc<RefCell<Option<Session>>> = Rc::default();
+pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> impl IntoElement {
+    let session: Rc<RefCell<Option<Session>>> = props
+        .session
+        .get_untracked()
+        .and_then(|id| crate::session::get(id as u64))
+        .unwrap_or_default();
     let rev = signal(0u64);
     let focused = signal(false);
     // IMEで変換中の文字。確定するまで端末へは送らず、カーソルの位置に重ねて描く
@@ -378,16 +249,50 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
     let view_size: Rc<Cell<(f32, f32)>> = Rc::default();
     // スクロールバーのつまみを掴んだ位置（つまみの上端からの距離）
     let bar_grab: Rc<Cell<Option<f32>>> = Rc::default();
-    let error = signal(String::new());
     let sink = element_ref();
     let dims = signal(Dims::measure(
         props.font_size.get_untracked(),
         props.line_height.get_untracked(),
     ));
-    // フォントの大きさ・行の高さが変わったら測り直し、桁数・行数を合わせ直す
+    // 最後に知らせた桁数・行数・セルの寸法。同じ大きさを何度も知らせない
+    let reported: Rc<Cell<Option<(u16, u16, vt::CellSize)>>> = Rc::default();
+    let report_size = {
+        let reported = reported.clone();
+        move |grid: (u16, u16, vt::CellSize)| {
+            if reported.get() == Some(grid) {
+                return;
+            }
+            reported.set(Some(grid));
+            let (cols, rows, cell) = grid;
+            cx.emit(TerminalPaneEvent::Resize(
+                f64::from(cols),
+                f64::from(rows),
+                f64::from(cell.width),
+                f64::from(cell.height),
+            ));
+        }
+    };
     {
-        let session = session.clone();
+        let want = props.focus;
+        effect(move || {
+            if want.get() {
+                sink.focus();
+            }
+        });
+    }
+    // セッションの中身が変わったら（出力・大きさの変更・閉じた）描き直す
+    if let Some(mut changes) = session.borrow().as_ref().map(Session::subscribe) {
+        spawn(async move {
+            while changes.changed().await.is_ok() {
+                rev.update(|r| *r += 1);
+            }
+            rev.update(|r| *r += 1);
+        });
+    }
+    // フォントの大きさ・行の高さが変わったら測り直し、桁数・行数を知らせ直す
+    {
         let view_size = view_size.clone();
+        let report_size = report_size.clone();
         let (font_size, line_height) = (props.font_size, props.line_height);
         effect(move || {
             let d = Dims::measure(font_size.get(), line_height.get());
@@ -395,9 +300,7 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
                 return;
             }
             dims.set(d);
-            if let Some(s) = session.borrow_mut().as_mut() {
-                s.fit(d.grid(view_size.get()));
-            }
+            report_size(d.grid(view_size.get()));
             rev.update(|r| *r += 1);
         });
     }
@@ -483,42 +386,11 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
     }
 
     let on_layout = {
-        let session = session.clone();
         let view_size = view_size.clone();
         move |bounds: &Bounds<Points>| {
             let size = (bounds.size.width.0, bounds.size.height.0);
             view_size.set(size);
-            let (cols, rows, cell) = dims.get_untracked().grid(size);
-            let mut guard = session.borrow_mut();
-            if let Some(s) = guard.as_mut() {
-                if s.fit((cols, rows, cell)) {
-                    drop(guard);
-                    rev.update(|r| *r += 1);
-                }
-                return;
-            }
-            // 実測のサイズが分かってから起動する
-            let (mut term, queue) = match new_terminal(cols, rows) {
-                Ok(t) => t,
-                Err(e) => return error.set(e),
-            };
-            let _ = term.resize(cols, rows, cell);
-            *guard = Some(Session::new(term, queue));
-            drop(guard);
-            let output = session.clone();
-            match spawn_pty(command.clone(), PtySize { cols, rows }, move |chunk| {
-                if let Some(s) = output.borrow_mut().as_mut() {
-                    s.feed(chunk);
-                }
-                rev.update(|r| *r += 1);
-            }) {
-                Ok(p) => {
-                    if let Some(s) = session.borrow_mut().as_mut() {
-                        s.pty = Some(p);
-                    }
-                }
-                Err(e) => error.set(e),
-            }
+            report_size(dims.get_untracked().grid(size));
             rev.update(|r| *r += 1);
         }
     };
@@ -872,54 +744,54 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
         }
     };
 
-    view()
-        .flex_1()
-        .child(text(move || error.get()).text_xs())
-        .child(
-            view()
-                .flex_1()
-                .overflow_hidden()
-                .on_layout(on_layout)
-                .cursor({
-                    let session = session.clone();
-                    move || {
-                        rev.get();
-                        let shape = session
-                            .try_borrow()
-                            .ok()
-                            .and_then(|s| s.as_ref().map(|s| s.term.mouse_shape()))
-                            .unwrap_or(8);
-                        mouse::cursor(shape)
-                    }
-                })
-                .on_wheel(on_wheel)
-                .on_press_down(on_press_down)
-                .on_mouse_move(on_mouse_move)
-                .on_mouse_up(on_mouse_up)
-                .child(canvas(painter).absolute().inset_0())
-                .child(
-                    input()
-                        .element_ref(&sink)
-                        .absolute()
-                        .left(px(0.0))
-                        .top(px(0.0))
-                        // IMEの候補ウィンドウが変換中の文字の下に出るよう、カーソルの位置へ動かす
-                        .translate_x(move || DefiniteLength::from(px(caret().0)))
-                        .translate_y(move || DefiniteLength::from(px(caret_y().1)))
-                        .w(px(1.0))
-                        .h(px(dims.get_untracked().lh))
-                        .opacity(0.02)
-                        .caret(false)
-                        .auto_correct(false)
-                        .value(String::new())
-                        .on_change(on_change)
-                        .on_composition_change(move |c: &Composition| composing.set(c.text.clone()))
-                        .paste_behavior(PasteBehavior::Report)
-                        .on_paste(on_paste)
-                        .on_focus(move || focused.set(true))
-                        .on_blur(move || focused.set(false)),
-                ),
-        )
+    view().flex_1().child(
+        view()
+            .flex_1()
+            .overflow_hidden()
+            .on_layout(on_layout)
+            .cursor({
+                let session = session.clone();
+                move || {
+                    rev.get();
+                    let shape = session
+                        .try_borrow()
+                        .ok()
+                        .and_then(|s| s.as_ref().map(|s| s.term.mouse_shape()))
+                        .unwrap_or(8);
+                    mouse::cursor(shape)
+                }
+            })
+            .on_wheel(on_wheel)
+            .on_press_down(on_press_down)
+            .on_mouse_move(on_mouse_move)
+            .on_mouse_up(on_mouse_up)
+            .child(canvas(painter).absolute().inset_0())
+            .child(
+                input()
+                    .element_ref(&sink)
+                    .absolute()
+                    .left(px(0.0))
+                    .top(px(0.0))
+                    // IMEの候補ウィンドウが変換中の文字の下に出るよう、カーソルの位置へ動かす
+                    .translate_x(move || DefiniteLength::from(px(caret().0)))
+                    .translate_y(move || DefiniteLength::from(px(caret_y().1)))
+                    .w(px(1.0))
+                    .h(px(dims.get_untracked().lh))
+                    .opacity(0.02)
+                    .caret(false)
+                    .auto_correct(false)
+                    .value(String::new())
+                    .on_change(on_change)
+                    .on_composition_change(move |c: &Composition| composing.set(c.text.clone()))
+                    .paste_behavior(PasteBehavior::Report)
+                    .on_paste(on_paste)
+                    .on_focus(move || {
+                        focused.set(true);
+                        cx.emit(TerminalPaneEvent::Focus);
+                    })
+                    .on_blur(move || focused.set(false)),
+            ),
+    )
 }
 
 /// 画像をキャンバスで描けるPNGのdata URIにする

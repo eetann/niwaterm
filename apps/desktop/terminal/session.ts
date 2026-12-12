@@ -1,0 +1,259 @@
+// コア（src/core/board.ts等）の`TerminalSession`を、Rust拡張の`TermSession`で作る。
+// PTYとエミュレータはRust側が持ち、ここは出力の待ち受けと、コアへの通知の受け渡しだけをする。
+// 描画は`TerminalPane`が`TermSession.id()`で同じセッションを引いて行う。
+
+import { TermSession } from "niwaterm-native";
+import { decodePwdReport } from "../../../src/core/pwd-report";
+import type {
+  TerminalRenderState,
+  TerminalSession,
+  TerminalSessionCallbacks,
+  TerminalSessionOptions,
+} from "../../../src/core/terminal-session";
+
+/**
+ * runCommandWhenReadyで積んだコマンドを流すまでの、PTY出力が途切れてからの静穏時間。
+ * シェルの初期化出力は数回に分かれて届くため、最初の1回ではなく「出力が落ち着いた」時点を待つ
+ */
+const INITIAL_COMMAND_QUIET_MS = 150;
+/**
+ * 出力が全く来ない・出力が続き続けるシェルでも必ず流すための上限。
+ * WSLディストロの起動は数秒かかることがあるため、短くしすぎるとプロンプト表示前に流してしまう
+ */
+const INITIAL_COMMAND_TIMEOUT_MS = 5000;
+/**
+ * 静穏後もbracketed paste（DEC 2004）が無効なままのときに、有効化を待ち直す上限。
+ * シェルはこれを行編集の開始時に有効化するため、有効＝コマンドを受け取れる状態という合図になる。
+ * bracketed pasteを使わないシェル（PowerShell等）ではこの時間を待ち切ってから素の入力として送る
+ */
+const BRACKETED_PASTE_WAIT_MS = 1000;
+const BRACKETED_PASTE_RECHECK_MS = 50;
+
+/** 描画部品が引くセッションの番号を、コアの描画状態に添えたもの */
+export interface NshTerminalRenderState extends TerminalRenderState {
+  sessionId: number;
+}
+
+type PumpEvent =
+  | { type: "bell" }
+  | { type: "title"; title: string }
+  | { type: "pwd"; raw: string }
+  | { type: "clipboard"; text: string }
+  | { type: "prompt"; kind: "promptStart" | "commandEnd" | "outputStart"; command: string }
+  | { type: "renderHold" };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+export interface NshSessionHost {
+  /** OSC 52でアプリが書いたクリップボード */
+  writeClipboard?(text: string): void;
+}
+
+export function createNshSession(
+  opts: TerminalSessionOptions,
+  host: NshSessionHost = {},
+): TerminalSession {
+  const native = new TermSession({
+    shell: opts.shell,
+    cols: opts.cols,
+    rows: opts.rows,
+    cwd: opts.cwd,
+    env: opts.env,
+    maxScrollback: opts.maxScrollback,
+  });
+  const sessionId = native.id();
+  let callbacks: TerminalSessionCallbacks = {
+    onOutput: opts.onOutput,
+    onExit: opts.onExit,
+    onPwdChanged: opts.onPwdChanged,
+    onBell: opts.onBell,
+    onRunningCommandChanged: opts.onRunningCommandChanged,
+  };
+  let disposed = false;
+  let runningCommand: string | null = null;
+  let pendingInitialCommands: string[] = [];
+  let initialCommandFlushed = false;
+  let quietTimer: ReturnType<typeof setTimeout> | null = null;
+  let deadline: ReturnType<typeof setTimeout> | null = null;
+  let bracketedWaitSince: number | null = null;
+
+  function handle(event: PumpEvent): void {
+    switch (event.type) {
+      case "bell":
+        callbacks.onBell?.();
+        return;
+      case "pwd": {
+        const cwd = decodePwdReport(event.raw);
+        if (cwd !== null) callbacks.onPwdChanged?.(cwd);
+        return;
+      }
+      case "clipboard":
+        host.writeClipboard?.(event.text);
+        return;
+      case "prompt": {
+        // コマンド行の付かないC（他のシェル統合が出すもの）は何も変えない
+        let next: string | null;
+        if (event.kind === "outputStart") {
+          if (event.command === "") return;
+          next = event.command;
+        } else {
+          next = null;
+        }
+        if (next === runningCommand) return;
+        runningCommand = next;
+        callbacks.onRunningCommandChanged?.(next);
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  async function pump(): Promise<void> {
+    while (!disposed) {
+      const result = await native.pump();
+      if (disposed || !isRecord(result)) return;
+      const events = Array.isArray(result["events"]) ? (result["events"] as PumpEvent[]) : [];
+      for (const event of events) handle(event);
+      if (pendingInitialCommands.length > 0) scheduleInitialCommandFlush();
+      callbacks.onOutput?.();
+      if ("exit" in result) {
+        const code = result["exit"];
+        callbacks.onExit?.(typeof code === "number" ? code : null);
+        return;
+      }
+    }
+  }
+  void pump();
+
+  function runCommand(command: string): void {
+    // 1行ずつ「ペースト＋Enter」で送る。行編集のフックが文字ごとに走らず、長いコマンドも一気に入る
+    for (const line of command.split("\n")) {
+      native.paste(line);
+      native.write("\r");
+    }
+  }
+
+  function clearInitialCommandTimers(): void {
+    if (quietTimer !== null) clearTimeout(quietTimer);
+    if (deadline !== null) clearTimeout(deadline);
+    quietTimer = null;
+    deadline = null;
+  }
+
+  function flushInitialCommands(): void {
+    clearInitialCommandTimers();
+    initialCommandFlushed = true;
+    const commands = pendingInitialCommands;
+    pendingInitialCommands = [];
+    if (disposed) return;
+    for (const command of commands) runCommand(command);
+  }
+
+  function onQuiet(): void {
+    if (!native.bracketedPaste()) {
+      bracketedWaitSince ??= Date.now();
+      if (Date.now() - bracketedWaitSince < BRACKETED_PASTE_WAIT_MS) {
+        quietTimer = setTimeout(onQuiet, BRACKETED_PASTE_RECHECK_MS);
+        return;
+      }
+    }
+    flushInitialCommands();
+  }
+
+  function scheduleInitialCommandFlush(): void {
+    if (quietTimer !== null) clearTimeout(quietTimer);
+    bracketedWaitSince = null;
+    quietTimer = setTimeout(onQuiet, INITIAL_COMMAND_QUIET_MS);
+  }
+
+  function renderState(): NshTerminalRenderState {
+    return {
+      kind: "terminal",
+      html: "",
+      paletteCss: null,
+      cursorX: 0,
+      cursorY: 0,
+      cursorVisible: false,
+      cursorShape: "block",
+      viewportPinned: true,
+      viewportOffset: 0,
+      mouseTracking: false,
+      mouseAnyMotion: false,
+      mouseShape: "text",
+      copyMode: null,
+      kittyPlacements: [],
+      kittyImages: [],
+      renderHeld: false,
+      sessionId,
+    };
+  }
+
+  return {
+    write(data) {
+      native.write(typeof data === "string" ? data : new TextDecoder().decode(data));
+    },
+    runCommandWhenReady(command) {
+      if (initialCommandFlushed) {
+        runCommand(command);
+        return;
+      }
+      pendingInitialCommands.push(command);
+      deadline ??= setTimeout(flushInitialCommands, INITIAL_COMMAND_TIMEOUT_MS);
+    },
+    paste(text) {
+      native.paste(text);
+    },
+    // マウスはTerminalPaneがセッションへ直接送る
+    mouseEvent() {},
+    // コピーモードはまだ無い
+    isCopyMode: () => false,
+    enterCopyMode() {},
+    exitCopyMode() {},
+    handleCopyModeKey: () => false,
+    resize(cols, rows, cellWidthPx, cellHeightPx) {
+      return native.resize(cols, rows, cellWidthPx, cellHeightPx);
+    },
+    setCellSize(cellWidthPx, cellHeightPx) {
+      const [cols, rows] = native.size();
+      if (cols !== undefined && rows !== undefined) {
+        native.resize(cols, rows, cellWidthPx, cellHeightPx);
+      }
+    },
+    setMaxScrollback(lines) {
+      native.setMaxScrollback(lines);
+    },
+    scroll(deltaLines) {
+      native.scroll(deltaLines);
+    },
+    scrollToTop() {
+      native.scrollToTop();
+    },
+    scrollToBottom() {
+      native.scrollToBottom();
+    },
+    // プロンプトジャンプはまだ無い
+    jumpPrompt: () => false,
+    renderState,
+    dumpText(captureOpts) {
+      return native.dumpText(captureOpts?.lines ?? null);
+    },
+    getRunningCommand: () => runningCommand,
+    showNotice(text) {
+      if (disposed) return;
+      native.showNotice(text);
+      callbacks.onOutput?.();
+    },
+    setCallbacks(next) {
+      callbacks = next;
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      clearInitialCommandTimers();
+      native.close();
+    },
+  };
+}

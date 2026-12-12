@@ -1,10 +1,12 @@
-import { cleanup, computed, mount, signal, Text, View } from "nsh";
+import { cleanup, computed, mount, signal, View } from "nsh";
 import { Window } from "nsh/desktop";
-import { AppInfo, TerminalPane } from "niwaterm-native";
-import { platform } from "process";
+import { AppInfo } from "niwaterm-native";
+import { exit, platform } from "process";
 import { watchUserConfig } from "./config/user-config";
 import { createAppIpcHandler } from "./ipc/app-ipc";
 import { serveIpc } from "./ipc/ipc-server";
+import { createAppState, type AppState } from "./layout/app-state";
+import { BoardView } from "./layout/BoardView";
 
 const variant = AppInfo.variant();
 
@@ -43,13 +45,17 @@ const fontSize = computed(() => {
 });
 
 /** CLI（niwa）からの接続を受ける。アプリを閉じるとソケットと`bridge-port`を消す */
-function useIpcServer(): void {
+function useIpcServer(app: AppState): void {
   const log = (message: string) => console.log(`[ipc] ${message}`);
   try {
     const serving = serveIpc({
       socketPath: AppInfo.socketPath(),
       bridge: platform === "windows",
-      handler: createAppIpcHandler({ appVariant: variant, pid: AppInfo.pid() }),
+      handler: createAppIpcHandler({
+        appVariant: variant,
+        pid: AppInfo.pid(),
+        workspaceManager: app.manager,
+      }),
       log,
     });
     cleanup(() => serving.close());
@@ -61,11 +67,20 @@ function useIpcServer(): void {
 
 function App() {
   useUserConfig();
-  useIpcServer();
+  const app = createAppState({
+    onAllWorkspacesClosed: () => {
+      try {
+        exit(0);
+      } catch (err) {
+        console.error(`[app] 終了できませんでした: ${String(err)}`);
+      }
+    },
+  });
+  cleanup(() => app.dispose());
+  useIpcServer(app);
   return (
-    <View class="flex-1 gap-2 p-2 bg-background">
-      <Text class="text-foreground text-sm">{variant}</Text>
-      <TerminalPane fontSize={fontSize()} />
+    <View class="flex-1 bg-background">
+      <BoardView app={app} fontSize={fontSize} />
     </View>
   );
 }
