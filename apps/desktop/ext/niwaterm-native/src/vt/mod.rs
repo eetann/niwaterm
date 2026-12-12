@@ -11,6 +11,7 @@
 
 mod ffi;
 mod frame;
+mod history;
 #[cfg(test)]
 mod tests;
 
@@ -18,6 +19,7 @@ use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
 pub use frame::{Cell, CellStyle, CellWidth, Cursor, CursorShape, Frame, Line, Rgb};
+pub use history::{Color, HistoryCell};
 
 /// 端末から呼び出し側へ知らせる出来事。
 #[derive(Debug, Clone, PartialEq, Eq)]

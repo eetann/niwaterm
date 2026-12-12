@@ -3,13 +3,16 @@
 
 mod paths;
 pub mod pty;
+mod terminal_pane;
 pub mod vt;
 
 use nsh_core::prelude::*;
 
 #[native_module("niwaterm-native")]
 fn native(registry: &mut Registry) {
-    registry.module::<AppInfo>();
+    registry
+        .register::<terminal_pane::TerminalPane>()
+        .module::<AppInfo>();
 }
 
 /// 起動中のアプリの名前と、設定・状態の置き場所。
