@@ -308,6 +308,13 @@ impl Session {
         self.send_bytes(data.as_bytes());
     }
 
+    /// ビューポート上の位置（セル単位の小数）にあるOSC 8のリンク先
+    fn link_at(&mut self, (col, row): (f32, f32)) -> Option<String> {
+        let frame = self.term.frame();
+        let line = frame.lines.get(row.max(0.0) as usize)?;
+        line.cells.get(col.max(0.0) as usize)?.hyperlink.clone()
+    }
+
     /// 桁数・行数が変わっていれば端末とPTYへ伝え、変わったかを返す
     fn fit(&mut self, (cols, rows, cell): (u16, u16, vt::CellSize)) -> bool {
         if self.term.size() == (cols, rows) {
@@ -575,6 +582,20 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
             let Some(s) = guard.as_mut() else {
                 return;
             };
+            // OSC 8のリンクは、Ctrl（macOSはCmd）を押しながらのクリックで開く
+            let link_modifier = if apple_keys() {
+                e.modifiers.cmd
+            } else {
+                e.modifiers.ctrl
+            };
+            if link_modifier
+                && let Some(uri) = s.link_at(cell_at(e.position))
+                && is_openable_link(&uri)
+            {
+                drop(guard);
+                drop(open_url(uri));
+                return;
+            }
             // スクロールバー。つまみの外を押したら、つまみの中央をそこへ動かしてから掴む
             let (w, h) = view_size.get();
             if e.position.x.0 >= w - scrollbar::WIDTH
@@ -852,4 +873,26 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
                         .on_blur(move || focused.set(false)),
                 ),
         )
+}
+
+/// OSC 8のリンクのうち開いてよいもの。アプリが出力したリンクから任意のスキーム
+/// （file:や独自スキームのハンドラ）を起動させない
+fn is_openable_link(uri: &str) -> bool {
+    uri.split_once(':')
+        .is_some_and(|(scheme, _)| ["http", "https", "mailto"].contains(&scheme.to_ascii_lowercase().as_str()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_web_and_mail_links_open() {
+        assert!(is_openable_link("https://example.com"));
+        assert!(is_openable_link("HTTP://example.com"));
+        assert!(is_openable_link("mailto:a@example.com"));
+        assert!(!is_openable_link("file:///etc/passwd"));
+        assert!(!is_openable_link("ms-settings:"));
+        assert!(!is_openable_link("example.com"));
+    }
 }
