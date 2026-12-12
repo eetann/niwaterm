@@ -1,10 +1,13 @@
 // アクティブなBoardのタイルを描く。分割は比率どおりに並べ、タイルにはタブバーと、
 // アクティブなタブの端末を置く。
 
-import { computed, Text, View } from "nsh";
+import type { ShellProfile } from "@niwaterm/config";
+import { computed, signal, Text, View } from "nsh";
+import { Dialog, Input } from "nsh/base";
 import { TerminalPane } from "niwaterm-native";
 import type { TabId, TileLeaf, TileNode } from "../../../src/core/tile-layout";
 import type { AppState } from "./app-state";
+import { TabBar } from "./TabBar";
 
 interface BoardViewProps {
   app: AppState;
@@ -14,6 +17,17 @@ interface BoardViewProps {
   holdInput: () => boolean;
   /** `holdInput`のあいだに文字・キーが打たれた */
   onHeldKey: () => void;
+  /** 新しいタブのシェルの選択肢。省略時は既定のシェルだけ */
+  shellProfiles?: () => ShellProfile[];
+}
+
+/** BoardViewの中の部品へ配るもの */
+interface TileProps extends BoardViewProps {
+  onRename(tabId: TabId, current: string): void;
+  /** フォーカス中のタイルの端末へ入力を戻す */
+  onRefocus(): void;
+  /** 端末へ入力を戻している最中。いったんfalseにしてから戻すため */
+  refocusing: () => boolean;
 }
 
 function findLeaf(node: TileNode, tileId: string): TileLeaf | null {
@@ -21,34 +35,7 @@ function findLeaf(node: TileNode, tileId: string): TileLeaf | null {
   return findLeaf(node.first, tileId) ?? findLeaf(node.second, tileId);
 }
 
-function TabBar(props: { app: AppState; tile: TileLeaf }) {
-  const { app, tile } = props;
-  return (
-    <View class="flex-row h-6 bg-muted">
-      <Each of={tile.tabIds}>
-        {(tabId) => {
-          const active = tabId() === tile.activeTabId;
-          return (
-            <View
-              class={
-                active
-                  ? "px-3 justify-center bg-background border-t-2 border-primary"
-                  : "px-3 justify-center"
-              }
-              onPress={() => app.manager.switchTab(tile.id, tabId())}
-            >
-              <Text class={active ? "text-xs text-foreground" : "text-xs text-muted-foreground"}>
-                {app.view().tabNames[tabId()] ?? tabId()}
-              </Text>
-            </View>
-          );
-        }}
-      </Each>
-    </View>
-  );
-}
-
-function TileView(props: BoardViewProps & { tile: TileLeaf }) {
+function TileView(props: TileProps & { tile: TileLeaf }) {
   const { app, tile } = props;
   const tabId: TabId = tile.activeTabId;
   const focused = computed(() => app.view().focusedTileId === tile.id);
@@ -64,14 +51,20 @@ function TileView(props: BoardViewProps & { tile: TileLeaf }) {
   };
   return (
     <View class={focused() ? "flex-1 border border-primary" : "flex-1 border border-border"}>
-      <TabBar app={app} tile={tile} />
+      <TabBar
+        app={app}
+        tile={tile}
+        shellProfiles={() => props.shellProfiles?.() ?? []}
+        onRename={(tabId, current) => props.onRename(tabId, current)}
+        onRefocus={() => props.onRefocus()}
+      />
       <Each of={[sessionKey()]}>
         {(id) => (
           <TerminalPane
             session={id() === 0 ? null : id()}
             fontSize={props.fontSize()}
             lineHeight={props.lineHeight()}
-            focus={focused()}
+            focus={focused() && !props.refocusing()}
             holdInput={props.holdInput()}
             onHeldKey={() => props.onHeldKey()}
             onResize={(e) => resize(e.cols, e.rows, e.cellWidth, e.cellHeight)}
@@ -86,12 +79,13 @@ function TileView(props: BoardViewProps & { tile: TileLeaf }) {
 }
 
 /** 表示していないBoardのタイル。見えない所で同じ形に並べ、大きさが分かったらPTYを起動させる */
-function MeasureTile(props: BoardViewProps & { tile: TileLeaf; pending: TabId[] }) {
+function MeasureTile(props: TileProps & { tile: TileLeaf; pending: TabId[] }) {
   const { app, tile } = props;
   const targets = tile.tabIds.filter((id) => props.pending.includes(id));
   return (
     <View class="flex-1 border border-border">
-      <TabBar app={app} tile={tile} />
+      {/* タブバーと同じ高さを空け、端末の部分の大きさを表示中のタイルと揃える */}
+      <View class="h-6" />
       <TerminalPane
         session={null}
         fontSize={props.fontSize()}
@@ -108,7 +102,7 @@ function MeasureTile(props: BoardViewProps & { tile: TileLeaf; pending: TabId[] 
   );
 }
 
-function NodeView(props: BoardViewProps & { node: TileNode; pending?: TabId[] }) {
+function NodeView(props: TileProps & { node: TileNode; pending?: TabId[] }) {
   const { node } = props;
   if (node.kind === "leaf") {
     if (props.pending) return <MeasureTile {...props} tile={node} pending={props.pending} />;
@@ -141,18 +135,65 @@ export function BoardView(props: BoardViewProps) {
   const pending = computed(() => props.app.view().pending, {
     equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   });
+  // 名前を変えているタブ。入力欄の中身はnameに持つ
+  const renaming = signal<{ tabId: TabId; name: string } | null>(null);
+  // 端末の入力欄はfocusがfalseからtrueになったときにフォーカスを取るので、いったん外してから戻す
+  const refocusing = signal(false);
+  const refocus = () => {
+    refocusing.set(true);
+    setTimeout(() => refocusing.set(false), 0);
+  };
+  const closeRename = (commit: boolean) => {
+    const current = renaming();
+    renaming.set(null);
+    if (commit && current) props.app.manager.setTabName(current.tabId, current.name.trim());
+    refocus();
+  };
+  const tileProps: TileProps = {
+    ...props,
+    onRename: (tabId, current) => renaming.set({ tabId, name: current }),
+    onRefocus: refocus,
+    refocusing,
+  };
   return (
     <View class="flex-1">
       <Each of={pending()} key={(entry) => entry.boardId}>
         {(entry) => (
           <View class="absolute inset-0 opacity-0" style={{ pointerEvents: "none" }}>
-            <NodeView {...props} node={entry().layout} pending={entry().pendingTabIds} />
+            <NodeView {...tileProps} node={entry().layout} pending={entry().pendingTabIds} />
           </View>
         )}
       </Each>
       <Each of={[tree()]}>
-        {(node) => <If when={node()}>{(n) => <NodeView {...props} node={n()} />}</If>}
+        {(node) => <If when={node()}>{(n) => <NodeView {...tileProps} node={n()} />}</If>}
       </Each>
+      <If when={renaming()}>
+        {(target) => (
+          <Dialog
+            animation="none"
+            class="w-80 gap-2 rounded-lg border border-border bg-popover p-4 shadow-lg"
+            backdropClass="bg-background/40"
+            accessibilityLabel="タブの名前を変更"
+            onOpenChange={(e) => {
+              if (!e.open) closeRename(false);
+            }}
+          >
+            <Text class="text-sm text-popover-foreground">タブの名前を変更</Text>
+            <Text class="text-xs text-muted-foreground">
+              空のまま確定すると既定の名前へ戻ります。
+            </Text>
+            <Input
+              testID="rename-tab-input"
+              class="h-8 rounded-md border border-input px-2 text-sm text-foreground"
+              defaultValue={target().name}
+              autoFocus
+              selectTextOnFocus
+              onChange={(e) => renaming.set({ tabId: target().tabId, name: e.value })}
+              onSubmit={() => closeRename(true)}
+            />
+          </Dialog>
+        )}
+      </If>
     </View>
   );
 }

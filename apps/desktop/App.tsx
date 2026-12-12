@@ -1,4 +1,4 @@
-import { cleanup, effect, mount, setTheme, signal, View } from "nsh";
+import { cleanup, effect, mount, setTheme, signal, untracked, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { AppInfo } from "niwaterm-native";
 import { exit, platform } from "process";
@@ -17,6 +17,7 @@ import { createAppState, type AppState } from "./layout/app-state";
 import { BoardView } from "./layout/BoardView";
 import { loadPersistedState, savePersistedState } from "./layout/persistence";
 import { themeFromAppearance } from "./theme/app-theme";
+import { themeRevision } from "./ui/icons";
 
 const variant = AppInfo.variant();
 
@@ -31,6 +32,8 @@ function useAppTheme(config: AppConfig): void {
   effect(() => {
     try {
       setTheme(themeFromAppearance(config.resolved().appearance));
+      // 自分が増やした値を読んで、この効果を回し直さないため
+      untracked(() => themeRevision.update((n) => n + 1));
     } catch (err) {
       console.error(`[theme] 配色を反映できませんでした: ${String(err)}`);
     }
@@ -145,7 +148,10 @@ function App() {
   cleanup(appConfig.watch());
   useAppTheme(appConfig);
   useIpcServer(app, appConfig);
-  const keys = useKeybindings(app, appConfig);
+  const keys = useKeybindings(app, appConfig, () => {
+    app.dispose();
+    exit(0);
+  });
   const onFocusChange = (focused: boolean) => {
     // 戻ったら、見えているタブのベルの印を消すために描き直す
     if (focused) app.refresh();
@@ -164,6 +170,7 @@ function App() {
             fontSize={() => appearance().fontSize}
             lineHeight={() => appearance().lineHeight}
             holdInput={keys.awaiting}
+            shellProfiles={() => appConfig.resolved().shellProfiles}
             onHeldKey={keys.heldKey}
           />
         )}

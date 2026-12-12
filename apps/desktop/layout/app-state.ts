@@ -21,6 +21,10 @@ export interface LayoutView {
   focusedTileId: TileId | null;
   zoomedTileId: TileId | null;
   tabNames: Record<TabId, string>;
+  /** ベルが鳴ったまま見ていないタブ */
+  bellTabIds: TabId[];
+  /** フォーカスしたらズームするタブ */
+  autoZoomTabIds: TabId[];
   /** 端末セッションの番号。PTYの起動を待っている（大きさがまだ分からない）タブはnull */
   sessionIds: Record<TabId, number | null>;
   /** 表示していないBoardのうち、PTYの起動を待っているタブがあるもの。見えない所で大きさを測って起動させる */
@@ -39,6 +43,8 @@ function toView(state: AppRenderState): LayoutView {
     focusedTileId: board?.focusedTileId ?? null,
     zoomedTileId: board?.zoomedTileId ?? null,
     tabNames: board?.tabNames ?? {},
+    bellTabIds: board?.bellTabIds ?? [],
+    autoZoomTabIds: board?.autoZoomTabIds ?? [],
     sessionIds,
     pending: state.pendingSpawnLayouts,
   };
@@ -77,12 +83,15 @@ export interface AppStateOptions {
 
 export function createAppState(options: AppStateOptions): AppState {
   let scheduled = false;
+  let disposed = false;
   const view = signal<LayoutView>(
     {
       layout: null,
       focusedTileId: null,
       zoomedTileId: null,
       tabNames: {},
+      bellTabIds: [],
+      autoZoomTabIds: [],
       sessionIds: {},
       pending: [],
     },
@@ -91,11 +100,14 @@ export function createAppState(options: AppStateOptions): AppState {
 
   // 出力のたびに呼ばれるので、まとめて1回だけ組み立て直す
   function scheduleRefresh(): void {
+    // 閉じた後のPTYの終了などで呼ばれても、片付けたモデルには触らない
+    if (disposed) return;
     schedulePersist();
     if (scheduled) return;
     scheduled = true;
     queueMicrotask(() => {
       scheduled = false;
+      if (disposed) return;
       // 描き直すたびに拾うことで、タブ・Board・ワークスペースの切り替えのどれでも取りこぼさない
       if (options.isWindowFocused?.()) manager.clearBellOnVisibleTabs();
       view.set(toView(manager.snapshot()));
@@ -135,8 +147,10 @@ export function createAppState(options: AppStateOptions): AppState {
     view,
     refresh: scheduleRefresh,
     dispose() {
+      if (disposed) return;
       // 終了の直前の変更も残す
       if (options.persist) persistNow();
+      disposed = true;
       manager.dispose();
     },
   };

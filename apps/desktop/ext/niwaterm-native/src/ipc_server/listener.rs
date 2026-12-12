@@ -85,10 +85,11 @@ pub mod win {
         sync::Once,
     };
 
+    use windows_sys::Win32::Foundation::{HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation};
     use windows_sys::Win32::Networking::WinSock::{
-        AF_UNIX, INVALID_SOCKET, SOCK_STREAM, SOCKADDR, SOCKADDR_UN, SOCKET, SOCKET_ERROR, WSADATA,
-        WSAGetLastError, WSAStartup, accept, bind, closesocket, connect, listen, recv, send,
-        socket,
+        AF_UNIX, INVALID_SOCKET, SOCK_STREAM, SOCKADDR, SOCKADDR_UN, SOCKET, SOCKET_ERROR,
+        WSA_FLAG_NO_HANDLE_INHERIT, WSADATA, WSAGetLastError, WSASocketW, WSAStartup, accept, bind,
+        closesocket, connect, listen, recv, send,
     };
 
     fn startup() {
@@ -139,7 +140,18 @@ pub mod win {
     impl UnixSocket {
         fn open() -> io::Result<Self> {
             startup();
-            let s = unsafe { socket(i32::from(AF_UNIX), SOCK_STREAM, 0) };
+            // タブのシェルなどの子プロセスへ受け継がせない。受け継がれると、こちらが閉じても
+            // 子が終わるまで接続が切れず、CLIが応答の終わりを待ち続ける
+            let s = unsafe {
+                WSASocketW(
+                    i32::from(AF_UNIX),
+                    SOCK_STREAM,
+                    0,
+                    std::ptr::null(),
+                    0,
+                    WSA_FLAG_NO_HANDLE_INHERIT,
+                )
+            };
             if s == INVALID_SOCKET {
                 return Err(last_error());
             }
@@ -174,6 +186,8 @@ pub mod win {
             if s == INVALID_SOCKET {
                 return Err(last_error());
             }
+            // 受けた接続も、open()の待ち受けと同じく子プロセスへ受け継がせない
+            unsafe { SetHandleInformation(s as HANDLE, HANDLE_FLAG_INHERIT, 0) };
             Ok((Self(s), ()))
         }
     }

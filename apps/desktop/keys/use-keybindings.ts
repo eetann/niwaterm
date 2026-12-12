@@ -1,6 +1,7 @@
 // 設定のキーバインドをアプリへ割り当てる。設定を読み直したら割り当て直す。
 
 import { Clipboard, effect, keymap, signal } from "nsh";
+import { AlertDialog } from "nsh/base";
 import { compileKeybindings } from "../../../packages/config/src/keybindings";
 import { keyToBytes } from "../../../src/core/key-to-bytes";
 import type { AppConfig } from "../config/app-config";
@@ -18,7 +19,8 @@ export interface Keybindings {
   reset(): void;
 }
 
-export function useKeybindings(app: AppState, config: AppConfig): Keybindings {
+/** `quit`はquit-appで呼ぶ（状態を保存してアプリを終える） */
+export function useKeybindings(app: AppState, config: AppConfig, quit: () => void): Keybindings {
   const log = (message: string) => console.log(`[keys] ${message}`);
   const awaiting = signal(false);
   const sessionOf = (tabId: string): number | null => app.view().sessionIds[tabId] ?? null;
@@ -38,6 +40,19 @@ export function useKeybindings(app: AppState, config: AppConfig): Keybindings {
     },
     readClipboard: () => Clipboard.readText(),
     writeClipboard: (text) => void Clipboard.writeText(text),
+    confirm: async (title, description) => {
+      const result = await AlertDialog.show({
+        title,
+        description,
+        actions: [
+          { id: "cancel", label: "キャンセル", role: "cancel" },
+          { id: "ok", label: "続ける", role: "destructive" },
+        ],
+        closeOnEscape: true,
+      });
+      return result.action === "ok";
+    },
+    quit,
     log,
   };
 

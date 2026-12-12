@@ -18,6 +18,10 @@ export interface CommandTarget {
   visibleRows(tabId: string): number | null;
   readClipboard(): Promise<string>;
   writeClipboard(text: string): void;
+  /** 破壊的な操作の前に確かめる。続けてよければtrue */
+  confirm(title: string, description: string): Promise<boolean>;
+  /** アプリを終える（状態を保存してから） */
+  quit(): void;
   log(message: string): void;
 }
 
@@ -27,6 +31,21 @@ function cycled<T>(ids: readonly T[], current: T | null, delta: number): T | nul
   const index = ids.indexOf(current);
   if (index === -1) return null;
   return ids[(index + delta + ids.length) % ids.length] ?? null;
+}
+
+/** 確かめてから`action`を行う */
+function afterConfirm(
+  target: CommandTarget,
+  title: string,
+  description: string,
+  action: () => void,
+): void {
+  target.confirm(title, description).then(
+    (ok) => {
+      if (ok) action();
+    },
+    (err: unknown) => target.log(`確認ダイアログを出せませんでした: ${String(err)}`),
+  );
 }
 
 /** 画面の行数が分からないときのページ送りの行数（端末の既定の高さ） */
@@ -72,6 +91,40 @@ export function runTileCommand(command: TileCommand, target: CommandTarget): voi
       if (next !== null) manager.switchBoard(next);
       return;
     }
+    case "closeBoard": {
+      const boardId = workspace.activeBoardId;
+      if (boardId === null) return;
+      // 最後のワークスペースの最後のBoardは閉じない（閉じるとアプリが終わる）
+      if (workspace.boardIds.length === 1 && state.workspaceIds.length === 1) return;
+      const name = workspace.boards.find((b) => b.boardId === boardId)?.name ?? boardId;
+      afterConfirm(
+        target,
+        `Board「${name}」を削除しますか？`,
+        "実行中のプロセスは強制終了されます。",
+        () => manager.closeBoard(boardId),
+      );
+      return;
+    }
+    case "closeWorkspace": {
+      if (state.workspaceIds.length === 1) return;
+      const workspaceId = state.activeWorkspaceId;
+      const name = state.workspaces.find((w) => w.workspaceId === workspaceId)?.name ?? workspaceId;
+      afterConfirm(
+        target,
+        `ワークスペース「${name}」を削除しますか？`,
+        "中のBoardごと閉じられ、実行中のプロセスは強制終了されます。",
+        () => manager.closeWorkspace(workspaceId),
+      );
+      return;
+    }
+    case "quitApp":
+      afterConfirm(
+        target,
+        "niwatermを終了しますか？",
+        "すべてのウィンドウが閉じ、実行中のプロセスは強制終了されます。",
+        () => target.quit(),
+      );
+      return;
     case "moveBoard":
       if (workspace.activeBoardId !== null) {
         manager.moveBoardBy(workspace.activeBoardId, command.delta);
@@ -103,6 +156,12 @@ export function runTileCommand(command: TileCommand, target: CommandTarget): voi
       return;
     case "newTab":
       manager.newTab(tileId);
+      return;
+    case "restartTab":
+      if (tabId === null) return;
+      afterConfirm(target, "タブを再起動しますか？", "実行中のプロセスは強制終了されます。", () =>
+        manager.respawnTab(tabId),
+      );
       return;
     case "cycleTab":
       manager.cycleTab(tileId, command.delta);

@@ -17,7 +17,7 @@ function App() {
     packageEntry: null,
     getShellRunEnv: () => ({}),
   });
-  const keys = useKeybindings(app, config);
+  const keys = useKeybindings(app, config, () => {});
   return (
     <View class="flex-1">
       <BoardView
