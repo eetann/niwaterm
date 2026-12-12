@@ -7,10 +7,15 @@ import {
   type ResolvedAppearanceConfig,
   type ShellProfile,
 } from "@niwaterm/config";
-import { computed, effect, signal, Text, untracked, View } from "nsh";
+import { Clipboard, computed, effect, signal, Text, untracked, View } from "nsh";
 import { AlertDialog, Dialog, Input } from "nsh/base";
 import { TerminalPane } from "niwaterm-native";
+import type {
+  CommandTemplateAction,
+  PreparedCommandTemplate,
+} from "../../../src/core/command-template";
 import { resolveShellProfileCommand } from "../../../src/core/shell-profiles";
+import { commandTemplateContextOf } from "../../../src/core/tab-context";
 import { shortcutLabelForAction } from "../../../src/core/shortcut-label";
 import { buildSidebarWorkspaceItems } from "../../../src/core/sidebar-props";
 import { tileContentInset } from "../../../src/core/tile-corner";
@@ -23,6 +28,8 @@ import { BrowserTab } from "../browser/BrowserTab";
 import type { AppConfig } from "../config/app-config";
 import type { SidebarToolbarProps } from "../ui/sidebar-toolbar";
 import { CommandPalette } from "../ui/command-palette";
+import { CommandTemplateDialog } from "../ui/command-template-dialog";
+import { hostPlatform } from "../host-platform";
 import { buildPaletteItems, type PaletteItem } from "../ui/command-palette-items";
 
 interface BoardViewProps {
@@ -56,6 +63,15 @@ interface BoardViewProps {
   };
   /** 名前を変えるよう頼まれたタブ（キーバインドのrename-tab）。入力欄を開いたらnullへ戻す */
   renameRequest?: { (): TabId | null; set(value: TabId | null): void };
+}
+
+/** 入力欄を開いているコマンドテンプレート */
+interface OpenTemplate {
+  id: string;
+  /** 送り先のタブ（開いたときにフォーカスしていたタイルのアクティブなタブ） */
+  tabId: string | null;
+  /** 選択肢を取り寄せている間はnull */
+  template: PreparedCommandTemplate | null;
 }
 
 /** 名前を変えているもの */
@@ -428,10 +444,56 @@ export function BoardView(props: BoardViewProps) {
           m.switchWorkspace(run.workspaceId);
           return;
         case "template":
-          console.log(`[palette] コマンドテンプレートはまだ使えません: ${run.templateId}`);
+          openTemplate(run.templateId);
           return;
       }
     }, 0);
+  };
+  const templateDialog = signal<OpenTemplate | null>(null);
+  const openTemplate = (id: string) => {
+    const handle = props.config?.resolved().commandTemplates;
+    if (!handle) return;
+    const m = props.app.manager;
+    const tileId = m.getFocusedTileId();
+    const tabId = tileId === null ? null : m.getActiveTabId(tileId);
+    templateDialog.set({ id, tabId, template: null });
+    handle.prepare(id, commandTemplateContextOf(m, tabId)).then(
+      (template) => {
+        const current = templateDialog();
+        if (current?.id !== id) return;
+        if (template === null) templateDialog.set(null);
+        else templateDialog.set({ ...current, template });
+      },
+      (err: unknown) => {
+        console.error(`[commandTemplates] ${id}の選択肢を作れませんでした: ${String(err)}`);
+        templateDialog.set(null);
+      },
+    );
+  };
+  const closeTemplate = () => {
+    if (templateDialog() === null) return;
+    templateDialog.set(null);
+    refocus();
+  };
+  // 手で貼り付けたときと同じ経路で入れ、シェルのブラケットペーストに囲ませる。
+  // 実行のEnterは囲みの外から別に送る
+  const submitTemplate = (values: Record<string, string>, action: CommandTemplateAction) => {
+    const current = templateDialog();
+    const handle = props.config?.resolved().commandTemplates;
+    if (!current || !handle) return;
+    const result = handle.submit(current.id, values);
+    if (!result.ok) {
+      console.error(`[commandTemplates] ${current.id}: ${result.error}`);
+      return;
+    }
+    closeTemplate();
+    if (action === "copy") {
+      void Clipboard.writeText(result.text);
+      return;
+    }
+    if (current.tabId === null) return;
+    props.app.manager.handlePaste(current.tabId, result.text);
+    if (action === "run") props.app.manager.handleInput(current.tabId, "\r");
   };
   const sidebarActions: SidebarActions = {
     renameBoard: (id, current) => renaming.set({ kind: "board", id, name: current }),
@@ -492,6 +554,16 @@ export function BoardView(props: BoardViewProps) {
       <If when={props.commandPalette?.open() ?? false}>
         {() => (
           <CommandPalette items={paletteItems} onSelect={runPaletteItem} onDismiss={closePalette} />
+        )}
+      </If>
+      <If when={templateDialog() !== null}>
+        {() => (
+          <CommandTemplateDialog
+            template={() => templateDialog()?.template ?? null}
+            modKeyLabel={hostPlatform() === "darwin" ? "Cmd" : "Ctrl"}
+            onSubmit={submitTemplate}
+            onCancel={closeTemplate}
+          />
         )}
       </If>
       <If when={renaming()}>
