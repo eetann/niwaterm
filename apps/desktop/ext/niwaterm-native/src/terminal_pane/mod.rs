@@ -145,10 +145,8 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
             if !focused.get() {
                 return;
             }
-            let ctrl: Vec<String> = ('a'..='z').map(|c| format!("ctrl+{c}")).collect();
-            for key in keys::BOUND_KEYS.iter().map(|k| (*k).to_owned()).chain(ctrl) {
+            for (key, bytes) in keys::bindings(apple_keys()) {
                 let session = session.clone();
-                let k = key.clone();
                 on_key_with(
                     &key,
                     KeyOptions {
@@ -158,10 +156,8 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
                         ..Default::default()
                     },
                     move |_| {
-                        if let Some(s) = session.borrow().as_ref()
-                            && let Some(bytes) = keys::key_bytes(&k, s.term.dec_mode(1))
-                        {
-                            s.send(&bytes);
+                        if let Some(s) = session.borrow().as_ref() {
+                            s.send(&bytes.encode(s.term.dec_mode(1)));
                         }
                     },
                 );
@@ -366,10 +362,8 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
             // 代替スクリーン（less・vimなど）にはスクロールバックが無いため、
             // ホイールを矢印キーとして送る（DEC 1007、既定で有効）
             if s.term.alternate_screen() && s.term.dec_mode(1007) {
-                let key = if lines < 0 { "up" } else { "down" };
-                if let Some(bytes) = keys::key_bytes(key, s.term.dec_mode(1)) {
-                    s.send(&bytes.repeat(count as usize));
-                }
+                let arrow = keys::KeyBytes::Cursor(if lines < 0 { 'A' } else { 'B' });
+                s.send(&arrow.encode(s.term.dec_mode(1)).repeat(count as usize));
                 return;
             }
             s.term.scroll(Scroll::Delta(lines as isize));
