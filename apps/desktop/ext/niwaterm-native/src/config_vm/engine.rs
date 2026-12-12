@@ -56,8 +56,15 @@ pub type HostFn = Box<dyn FnMut(u64, &str, Json) -> HostReply>;
 /// 関数を呼んだ結果
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
+    /// 値を返した
     Done(Json),
+    /// 例外を投げた
     Failed(String),
+    /// Promiseを返し、その場で解決した。呼び出し側へはPromiseのまま渡す
+    /// （async関数の失敗を同期の例外に変えると、呼び出し側の`.catch`に届かないため）
+    Resolved(Json),
+    /// Promiseを返し、その場で失敗した
+    Rejected(String),
     /// アプリ側の答えを待っている。決着は[`Engine::settle`]が番号で返す
     Pending(u64),
 }
@@ -371,16 +378,25 @@ impl Engine {
                 return (finish(&ctx, &vm.functions, value), None);
             };
             match settle_promise(&ctx, &promise) {
-                Settled::Done(v) => (finish(&ctx, &vm.functions, v), None),
-                Settled::Failed(e) => (Outcome::Failed(e), None),
+                Settled::Done(v) => match finish(&ctx, &vm.functions, v) {
+                    Outcome::Done(v) => (Outcome::Resolved(v), None),
+                    other => (other, None),
+                },
+                Settled::Failed(e) => (Outcome::Rejected(e), None),
                 Settled::Pending => (
                     Outcome::Pending(next_task),
                     Some(Persistent::save(&ctx, promise)),
                 ),
             }
         });
-        if self.shared.end() && !matches!(outcome, Outcome::Done(_)) {
-            return Outcome::Failed(timed_out(self.limits.call));
+        if self.shared.end() {
+            match outcome {
+                Outcome::Done(_) | Outcome::Resolved(_) => {}
+                Outcome::Pending(_) | Outcome::Rejected(_) => {
+                    return Outcome::Rejected(timed_out(self.limits.call));
+                }
+                Outcome::Failed(_) => return Outcome::Failed(timed_out(self.limits.call)),
+            }
         }
         if let Some(promise) = pending {
             self.next_task = next_task;

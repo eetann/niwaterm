@@ -14,6 +14,7 @@ fn native(registry: &mut Registry) {
     registry
         .register::<terminal_pane::TerminalPane>()
         .class::<config_vm::ConfigVm>()
+        .class::<config_vm::ConfigWatcher>()
         .module::<AppInfo>();
 }
 

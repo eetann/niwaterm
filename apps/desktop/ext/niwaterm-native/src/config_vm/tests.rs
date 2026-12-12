@@ -349,7 +349,10 @@ export default {
     for name in ["spin", "spinLater", "recurse", "hog"] {
         let started = Instant::now();
         let out = engine.call(fn_id(&config[name]), &json!([]));
-        assert!(matches!(out, Outcome::Failed(_)), "{name}: {out:?}");
+        assert!(
+            matches!(out, Outcome::Failed(_) | Outcome::Rejected(_)),
+            "{name}: {out:?}"
+        );
         assert!(started.elapsed() < Duration::from_secs(2), "{name}");
     }
     // 止めたあとも同じ設定を使い続けられる
@@ -419,5 +422,45 @@ fn a_symlinked_entry_imports_relative_to_the_link() {
     assert_eq!(
         engine.load(&link).unwrap().config["v"],
         json!("beside the link")
+    );
+}
+
+#[test]
+fn snapshots_notice_edits_removals_and_new_files() {
+    use super::watcher::Snapshot;
+    let dir = Dir::new("snapshot");
+    let a = dir.write("a.ts", "export const a = 1;\n");
+    let b = dir.0.join("b.ts");
+    let paths = vec![a.clone(), b.clone()];
+    let first = Snapshot::take(&paths);
+    assert_eq!(Snapshot::take(&paths), first);
+    dir.write("a.ts", "export const a = 22;\n");
+    let edited = Snapshot::take(&paths);
+    assert_ne!(edited, first);
+    dir.write("b.ts", "export const b = 1;\n");
+    let created = Snapshot::take(&paths);
+    assert_ne!(created, edited);
+    std::fs::remove_file(&a).unwrap();
+    assert_ne!(Snapshot::take(&paths), created);
+}
+
+#[test]
+fn promises_settled_on_the_spot_stay_promises() {
+    let dir = Dir::new("settled");
+    let entry = dir.write(
+        "niwaterm.config.ts",
+        "export default { ok: async () => 1, ng: async () => { throw new Error('boom'); }, sync: () => { throw new Error('sync'); } };\n",
+    );
+    let (mut engine, _) = engine();
+    let config = engine.load(&entry).unwrap().config;
+    assert_eq!(
+        engine.call(fn_id(&config["ok"]), &json!([])),
+        Outcome::Resolved(json!(1))
+    );
+    assert!(
+        matches!(engine.call(fn_id(&config["ng"]), &json!([])), Outcome::Rejected(e) if e.contains("boom"))
+    );
+    assert!(
+        matches!(engine.call(fn_id(&config["sync"]), &json!([])), Outcome::Failed(e) if e.contains("sync"))
     );
 }

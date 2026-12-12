@@ -12,6 +12,7 @@ mod marshal;
 mod modules;
 #[cfg(test)]
 mod tests;
+mod watcher;
 
 use std::path::PathBuf;
 
@@ -19,6 +20,7 @@ use nsh_core::{JsonValue, prelude::*};
 use serde_json::json;
 
 pub use engine::{Engine, HostReply, Limits, Loaded, Outcome};
+pub use watcher::ConfigWatcher;
 
 /// アプリ側の`host`の答えを読む
 fn host_reply(answer: Result<JsonValue, String>) -> HostReply {
@@ -42,6 +44,8 @@ fn outcome_json(outcome: Outcome) -> JsonValue {
     match outcome {
         Outcome::Done(v) => json!({ "done": v }),
         Outcome::Failed(e) => json!({ "error": e }),
+        Outcome::Resolved(v) => json!({ "resolved": v }),
+        Outcome::Rejected(e) => json!({ "rejected": e }),
         Outcome::Pending(task) => json!({ "pending": task }),
     }
 }
@@ -74,11 +78,14 @@ impl ConfigVm {
     pub fn new(
         entry: String,
         package_entry: String,
-        host: Callback<(f64, String, JsonValue), JsonValue>,
+        #[args(id, method, args)] host: Callback<(f64, String, JsonValue), JsonValue>,
     ) -> Self {
+        // 相対パスはアプリのカレントディレクトリ基準にする。シンボリックリンクはたどらない
+        // （リンクの置き場所を基準に相対importを解決するため）
+        let absolute = |p: String| std::path::absolute(&p).unwrap_or_else(|_| PathBuf::from(p));
         Self {
-            engine: Engine::new(package_entry.into(), Limits::default()),
-            entry: entry.into(),
+            engine: Engine::new(absolute(package_entry), Limits::default()),
+            entry: absolute(entry),
             host,
         }
     }
@@ -95,7 +102,8 @@ impl ConfigVm {
         }
     }
 
-    /// 設定の関数`{ $fn: id }`を`args`で呼ぶ。`{ done }`・`{ error }`・`{ pending: task }`。
+    /// 設定の関数`{ $fn: id }`を`args`で呼ぶ。`{ done }`・`{ error }`（例外）・`{ pending: task }`、
+    /// Promiseがその場で決着したら`{ resolved }`・`{ rejected }`。
     pub fn call(&mut self, id: f64, args: JsonValue) -> JsonValue {
         outcome_json(self.with_host(|engine| engine.call(id as u64, &args)))
     }
