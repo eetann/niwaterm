@@ -8,5 +8,14 @@
     "niwaterm-native": {
       "path": "ext/niwaterm-native"
     }
+  },
+  "theme": {
+    "cssVars": {
+      "theme": {
+        "warning": "#f9e2af",
+        "success": "#a6e3a1",
+        "info": "#89b4fa"
+      }
+    }
   }
 }

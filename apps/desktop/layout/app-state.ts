@@ -4,6 +4,7 @@
 import { signal } from "nsh";
 import { platform as nshPlatform } from "process";
 import type { HostPlatform } from "../../../src/core/host-platform";
+import type { PersistedState } from "../../../src/core/persistence";
 import type { CreateTerminalSession } from "../../../src/core/terminal-session";
 import type { TabId, TileId, TileNode } from "../../../src/core/tile-layout";
 import {
@@ -57,6 +58,10 @@ export interface AppStateOptions {
   /** 端末セッションの作り方。省略時はRust拡張のPTY（テストで差し替える） */
   createSession?: CreateTerminalSession;
   onAllWorkspacesClosed(): void;
+  /** 前回の終了時の状態。無ければ新しいワークスペースで始める */
+  restoreFrom?: PersistedState | null;
+  /** 状態を保存する。省略時（前回の状態を読めなかったときなど）は保存しない */
+  persist?: (state: PersistedState) => void;
 }
 
 export function createAppState(options: AppStateOptions): AppState {
@@ -68,6 +73,7 @@ export function createAppState(options: AppStateOptions): AppState {
 
   // 出力のたびに呼ばれるので、まとめて1回だけ組み立て直す
   function scheduleRefresh(): void {
+    schedulePersist();
     if (scheduled) return;
     scheduled = true;
     queueMicrotask(() => {
@@ -76,10 +82,27 @@ export function createAppState(options: AppStateOptions): AppState {
     });
   }
 
+  // 保存は500msでまとめる（分割の比率のドラッグなどで書き込みが続かないように）
+  let persistTimer: ReturnType<typeof setTimeout> | null = null;
+  function persistNow(): void {
+    if (persistTimer !== null) clearTimeout(persistTimer);
+    persistTimer = null;
+    try {
+      options.persist?.(manager.serializeForPersistence());
+    } catch (err) {
+      console.error(`[layout] 状態を保存できませんでした: ${String(err)}`);
+    }
+  }
+  function schedulePersist(): void {
+    if (!options.persist || persistTimer !== null) return;
+    persistTimer = setTimeout(persistNow, 500);
+  }
+
   const manager = createWorkspaceManager({
     initialCols: 80,
     initialRows: 24,
     onDirty: scheduleRefresh,
+    restoreFrom: options.restoreFrom ?? null,
     onAllWorkspacesClosed: options.onAllWorkspacesClosed,
     getDefaultShell: options.getDefaultShell,
     createSession: options.createSession ?? ((opts) => createNshSession(opts)),
@@ -91,6 +114,8 @@ export function createAppState(options: AppStateOptions): AppState {
     manager,
     view,
     dispose() {
+      // 終了の直前の変更も残す
+      if (options.persist) persistNow();
       manager.dispose();
     },
   };

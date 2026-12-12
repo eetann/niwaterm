@@ -74,6 +74,20 @@ Radix系の部品は閉じる際に開く前の要素へフォーカスを戻す
 `preventDefault()`したうえでターミナル（または次に操作させたい欄）へフォーカスする。
 実装例は`src/mainview/react/tile-tab-bar.tsx`のタブの右クリックメニュー。
 
+## nsh版（apps/desktop/）のUI
+
+nsh版はDOMではなくnshのTSX（`View`・`Text`）とTailwindのクラスで書く。React・shadcn・Storybookは使えないが、
+考え方は上と同じにする。
+
+- **色はテーマのトークンだけ**。トークンはshadcn/uiの名前（`background`・`foreground`・`primary`・`muted`・`border`・`sidebar`等）に、
+  役割色の`warning`・`success`・`info`を足したもの。正本は`apps/desktop/theme/app-theme.ts`（`appearance`からの派生の式）と
+  `apps/desktop/nsh.json`の`theme`（トークンの宣言）。新しい役割が要るときは両方へ足す
+- 配色は起動中に`setTheme`で`appearance`から作り直すので、クラスで`bg-primary`のように指せば設定のホットリロードにも追従する。
+  hex・rgbの直書き、Tailwindのパレット（`text-red-500`）は書かない
+- 部品はnsh-base（`nsh/base`）にあるものを先に使い、無いときだけ自作する
+- 閉じたらフォーカスをターミナルへ返す。nsh版ではフォーカス中のタイルの`TerminalPane`へ`focus`を渡すと入力欄へフォーカスが移る
+- 見た目の確認はnshのヘッドレステスト（`nsh test`）で構造を、実機（`mise run nsh:start`）で見た目を見る
+
 ## 作ったら確かめる
 
 - `react/`にコンポーネントを足したら、隣に`*.stories.tsx`を置いて状態別の見た目を確認できるようにする

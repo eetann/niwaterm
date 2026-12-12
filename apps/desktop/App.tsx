@@ -1,12 +1,15 @@
-import { cleanup, computed, mount, signal, View } from "nsh";
+import { cleanup, computed, effect, mount, setTheme, signal, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { AppInfo } from "niwaterm-native";
 import { exit, platform } from "process";
+import { isNiwatermConfig, resolveAppearance } from "../../src/core/config-resolve";
 import { watchUserConfig } from "./config/user-config";
 import { createAppIpcHandler } from "./ipc/app-ipc";
 import { serveIpc } from "./ipc/ipc-server";
 import { createAppState, type AppState } from "./layout/app-state";
 import { BoardView } from "./layout/BoardView";
+import { loadPersistedState, savePersistedState } from "./layout/persistence";
+import { themeFromAppearance } from "./theme/app-theme";
 
 const variant = AppInfo.variant();
 
@@ -34,15 +37,28 @@ function useUserConfig(): void {
   cleanup(stop);
 }
 
-/** 設定の`appearance.fontSize`。無い・数でなければnull（既定の大きさ） */
-const fontSize = computed(() => {
+/** 設定の`appearance`を既定値で埋めたもの。設定が無い・読めなければ既定値 */
+const appearance = computed(() => {
   const config = userConfig();
-  if (typeof config !== "object" || config === null) return null;
-  const appearance = (config as { appearance?: unknown }).appearance;
-  if (typeof appearance !== "object" || appearance === null) return null;
-  const size = (appearance as { fontSize?: unknown }).fontSize;
-  return typeof size === "number" && size > 0 ? size : null;
+  return resolveAppearance(isNiwatermConfig(config) ? config : null, {
+    // 背景画像はまだ描かないので、パスの解決もしない
+    resolveBackgroundImage: (value) => value,
+  });
 });
+
+/** 設定の`appearance.fontSize` */
+const fontSize = computed(() => appearance().fontSize);
+
+/** UIの配色を`appearance`へ追従させる */
+function useAppTheme(): void {
+  effect(() => {
+    try {
+      setTheme(themeFromAppearance(appearance()));
+    } catch (err) {
+      console.error(`[theme] 配色を反映できませんでした: ${String(err)}`);
+    }
+  });
+}
 
 /** CLI（niwa）からの接続を受ける。アプリを閉じるとソケットと`bridge-port`を消す */
 function useIpcServer(app: AppState): void {
@@ -67,7 +83,14 @@ function useIpcServer(app: AppState): void {
 
 function App() {
   useUserConfig();
+  useAppTheme();
+  const persisted = loadPersistedState();
+  if (persisted.kind === "unreadable") {
+    console.error(`[layout] 前回の状態を読めないため、保存を止めます: ${persisted.reason}`);
+  }
   const app = createAppState({
+    restoreFrom: persisted.kind === "restored" ? persisted.state : null,
+    persist: persisted.kind === "unreadable" ? undefined : (state) => savePersistedState(state),
     onAllWorkspacesClosed: () => {
       try {
         exit(0);
@@ -80,7 +103,7 @@ function App() {
   useIpcServer(app);
   return (
     <View class="flex-1 bg-background">
-      <BoardView app={app} fontSize={fontSize} />
+      <BoardView app={app} fontSize={fontSize} lineHeight={() => appearance().lineHeight} />
     </View>
   );
 }

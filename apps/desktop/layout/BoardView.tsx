@@ -9,6 +9,7 @@ import type { AppState } from "./app-state";
 interface BoardViewProps {
   app: AppState;
   fontSize: () => number | null;
+  lineHeight: () => number | null;
 }
 
 function findLeaf(node: TileNode, tileId: string): TileLeaf | null {
@@ -57,6 +58,7 @@ function TileView(props: BoardViewProps & { tile: TileLeaf }) {
           <TerminalPane
             session={id() === 0 ? null : id()}
             fontSize={props.fontSize()}
+            lineHeight={props.lineHeight()}
             focus={focused()}
             onResize={(e) =>
               app.manager.handleResize(tabId, e.cols, e.rows, e.cellWidth, e.cellHeight)

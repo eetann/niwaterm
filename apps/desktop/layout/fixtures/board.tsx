@@ -56,7 +56,7 @@ function App() {
   }, 0);
   return (
     <View class="flex-1">
-      <BoardView app={app} fontSize={() => null} />
+      <BoardView app={app} fontSize={() => null} lineHeight={() => null} />
     </View>
   );
 }

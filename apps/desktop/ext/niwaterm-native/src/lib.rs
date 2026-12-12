@@ -6,6 +6,7 @@ mod ipc_server;
 mod paths;
 pub mod pty;
 mod session;
+mod state_file;
 mod terminal_pane;
 pub mod vt;
 
@@ -54,6 +55,16 @@ impl AppInfo {
         })
         .to_string_lossy()
         .into_owned()
+    }
+
+    /// 状態ディレクトリのファイル`name`（workspaces.jsonなど）を読む。無ければnull。
+    pub fn read_state_file(name: String) -> Result<Option<String>, String> {
+        state_file::read(&state_file::state_dir(), &name)
+    }
+
+    /// 状態ディレクトリのファイル`name`へ書く。前の中身は`<name>.bak`へ退避する。
+    pub fn write_state_file(name: String, text: String) -> Result<(), String> {
+        state_file::write(&state_file::state_dir(), &name, &text)
     }
 
     /// アプリのプロセスID（`niwa ping`が返す）。
