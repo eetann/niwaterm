@@ -52,6 +52,30 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** 動いているセッション。描画部品の外（キーバインドのコピー）から選択範囲を引くため */
 const liveSessions = new Map<number, TermSession>();
 
+/** 端末の既定の色（`#rrggbb`）。設定の`appearance`から作る */
+export interface TerminalColors {
+  foreground: string;
+  background: string;
+  cursor: string;
+  ansiColors: readonly string[];
+}
+
+let terminalColors: TerminalColors | null = null;
+
+function applyColors(native: TermSession, colors: TerminalColors): void {
+  try {
+    native.setColors({ ...colors, ansiColors: [...colors.ansiColors] });
+  } catch (err) {
+    console.error(`[terminal] 端末の配色を反映できませんでした: ${String(err)}`);
+  }
+}
+
+/** 動いている全セッションと、これから作るセッションの既定の色を変える */
+export function setTerminalColors(colors: TerminalColors): void {
+  terminalColors = colors;
+  for (const native of liveSessions.values()) applyColors(native, colors);
+}
+
 /** セッション`sessionId`で選択中の文字。選択が無い・セッションが無ければnull */
 export function selectedTextOf(sessionId: number): string | null {
   return liveSessions.get(sessionId)?.selectedText() ?? null;
@@ -84,6 +108,7 @@ export function createNshSession(
   });
   const sessionId = native.id();
   liveSessions.set(sessionId, native);
+  if (terminalColors) applyColors(native, terminalColors);
   let callbacks: TerminalSessionCallbacks = {
     onOutput: opts.onOutput,
     onExit: opts.onExit,

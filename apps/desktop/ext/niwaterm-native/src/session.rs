@@ -465,6 +465,17 @@ impl TermSession {
         self.with(|s| s.term.set_scrollback_limit(lines.max(0.0) as u64));
     }
 
+    /// 既定の色（テーマ）を`{ foreground, background, cursor?, ansiColors? }`（`#rrggbb`）で変える。
+    /// ansiColorsの0〜15で足りない分はxtermの色のまま。
+    pub fn set_colors(&mut self, colors: JsonValue) -> Result<(), String> {
+        let colors = parse_colors(&colors)?;
+        self.with(|s| {
+            s.term.set_default_colors(&colors);
+            s.touch();
+        });
+        Ok(())
+    }
+
     /// 行数ぶん遡る（負）・進む（正）。
     pub fn scroll(&mut self, delta: f64) {
         self.with(|s| {
@@ -517,6 +528,31 @@ impl TermSession {
 
 /// `tab capture`の範囲で画面の文字を取り出す。末尾から遡るので、遡って見ている間でも
 /// 「最新の出力から何行」の意味になる
+fn parse_colors(v: &JsonValue) -> Result<vt::DefaultColors, String> {
+    let color = |key: &str| {
+        v.get(key)
+            .and_then(JsonValue::as_str)
+            .and_then(vt::parse_hex)
+    };
+    let foreground = color("foreground").ok_or("foreground must be #rrggbb")?;
+    let background = color("background").ok_or("background must be #rrggbb")?;
+    let mut ansi = [vt::Rgb::default(); 16];
+    ansi.copy_from_slice(&vt::xterm_palette()[..16]);
+    if let Some(list) = v.get("ansiColors").and_then(JsonValue::as_array) {
+        for (slot, value) in ansi.iter_mut().zip(list) {
+            if let Some(rgb) = value.as_str().and_then(vt::parse_hex) {
+                *slot = rgb;
+            }
+        }
+    }
+    Ok(vt::DefaultColors::new(
+        foreground,
+        background,
+        color("cursor"),
+        &ansi,
+    ))
+}
+
 fn dump_text(term: &mut vt::Terminal, lines: &JsonValue) -> String {
     let start = match lines {
         JsonValue::String(s) if s == "all" => 0,

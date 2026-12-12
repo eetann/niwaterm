@@ -9,6 +9,7 @@
 //! - 行の座標は特に断りが無ければ「履歴座標」（`History`）。スクロールバックの先頭を0とし、
 //!   設定した行数を超えた古い行は見せない
 
+mod colors;
 mod ffi;
 mod frame;
 mod kitty;
@@ -20,6 +21,7 @@ mod tests;
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
+pub use colors::{DefaultColors, parse_hex, xterm_palette};
 pub use frame::{Cell, CellStyle, CellWidth, Cursor, CursorShape, Frame, Line, Rgb};
 pub use kitty::{KittyImage, KittyPlacement};
 pub use mouse::{Mods, MouseAction, MouseButton, MouseInput};
@@ -352,6 +354,24 @@ impl Terminal {
     fn get<T>(&self, data: std::ffi::c_int, out: &mut T) -> bool {
         let rc = unsafe { (self.api.ghostty_terminal_get)(self.raw, data, (out as *mut T).cast()) };
         rc == ffi::SUCCESS
+    }
+
+    /// 既定の色（テーマ）を変える。OSC 4・10・11・12でプログラムが上書きした色はそのまま残る。
+    /// `cursor`がNoneならカーソルは文字色で描く
+    pub fn set_default_colors(&mut self, colors: &DefaultColors) {
+        self.set_ptr(
+            ffi::OPT_COLOR_FOREGROUND,
+            (&raw const colors.foreground).cast(),
+        );
+        self.set_ptr(
+            ffi::OPT_COLOR_BACKGROUND,
+            (&raw const colors.background).cast(),
+        );
+        match &colors.cursor {
+            Some(cursor) => self.set_ptr(ffi::OPT_COLOR_CURSOR, (cursor as *const Rgb).cast()),
+            None => self.set_ptr(ffi::OPT_COLOR_CURSOR, std::ptr::null()),
+        }
+        self.set_ptr(ffi::OPT_COLOR_PALETTE, colors.palette.as_ptr().cast());
     }
 
     /// PTYの出力を流し込む。

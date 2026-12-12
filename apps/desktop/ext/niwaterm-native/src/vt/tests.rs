@@ -858,3 +858,72 @@ fn png_decoder_expands_to_rgba() {
         Some((1, 1, vec![1, 2, 3, 255]))
     );
 }
+
+fn rgb(r: u8, g: u8, b: u8) -> Rgb {
+    Rgb { r, g, b }
+}
+
+fn theme(red: Rgb) -> DefaultColors {
+    let mut ansi = [rgb(0, 0, 0); 16];
+    ansi[1] = red;
+    DefaultColors::new(
+        rgb(200, 200, 200),
+        rgb(10, 20, 30),
+        Some(rgb(1, 1, 1)),
+        &ansi,
+    )
+}
+
+#[test]
+fn default_colors_set_frame_colors_and_palette() {
+    let (mut t, _) = term(20, 3);
+    t.set_default_colors(&theme(rgb(250, 0, 0)));
+    t.write(b"\x1b[31mR\x1b[38;5;196mX");
+    let frame = t.frame();
+    assert_eq!(frame.foreground, rgb(200, 200, 200));
+    assert_eq!(frame.background, rgb(10, 20, 30));
+    assert_eq!(frame.cursor_color, Some(rgb(1, 1, 1)));
+    assert_eq!(frame.lines[0].cells[0].fg, Some(rgb(250, 0, 0)));
+    // 16番以降はxtermの色
+    assert_eq!(frame.lines[0].cells[1].fg, Some(rgb(0xff, 0, 0)));
+}
+
+/// 設定のホットリロードで色を変えたら、出力済みの文字も新しい色で読み直す
+#[test]
+fn changing_default_colors_recolors_existing_text() {
+    let (mut t, _) = term(20, 3);
+    t.set_default_colors(&theme(rgb(250, 0, 0)));
+    t.write(b"\x1b[31mR");
+    let _ = t.frame();
+    t.set_default_colors(&theme(rgb(100, 0, 0)));
+    let frame = t.frame();
+    assert_eq!(frame.lines[0].cells[0].fg, Some(rgb(100, 0, 0)));
+}
+
+/// プログラムがOSC 11で変えた背景色は、テーマを設定し直しても残る
+#[test]
+fn osc_overrides_survive_default_colors() {
+    let (mut t, _) = term(20, 3);
+    t.set_default_colors(&theme(rgb(250, 0, 0)));
+    t.write(b"\x1b]11;#010203\x07");
+    t.set_default_colors(&theme(rgb(100, 0, 0)));
+    assert_eq!(t.frame().background, rgb(1, 2, 3));
+}
+
+#[test]
+fn parse_hex_reads_long_and_short_forms() {
+    assert_eq!(parse_hex("#1e1e2e"), Some(rgb(0x1e, 0x1e, 0x2e)));
+    assert_eq!(parse_hex("#fff"), Some(rgb(255, 255, 255)));
+    assert_eq!(parse_hex("#1e1e2e80"), Some(rgb(0x1e, 0x1e, 0x2e)));
+    assert_eq!(parse_hex("red"), None);
+    assert_eq!(parse_hex("#12345"), None);
+}
+
+#[test]
+fn xterm_palette_cube_and_grays() {
+    let p = xterm_palette();
+    assert_eq!(p[16], rgb(0, 0, 0));
+    assert_eq!(p[231], rgb(255, 255, 255));
+    assert_eq!(p[232], rgb(8, 8, 8));
+    assert_eq!(p[255], rgb(238, 238, 238));
+}

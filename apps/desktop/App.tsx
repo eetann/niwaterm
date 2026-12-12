@@ -17,6 +17,7 @@ import { hostPlatform } from "./host-platform";
 import { createAppState, type AppState, type AppStates } from "./layout/app-state";
 import { BoardView } from "./layout/BoardView";
 import { popupCaptureFiles } from "./terminal/popup-capture-files";
+import { setTerminalColors } from "./terminal/session";
 import { loadPersistedState, savePersistedState } from "./layout/persistence";
 import { themeFromAppearance } from "./theme/app-theme";
 import { themeRevision } from "./ui/icons";
@@ -29,8 +30,12 @@ const variant = AppInfo.variant();
 /** フォーカスのあるOSウィンドウ。メインウィンドウは開いた直後に前面へ出るので、入れた状態から始める */
 const focusedWindows = new Set<string>(["main"]);
 
-/** UIの配色を設定の`appearance`へ追従させる */
+/** UIと端末の配色を設定の`appearance`へ追従させる */
 function useAppTheme(config: AppConfig): void {
+  effect(() => {
+    const { foreground, background, cursor, ansiColors } = config.resolved().appearance;
+    setTerminalColors({ foreground, background, cursor, ansiColors });
+  });
   effect(() => {
     try {
       setTheme(themeFromAppearance(config.resolved().appearance));
