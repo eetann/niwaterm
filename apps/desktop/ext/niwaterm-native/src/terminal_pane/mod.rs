@@ -312,6 +312,29 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
                     },
                 );
             }
+            // macOSのCmd+Vは隠したテキスト欄の貼り付け（on_paste）として届く
+            if !apple_keys() {
+                let session = session.clone();
+                on_key_with(
+                    "ctrl+shift+v",
+                    KeyOptions {
+                        when: When::Always,
+                        for_focus: true,
+                        ..Default::default()
+                    },
+                    move |_| {
+                        let session = session.clone();
+                        spawn(async move {
+                            let text = clipboard_text().await;
+                            if let Some(s) = session.borrow().as_ref()
+                                && !text.is_empty()
+                            {
+                                s.send_bytes(&s.term.encode_paste(&text));
+                            }
+                        });
+                    },
+                );
+            }
             for (key, bytes) in keys::bindings(apple_keys()) {
                 let session = session.clone();
                 on_key_with(
@@ -349,6 +372,7 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
                     if let Some(p) = &s.pty {
                         let _ = p.resize(PtySize { cols, rows });
                     }
+                    drop(guard);
                     rev.update(|r| *r += 1);
                 }
                 return;
@@ -441,6 +465,7 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
             }
             // Altを押しながらのドラッグは矩形で選ぶ
             s.start_selection(cell_at(e.position), e.clicks, e.modifiers.alt);
+            drop(guard);
             rev.update(|r| *r += 1);
         }
     };
@@ -455,10 +480,26 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
             };
             let mods = mouse::mods(&e.modifiers);
             let motion = vt::MouseAction::Motion;
+            let left_held = e.pressed_button == Some(MouseButton::Left);
+            // 要素の外で離したボタンは`on_mouse_up`に届かないため、ボタンの無い移動で終わりとみなす
+            if !left_held {
+                s.drag = None;
+                if let Some(b) = dragging.take() {
+                    report(
+                        s,
+                        vt::MouseAction::Release,
+                        Some(b),
+                        mods,
+                        e.position,
+                        false,
+                    );
+                }
+            }
             if let Some(b) = dragging.get() {
                 report(s, motion, Some(b), mods, e.position, true);
-            } else if s.drag.is_some() && e.pressed_button == Some(MouseButton::Left) {
+            } else if s.drag.is_some() {
                 s.extend_selection(cell_at(e.position));
+                drop(guard);
                 rev.update(|r| *r += 1);
             } else if !e.modifiers.shift && s.term.dec_mode(1003) {
                 // ボタンを押していない間の移動を求めるのはDEC 1003だけ
@@ -467,30 +508,7 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
         }
     };
 
-    // 左ボタンを離したのは要素の外でも届く
-    let on_press_up = {
-        let session = session.clone();
-        let dragging = dragging.clone();
-        move |e: &PressEvent| {
-            let mut guard = session.borrow_mut();
-            let Some(s) = guard.as_mut() else {
-                return;
-            };
-            s.drag = None;
-            if let Some(b) = dragging.take() {
-                let mods = mouse::mods(&e.modifiers);
-                report(
-                    s,
-                    vt::MouseAction::Release,
-                    Some(b),
-                    mods,
-                    e.position,
-                    false,
-                );
-            }
-        }
-    };
-
+    // nshの押下（on_press_up）はポインタが少し動くと終わってしまうため、ドラッグの終わりはここで見る
     let on_mouse_up = {
         let session = session.clone();
         move |e: &MouseEvent| {
@@ -501,7 +519,22 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
             let Some(button) = e.button.and_then(mouse::button) else {
                 return;
             };
-            if button == vt::MouseButton::Left || e.modifiers.shift || !s.term.mouse_tracking() {
+            let mods = mouse::mods(&e.modifiers);
+            if button == vt::MouseButton::Left {
+                s.drag = None;
+                if let Some(b) = dragging.take() {
+                    report(
+                        s,
+                        vt::MouseAction::Release,
+                        Some(b),
+                        mods,
+                        e.position,
+                        false,
+                    );
+                }
+                return;
+            }
+            if e.modifiers.shift || !s.term.mouse_tracking() {
                 return;
             }
             // nshは左以外のボタンの押下を知らせないため、離したときに押下と解放をまとめて送る
@@ -567,6 +600,7 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
                 return;
             }
             s.term.scroll(Scroll::Delta(lines as isize));
+            drop(guard);
             rev.update(|r| *r += 1);
         }
     };
@@ -609,7 +643,6 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
                 .on_wheel(on_wheel)
                 .on_press_down(on_press_down)
                 .on_mouse_move(on_mouse_move)
-                .on_press_up(on_press_up)
                 .on_mouse_up(on_mouse_up)
                 .child(canvas(painter).absolute().inset_0())
                 .child(

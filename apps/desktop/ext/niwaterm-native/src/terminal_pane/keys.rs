@@ -80,7 +80,7 @@ const CTRL_SYMBOLS: [(&str, &str); 5] = [
 const META_SYMBOLS: [char; 11] = ['-', '=', '[', ']', '\\', ';', '\'', ',', '.', '/', '`'];
 
 /// 割り当てるキーと送るもの。`apple`ならOptionは文字を打つためのキーなので、Option+文字を
-/// Metaにしない。Apple以外ではCtrl+QとF11をOS・アプリ側に残す
+/// Metaにしない。Apple以外ではCtrl+Q・F11・Alt+F4をOS側に残す（nshが割り当てを拒む）
 pub(super) fn bindings(apple: bool) -> Vec<(String, KeyBytes)> {
     use KeyBytes::*;
     let fixed = |s: &str| Fixed(s.to_owned());
@@ -118,6 +118,9 @@ pub(super) fn bindings(apple: bool) -> Vec<(String, KeyBytes)> {
             out.push((format!("{prefix}{key}"), Fixed(format!("\x1b[{n};{m}~"))));
         }
         for (key, f) in &FUNCTION_KEYS {
+            if !apple && prefix == "alt+" && *key == "f4" {
+                continue;
+            }
             let bytes = match f {
                 Function::Ss3(c) => format!("\x1b[1;{m}{c}"),
                 Function::Tilde(n) => format!("\x1b[{n};{m}~"),
@@ -228,6 +231,17 @@ mod tests {
             for (key, _) in bindings(apple) {
                 let parsed = nsh_core::keymap::Keystroke::parse_with(&key, apple);
                 assert!(parsed.is_ok(), "{key}: {parsed:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn no_binding_is_reserved_by_the_os() {
+        use nsh_core::{keymap::Keystroke, platform::Os};
+        for (os, apple) in [(Os::Windows, false), (Os::Linux, false), (Os::MacOs, true)] {
+            for (key, _) in bindings(apple) {
+                let k = Keystroke::parse_with(&key, apple).unwrap();
+                assert_eq!(k.reserved(os), None, "{key} on {os:?}");
             }
         }
     }
