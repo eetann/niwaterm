@@ -560,3 +560,124 @@ fn creating_and_dropping_many_terminals() {
         t.frame();
     }
 }
+
+#[test]
+fn paste_without_bracketed_mode_turns_newlines_into_cr() {
+    let (t, _) = term(80, 24);
+    assert_eq!(t.encode_paste("a\nb\r\nc"), b"a\rb\r\rc");
+}
+
+#[test]
+fn paste_in_bracketed_mode_is_wrapped_and_cannot_fake_the_end() {
+    let (mut t, _) = term(80, 24);
+    t.write(b"\x1b[?2004h");
+    let out = t.encode_paste("x\x1b[201~rm\ny");
+    assert!(out.starts_with(b"\x1b[200~"), "{out:?}");
+    assert!(out.ends_with(b"\x1b[201~"), "{out:?}");
+    let inner = &out[6..out.len() - 6];
+    assert!(!inner.contains(&0x1b), "{inner:?}");
+}
+
+#[test]
+fn paste_of_long_text_grows_the_buffer() {
+    let (mut t, _) = term(80, 24);
+    t.write(b"\x1b[?2004h");
+    let text = "あ".repeat(10_000);
+    let out = t.encode_paste(&text);
+    assert_eq!(out.len(), text.len() + 12);
+}
+
+fn click(action: MouseAction, button: Option<MouseButton>, col: f32, row: f32) -> MouseInput {
+    MouseInput {
+        action,
+        button,
+        mods: Mods::default(),
+        col,
+        row,
+        any_button_pressed: action == MouseAction::Press,
+    }
+}
+
+#[test]
+fn mouse_is_not_reported_without_tracking() {
+    let (mut t, _) = term(80, 24);
+    assert!(!t.mouse_tracking());
+    let out = t.encode_mouse(&click(
+        MouseAction::Press,
+        Some(MouseButton::Left),
+        0.5,
+        0.5,
+    ));
+    assert!(out.is_empty(), "{out:?}");
+}
+
+#[test]
+fn mouse_press_and_release_in_sgr() {
+    let (mut t, _) = term(80, 24);
+    t.write(b"\x1b[?1000h\x1b[?1006h");
+    assert!(t.mouse_tracking());
+    let press = t.encode_mouse(&click(
+        MouseAction::Press,
+        Some(MouseButton::Left),
+        4.5,
+        2.5,
+    ));
+    assert_eq!(press, b"\x1b[<0;5;3M");
+    let release = t.encode_mouse(&click(
+        MouseAction::Release,
+        Some(MouseButton::Left),
+        4.5,
+        2.5,
+    ));
+    assert_eq!(release, b"\x1b[<0;5;3m");
+}
+
+#[test]
+fn mouse_wheel_and_mods_in_sgr() {
+    let (mut t, _) = term(80, 24);
+    t.write(b"\x1b[?1000h\x1b[?1006h");
+    let mut input = click(MouseAction::Press, Some(MouseButton::WheelUp), 0.0, 0.0);
+    input.mods.ctrl = true;
+    assert_eq!(t.encode_mouse(&input), b"\x1b[<80;1;1M");
+}
+
+#[test]
+fn mouse_motion_only_while_pressed_in_button_mode() {
+    let (mut t, _) = term(80, 24);
+    t.write(b"\x1b[?1002h\x1b[?1006h");
+    let hover = t.encode_mouse(&click(MouseAction::Motion, None, 3.0, 0.0));
+    assert!(hover.is_empty(), "{hover:?}");
+    let mut drag = click(MouseAction::Motion, Some(MouseButton::Left), 3.0, 1.0);
+    drag.any_button_pressed = true;
+    assert_eq!(t.encode_mouse(&drag), b"\x1b[<32;4;2M");
+    // 同じセル内の移動は送らない
+    drag.col = 3.4;
+    assert!(t.encode_mouse(&drag).is_empty());
+}
+
+#[test]
+fn mouse_follows_mode_changes() {
+    let (mut t, _) = term(80, 24);
+    t.write(b"\x1b[?1000h");
+    let x10 = t.encode_mouse(&click(
+        MouseAction::Press,
+        Some(MouseButton::Left),
+        0.0,
+        0.0,
+    ));
+    assert_eq!(x10, b"\x1b[M !!");
+    t.write(b"\x1b[?1006h");
+    let sgr = t.encode_mouse(&click(
+        MouseAction::Press,
+        Some(MouseButton::Left),
+        0.0,
+        0.0,
+    ));
+    assert_eq!(sgr, b"\x1b[<0;1;1M");
+}
+
+#[test]
+fn alternate_scroll_is_on_by_default() {
+    let (t, _) = term(80, 24);
+    assert!(t.dec_mode(1007));
+}

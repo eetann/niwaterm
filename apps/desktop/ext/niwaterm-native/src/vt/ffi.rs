@@ -384,6 +384,39 @@ pub struct RenderColors {
     pub palette: [ColorRgb; 256],
 }
 
+// マウス（mouse/encoder.h・mouse/event.h）
+pub type MouseEncoder = *mut c_void;
+pub type MouseEvent = *mut c_void;
+pub const MOUSE_OPT_SIZE: c_int = 2;
+pub const MOUSE_OPT_ANY_BUTTON_PRESSED: c_int = 3;
+pub const MOUSE_OPT_TRACK_LAST_CELL: c_int = 4;
+pub const DATA_MOUSE_TRACKING: c_int = 11;
+pub const DATA_MOUSE_SHAPE: c_int = 41;
+pub const MODS_SHIFT: u16 = 1 << 0;
+pub const MODS_CTRL: u16 = 1 << 1;
+pub const MODS_ALT: u16 = 1 << 2;
+pub const MODS_SUPER: u16 = 1 << 3;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct MousePosition {
+    pub x: f32,
+    pub y: f32,
+}
+
+#[repr(C)]
+pub struct MouseEncoderSize {
+    pub size: usize,
+    pub screen_width: u32,
+    pub screen_height: u32,
+    pub cell_width: u32,
+    pub cell_height: u32,
+    pub padding_top: u32,
+    pub padding_bottom: u32,
+    pub padding_right: u32,
+    pub padding_left: u32,
+}
+
 /// 使う関数の一覧から、関数ポインタを並べた`Api`と、それを読み込む処理を作る
 macro_rules! api {
     ($(fn $name:ident($($arg:ty),* $(,)?) $(-> $ret:ty)?;)*) => {
@@ -409,6 +442,19 @@ macro_rules! api {
 
 api! {
     fn ghostty_build_info(c_int, *mut c_void) -> GhosttyResult;
+    fn ghostty_paste_encode(*mut u8, usize, bool, *mut u8, usize, *mut usize) -> GhosttyResult;
+    fn ghostty_mouse_encoder_new(*const c_void, *mut MouseEncoder) -> GhosttyResult;
+    fn ghostty_mouse_encoder_free(MouseEncoder);
+    fn ghostty_mouse_encoder_setopt(MouseEncoder, c_int, *const c_void);
+    fn ghostty_mouse_encoder_setopt_from_terminal(MouseEncoder, Terminal);
+    fn ghostty_mouse_encoder_encode(MouseEncoder, MouseEvent, *mut u8, usize, *mut usize) -> GhosttyResult;
+    fn ghostty_mouse_event_new(*const c_void, *mut MouseEvent) -> GhosttyResult;
+    fn ghostty_mouse_event_free(MouseEvent);
+    fn ghostty_mouse_event_set_action(MouseEvent, c_int);
+    fn ghostty_mouse_event_set_button(MouseEvent, c_int);
+    fn ghostty_mouse_event_clear_button(MouseEvent);
+    fn ghostty_mouse_event_set_mods(MouseEvent, u16);
+    fn ghostty_mouse_event_set_position(MouseEvent, MousePosition);
     fn ghostty_terminal_new(*const c_void, *mut Terminal, u16, u16) -> GhosttyResult;
     fn ghostty_terminal_free(Terminal);
     fn ghostty_terminal_reset(Terminal);

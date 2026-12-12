@@ -11,6 +11,7 @@
 
 mod ffi;
 mod frame;
+mod mouse;
 #[cfg(test)]
 mod tests;
 
@@ -18,6 +19,7 @@ use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
 pub use frame::{Cell, CellStyle, CellWidth, Cursor, CursorShape, Frame, Line, Rgb};
+pub use mouse::{Mods, MouseAction, MouseButton, MouseInput};
 
 /// 端末から呼び出し側へ知らせる出来事。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,6 +110,37 @@ pub struct BuildInfo {
     pub release_fast: bool,
 }
 
+/// [`Terminal::encode_paste`]の本体。libghostty-vtは入力を書き換えるので毎回複製して渡す
+fn encode_paste(text: &str, bracketed: bool) -> Vec<u8> {
+    let Ok(api) = ffi::api() else {
+        return text.as_bytes().to_vec();
+    };
+    let mut cap = text.len() + 16;
+    loop {
+        let mut src = text.as_bytes().to_vec();
+        let mut buf = vec![0u8; cap];
+        let mut written = 0usize;
+        let rc = unsafe {
+            (api.ghostty_paste_encode)(
+                src.as_mut_ptr(),
+                src.len(),
+                bracketed,
+                buf.as_mut_ptr(),
+                buf.len(),
+                &raw mut written,
+            )
+        };
+        match rc {
+            ffi::SUCCESS => {
+                buf.truncate(written);
+                return buf;
+            }
+            ffi::OUT_OF_SPACE if written > cap => cap = written,
+            _ => return text.as_bytes().to_vec(),
+        }
+    }
+}
+
 pub fn build_info() -> Result<BuildInfo, String> {
     let api = ffi::api()?;
     let mut version = ffi::GString::NULL;
@@ -165,6 +198,8 @@ pub struct Terminal {
     shared: Box<Shared>,
     /// 見せるスクロールバックの行数（設定のscrollback）
     scrollback_limit: u64,
+    /// 最初のマウス操作で作る
+    mouse: Option<mouse::Encoder>,
 }
 
 // SAFETY: libghostty-vtの端末はスレッドに紐づかない。`&mut self`を通してしか触らないので、
@@ -209,6 +244,7 @@ impl Terminal {
                 title_changed: false,
             }),
             scrollback_limit: scrollback,
+            mouse: None,
         };
         term.configure();
         Ok(term)
@@ -340,6 +376,42 @@ impl Terminal {
     pub fn dec_mode(&self, mode: u16) -> bool {
         let mut config = ffi::ModeConfig { mode, value: false };
         self.get(ffi::DATA_MODE, &mut config) && config.value
+    }
+
+    /// 貼り付ける文字列をPTYへ送るバイト列にする。ブラケットペーストモード（DEC 2004）中は
+    /// 開始・終了の印で囲み、印を偽装できる制御文字を取り除く
+    pub fn encode_paste(&self, text: &str) -> Vec<u8> {
+        encode_paste(text, self.dec_mode(2004))
+    }
+
+    /// アプリがマウスのトラッキング（DEC 9・1000・1002・1003）を有効にしているか。
+    /// 有効な間のクリック・ドラッグ・ホイールはアプリへ送り、選択やスクロールには使わない
+    pub fn mouse_tracking(&self) -> bool {
+        let mut on = false;
+        self.get(ffi::DATA_MOUSE_TRACKING, &mut on) && on
+    }
+
+    /// マウス操作をPTYへ送るバイト列にする。今のモードで報告しない操作（ボタンを押していない
+    /// 移動、同じセル内の移動など）は空を返すので、結果をそのまま書けばよい
+    pub fn encode_mouse(&mut self, input: &MouseInput) -> Vec<u8> {
+        if self.mouse.is_none() {
+            match mouse::Encoder::new(self.api) {
+                Ok(e) => self.mouse = Some(e),
+                Err(_) => return Vec::new(),
+            }
+        }
+        let raw = self.raw;
+        let size = (self.shared.cols, self.shared.rows);
+        let cell = self.shared.cell;
+        let modes = mouse::MOUSE_MODES
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| self.dec_mode(**m))
+            .fold(0u16, |acc, (i, _)| acc | (1 << i));
+        let Some(encoder) = self.mouse.as_mut() else {
+            return Vec::new();
+        };
+        encoder.encode(raw, modes, size, cell, input)
     }
 
     /// アクティブエリア内のカーソル位置（桁, 行）。
