@@ -1,23 +1,33 @@
 import { expect, open, test } from "nsh/test";
 
+type TestApp = Awaited<ReturnType<typeof open>>;
+
+/** タブが1つのタイルは既定（appearance.tabBarが"auto"）でタブバーを隠すので、上端へマウスを寄せて出す */
+async function revealTabBar(app: TestApp, nth = 0): Promise<void> {
+  await app.hover(`id:tab-bar-reveal-edge >> nth=${nth}`);
+  await app.wait(150);
+}
+
 test("タイルを分割するとタブバーが2つ並ぶ", async () => {
-  const app = await open("./fixtures/board.tsx", { width: 800, height: 600 });
+  const app = await open("./fixtures/board.tsx", { width: 800, height: 600, platform: "windows" });
   await app.wait(50);
   const tabs = app.texts().filter((t) => t.startsWith("tab-"));
   expect(tabs.length).toBe(2);
 });
 
 test("タブバーの＋で同じタイルに新しいタブを開く", async () => {
-  const app = await open("./fixtures/board.tsx", { width: 800, height: 600 });
+  const app = await open("./fixtures/board.tsx", { width: 800, height: 600, platform: "windows" });
   await app.wait(50);
+  await revealTabBar(app);
   await app.press("label:新しいタブ >> nth=0");
   await app.wait(50);
   expect(app.texts().filter((t) => t.startsWith("tab-")).length).toBe(3);
 });
 
 test("タブの×で閉じると、最後のタブだったタイルも消える", async () => {
-  const app = await open("./fixtures/board.tsx", { width: 800, height: 600 });
+  const app = await open("./fixtures/board.tsx", { width: 800, height: 600, platform: "windows" });
   await app.wait(50);
+  await revealTabBar(app);
   await app.press("label:タブを閉じる >> nth=0");
   await app.wait(50);
   expect(app.texts().filter((t) => t.startsWith("tab-")).length).toBe(1);
@@ -62,11 +72,12 @@ test("タブの右クリックメニューでズームすると、そのタイ�
 });
 
 test("タブを押すと、同じタイルの前面のタブが切り替わる", async () => {
-  const app = await open("./fixtures/board.tsx", { width: 800, height: 600 });
+  const app = await open("./fixtures/board.tsx", { width: 800, height: 600, platform: "windows" });
   await app.wait(50);
   const [first] = tabNames(app);
   if (!first) throw new Error("タブがありません");
   const activeColor = app.spanStyle(`text:${first}`).color;
+  await revealTabBar(app);
   await app.press("label:新しいタブ >> nth=0");
   await app.wait(50);
   // 新しいタブが前面になり、元のタブは背面の色になる
@@ -86,7 +97,21 @@ test("タブバーのボタンにポインタを載せると、何をするか�
   const app = await open("./fixtures/board.tsx", { width: 800, height: 600, platform: "windows" });
   await app.wait(50);
   expect(app.texts()).not.toContain("新しいタブ");
+  await revealTabBar(app);
   await app.hover("label:新しいタブ >> nth=0");
   await app.waitFor("text:新しいタブ");
   expect(app.texts()).toContain("新しいタブ");
+});
+
+test("タブが1つのタイルのタブバーは隠れていて、上端へマウスを寄せると出る", async () => {
+  const app = await open("./fixtures/board.tsx", { width: 800, height: 600, platform: "windows" });
+  await app.wait(50);
+  await expect(app.press("label:新しいタブ >> nth=0")).rejects.toThrow();
+  await revealTabBar(app);
+  await app.press("label:新しいタブ >> nth=0");
+  await app.wait(50);
+  // タブが2つになったタイルはタブバーを常に出す
+  await app.press("label:新しいタブ >> nth=0");
+  await app.wait(50);
+  expect(tabNames(app).length).toBe(4);
 });

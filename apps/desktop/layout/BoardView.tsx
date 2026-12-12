@@ -90,6 +90,25 @@ function tileFrameStyle(look: ResolvedAppearanceConfig) {
   };
 }
 
+/**
+ * タブバーを重ね置き（高さを取らず、タイル上端へマウスを寄せた間だけ出す）にするか。
+ * タブが2つ以上あるタイルは見分けるためにタブバーが常に要る。ブラウザタブはネイティブの
+ * WebViewが手前に描かれ、重ねたバーが隠れるので対象外
+ */
+function isTabBarOverlaid(
+  look: ResolvedAppearanceConfig,
+  tabCount: number,
+  activeIsBrowser: boolean,
+): boolean {
+  return look.tabBar === "auto" && tabCount === 1 && !activeIsBrowser;
+}
+
+/**
+ * 重ね置きのタブバーを呼び出すタイル上端からの帯の高さ(px)。バー1本分にすると、
+ * 出たバーがターミナル1行目のクリック・選択・マウスレポートを吸ってしまうので細くする
+ */
+const TAB_BAR_REVEAL_EDGE = 4;
+
 function findLeaf(node: TileNode, tileId: string): TileLeaf | null {
   if (node.kind === "leaf") return node.id === tileId ? node : null;
   return findLeaf(node.first, tileId) ?? findLeaf(node.second, tileId);
@@ -115,6 +134,30 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
       app.manager.handleResize(other, cols, rows, cellWidth, cellHeight);
     }
   };
+  const overlaid = () => isTabBarOverlaid(props.look(), tile.tabIds.length, browserActive());
+  // 呼び出しの帯とバーのどちらかにマウスがあれば出す（帯だけだと、バーへ手を伸ばした瞬間に引っ込む）
+  const edgeHovered = signal(false);
+  const barHovered = signal(false);
+  const revealed = () => edgeHovered() || barHovered();
+  const inset = () => tileContentInset(props.look().tileBorderRadius);
+  const tabBar = () => (
+    <TabBar
+      app={app}
+      tile={tile}
+      shellProfiles={() => props.shellProfiles?.() ?? []}
+      browserUrl={
+        props.config
+          ? () => props.config?.resolved().browser.defaultUrl ?? "about:blank"
+          : undefined
+      }
+      newTabShortcut={() => {
+        const keybindings = props.config?.resolved().keybindings;
+        return keybindings ? shortcutLabelForAction(keybindings, "new-tab") : undefined;
+      }}
+      onRename={(tabId, current) => props.onRename(tabId, current)}
+      onRefocus={() => props.onRefocus()}
+    />
+  );
   return (
     <View
       class={
@@ -124,22 +167,7 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
       }
       style={tileFrameStyle(props.look())}
     >
-      <TabBar
-        app={app}
-        tile={tile}
-        shellProfiles={() => props.shellProfiles?.() ?? []}
-        browserUrl={
-          props.config
-            ? () => props.config?.resolved().browser.defaultUrl ?? "about:blank"
-            : undefined
-        }
-        newTabShortcut={() => {
-          const keybindings = props.config?.resolved().keybindings;
-          return keybindings ? shortcutLabelForAction(keybindings, "new-tab") : undefined;
-        }}
-        onRename={(tabId, current) => props.onRename(tabId, current)}
-        onRefocus={() => props.onRefocus()}
-      />
+      <If when={!overlaid()}>{() => tabBar()}</If>
       <View class="flex-1">
         <Each of={[sessionKey()]}>
           {(id) => (
@@ -174,6 +202,39 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
           )}
         </If>
       </View>
+      <If when={overlaid()}>
+        {() => (
+          <View
+            testID="tab-bar-reveal-edge"
+            class="absolute inset-x-0 top-0"
+            style={{ height: TAB_BAR_REVEAL_EDGE }}
+            onMouseEnter={() => edgeHovered.set(true)}
+            onMouseLeave={() => edgeHovered.set(false)}
+          />
+        )}
+      </If>
+      <If when={overlaid()}>
+        {() => (
+          // 出し入れは不透明度だけで行う。高さを出し入れすると、出るたびに端末のcols/rowsが
+          // 振り直されてTUIが再描画される
+          <View
+            class="absolute border-b border-border"
+            style={{
+              top: inset(),
+              left: inset(),
+              right: inset(),
+              opacity: revealed() ? 1 : 0,
+              pointerEvents: revealed() ? "auto" : "none",
+              transitionProperty: "opacity",
+              transitionDuration: 100,
+            }}
+            onMouseEnter={() => barHovered.set(true)}
+            onMouseLeave={() => barHovered.set(false)}
+          >
+            {tabBar()}
+          </View>
+        )}
+      </If>
       <If when={!focused() && props.look().inactiveTileDim > 0}>
         {() => (
           <View
@@ -190,10 +251,16 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
 function MeasureTile(props: TileProps & { tile: TileLeaf; pending: TabId[] }) {
   const { app, tile } = props;
   const targets = tile.tabIds.filter((id) => props.pending.includes(id));
+  const overlaid = () =>
+    isTabBarOverlaid(
+      props.look(),
+      tile.tabIds.length,
+      app.view().browserUrls[tile.activeTabId] !== undefined,
+    );
   return (
     <View class="flex-1 overflow-hidden border border-border" style={tileFrameStyle(props.look())}>
       {/* タブバーと同じ高さを空け、端末の部分の大きさを表示中のタイルと揃える */}
-      <View class="h-6" />
+      <If when={!overlaid()}>{() => <View class="h-6" />}</If>
       <TerminalPane
         session={null}
         fontSize={props.fontSize()}
