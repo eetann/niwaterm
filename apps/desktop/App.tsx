@@ -12,6 +12,7 @@ import { createAppConfig, type AppConfig } from "./config/app-config";
 import { createLayoutSource } from "./config/project-config";
 import { createAppIpcHandler } from "./ipc/app-ipc";
 import { serveIpc } from "./ipc/ipc-server";
+import type { UiRequest } from "./layout/BoardDialogs";
 import { useKeybindings } from "./keys/use-keybindings";
 import { hostPlatform } from "./host-platform";
 import { createAppState, type AppState, type AppStates } from "./layout/app-state";
@@ -190,17 +191,23 @@ function App() {
     app.dispose();
     exit(0);
   };
-  const renameRequest = signal<string | null>(null);
-  // コマンドパレットを出しているウィンドウ
-  const paletteWindow = signal<string | null>(null);
+  // キーバインドに頼まれたダイアログと、それを開くウィンドウ（頼まれた時点でフォーカスしていたもの）
+  const uiRequest = signal<{ windowId: string; request: UiRequest } | null>(null);
   const keys = useKeybindings(
     app,
     appConfig,
-    () => quit(),
-    (tabId) => renameRequest.set(tabId),
+    {
+      quit: () => quit(),
+      openUi: (request) => uiRequest.set({ windowId: app.manager.getFocusedWindowId(), request }),
+      newWindow: () => void app.manager.newWindow(),
+      closeWindow: () => {
+        const windowId = app.manager.getFocusedWindowId();
+        if (windowId === app.manager.mainWindowId) quit();
+        else app.manager.closeWindow(windowId);
+      },
+    },
     statusBar.ops,
     sidebar,
-    () => paletteWindow.set(app.manager.getFocusedWindowId()),
   );
   const onFocusChange = (windowId: string, focused: boolean) => {
     const key = windowId === app.manager.mainWindowId ? "main" : windowId;
@@ -297,12 +304,12 @@ function App() {
                         controlsInset: () =>
                           titleBarHidden() ? (windowRef()?.titleBar().left ?? 0) : 0,
                       }}
-                      renameRequest={renameRequest}
-                      commandPalette={{
-                        open: () => paletteWindow() === windowId(),
-                        close: () => paletteWindow.set(null),
-                        runAction: (action) => keys.runAction(action),
+                      runAction={(action) => keys.runAction(action)}
+                      uiRequest={() => {
+                        const pending = uiRequest();
+                        return pending?.windowId === windowId() ? pending.request : null;
                       }}
+                      onUiRequestTaken={() => uiRequest.set(null)}
                       onHeldKey={keys.heldKey}
                     />
                   )}

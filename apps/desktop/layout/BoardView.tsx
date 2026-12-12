@@ -7,30 +7,20 @@ import {
   type ResolvedAppearanceConfig,
   type ShellProfile,
 } from "@niwaterm/config";
-import { Clipboard, computed, effect, signal, Text, untracked, View } from "nsh";
-import { AlertDialog, Dialog, Input } from "nsh/base";
+import { computed, effect, signal, untracked, View } from "nsh";
+import { AlertDialog } from "nsh/base";
 import { TerminalPane } from "niwaterm-native";
-import type {
-  CommandTemplateAction,
-  PreparedCommandTemplate,
-} from "../../../src/core/command-template";
-import { resolveShellProfileCommand } from "../../../src/core/shell-profiles";
-import { commandTemplateContextOf } from "../../../src/core/tab-context";
 import { shortcutLabelForAction } from "../../../src/core/shortcut-label";
-import { buildSidebarWorkspaceItems } from "../../../src/core/sidebar-props";
 import { tileContentInset } from "../../../src/core/tile-corner";
 import type { TabId, TileLeaf, TileNode } from "../../../src/core/tile-layout";
 import type { AppState } from "./app-state";
+import { type UiRequest, useBoardDialogs } from "./BoardDialogs";
 import { PopupView } from "./PopupView";
 import { Sidebar, type SidebarActions, WORKSPACES_VIEW_ID } from "./Sidebar";
 import { TabBar } from "./TabBar";
 import { BrowserTab } from "../browser/BrowserTab";
 import type { AppConfig } from "../config/app-config";
 import type { SidebarToolbarProps } from "../ui/sidebar-toolbar";
-import { CommandPalette } from "../ui/command-palette";
-import { CommandTemplateDialog } from "../ui/command-template-dialog";
-import { hostPlatform } from "../host-platform";
-import { buildPaletteItems, type PaletteItem } from "../ui/command-palette-items";
 
 interface BoardViewProps {
   app: AppState;
@@ -53,39 +43,12 @@ interface BoardViewProps {
   onSelectSidebarView?: (viewId: string) => void;
   /** サイドバー上端のツールバー。省略時は出さない */
   sidebarToolbar?: SidebarToolbarProps;
-  /** コマンドパレット。省略時は出さない */
-  commandPalette?: {
-    /** このウィンドウに出しているか */
-    open: () => boolean;
-    close(): void;
-    /** 選ばれたキーバインドのアクションを行う */
-    runAction(action: Exclude<KeybindAction, "command-palette">): void;
-  };
-  /** 名前を変えるよう頼まれたタブ（キーバインドのrename-tab）。入力欄を開いたらnullへ戻す */
-  renameRequest?: { (): TabId | null; set(value: TabId | null): void };
+  /** パレットで選ばれたキーバインドのアクションを行う */
+  runAction?: (action: Exclude<KeybindAction, "command-palette">) => void;
+  /** このウィンドウに開くよう頼まれたダイアログ。開いたら`onUiRequestTaken`を呼ぶ */
+  uiRequest?: () => UiRequest | null;
+  onUiRequestTaken?: () => void;
 }
-
-/** 入力欄を開いているコマンドテンプレート */
-interface OpenTemplate {
-  id: string;
-  /** 送り先のタブ（開いたときにフォーカスしていたタイルのアクティブなタブ） */
-  tabId: string | null;
-  /** 選択肢を取り寄せている間はnull */
-  template: PreparedCommandTemplate | null;
-}
-
-/** 名前を変えているもの */
-interface Renaming {
-  kind: "tab" | "board" | "workspace";
-  id: string;
-  name: string;
-}
-
-const RENAME_TITLES: Record<Renaming["kind"], string> = {
-  tab: "タブの名前を変更",
-  board: "Boardの名前を変更",
-  workspace: "ワークスペースの名前を変更",
-};
 
 /** OSの確認ダイアログで確かめてから`action`を行う */
 async function confirmThen(title: string, description: string, action: () => void): Promise<void> {
@@ -351,153 +314,38 @@ export function BoardView(props: BoardViewProps) {
   const pending = computed(() => props.app.view().pending, {
     equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   });
-  // 名前を変えているもの。入力欄の中身はnameに持つ
-  const renaming = signal<Renaming | null>(null);
   // 端末の入力欄はfocusがfalseからtrueになったときにフォーカスを取るので、いったん外してから戻す
   const refocusing = signal(false);
   const refocus = () => {
     refocusing.set(true);
     setTimeout(() => refocusing.set(false), 0);
   };
-  const closeRename = (commit: boolean) => {
-    const current = renaming();
-    renaming.set(null);
-    if (commit && current) {
-      const name = current.name.trim();
-      const m = props.app.manager;
-      if (current.kind === "tab") m.setTabName(current.id, name);
-      else if (current.kind === "board") m.setBoardName(current.id, name);
-      else m.setWorkspaceName(current.id, name);
-    }
-    refocus();
-  };
+  const dialogs = useBoardDialogs({
+    app: props.app,
+    config: props.config,
+    shellProfiles: props.shellProfiles,
+    refocus,
+    runAction: props.runAction,
+  });
   const tileProps: TileProps = {
     ...props,
-    onRename: (tabId, current) => renaming.set({ kind: "tab", id: tabId, name: current }),
+    onRename: (tabId) => dialogs.open({ kind: "rename", target: "tab", id: tabId }),
     onRefocus: refocus,
     refocusing,
     popupVisible: () => props.app.view().popup?.visible === true,
     look: () => props.config?.resolved().appearance ?? defaultAppearance,
   };
   effect(() => {
-    const tabId = props.renameRequest?.();
-    if (!tabId) return;
-    // ウィンドウごとにBoardViewがあるので、そのタブを持つウィンドウだけが開く
-    const owns = untracked(
-      () => props.app.manager.hasTab(tabId) || props.app.manager.locateBrowserTab(tabId) !== null,
-    );
-    if (!owns) return;
+    const request = props.uiRequest?.();
+    if (!request) return;
     untracked(() => {
-      renaming.set({ kind: "tab", id: tabId, name: props.app.view().tabNames[tabId] ?? tabId });
-      props.renameRequest?.set(null);
+      dialogs.open(request);
+      props.onUiRequestTaken?.();
     });
   });
-  const paletteItems = () => {
-    const config = props.config?.resolved();
-    const v = props.app.view();
-    const customViews = config?.customViews ?? [];
-    return buildPaletteItems({
-      shellProfiles: props.shellProfiles?.() ?? [],
-      sidebarViews:
-        customViews.length > 0
-          ? [{ id: WORKSPACES_VIEW_ID, name: "Workspaces" }, ...customViews]
-          : [],
-      boardPhases: config?.board.phases ?? [],
-      workspaces: buildSidebarWorkspaceItems(v.workspaces, v.activeWorkspaceId, [], []),
-      commandTemplates: config?.commandTemplates.resolved() ?? [],
-      shortcutLabelFor: (action) =>
-        config ? shortcutLabelForAction(config.keybindings, action) : undefined,
-    });
-  };
-  const closePalette = () => {
-    if (!props.commandPalette?.open()) return;
-    props.commandPalette.close();
-    refocus();
-  };
-  const runPaletteItem = (item: PaletteItem) => {
-    closePalette();
-    const m = props.app.manager;
-    const run = item.run;
-    // 端末へフォーカスを戻し終えてから行う。名前の入力欄のようにフォーカスを取る操作が、
-    // 戻ってきたフォーカスに奪われないようにする
-    setTimeout(() => {
-      switch (run.kind) {
-        case "action":
-          props.commandPalette?.runAction(run.action);
-          return;
-        case "shellProfile": {
-          const tileId = m.getFocusedTileId();
-          const resolved = resolveShellProfileCommand(
-            props.shellProfiles?.() ?? [],
-            run.shellProfileId,
-          );
-          if (tileId === null) return;
-          if (resolved.ok) m.newTab(tileId, resolved.command);
-          else console.error(`[layout] ${resolved.error}`);
-          return;
-        }
-        case "board":
-          m.switchWorkspace(run.workspaceId);
-          m.switchBoard(run.boardId);
-          return;
-        case "workspace":
-          m.switchWorkspace(run.workspaceId);
-          return;
-        case "template":
-          openTemplate(run.templateId);
-          return;
-      }
-    }, 0);
-  };
-  const templateDialog = signal<OpenTemplate | null>(null);
-  const openTemplate = (id: string) => {
-    const handle = props.config?.resolved().commandTemplates;
-    if (!handle) return;
-    const m = props.app.manager;
-    const tileId = m.getFocusedTileId();
-    const tabId = tileId === null ? null : m.getActiveTabId(tileId);
-    templateDialog.set({ id, tabId, template: null });
-    handle.prepare(id, commandTemplateContextOf(m, tabId)).then(
-      (template) => {
-        const current = templateDialog();
-        if (current?.id !== id) return;
-        if (template === null) templateDialog.set(null);
-        else templateDialog.set({ ...current, template });
-      },
-      (err: unknown) => {
-        console.error(`[commandTemplates] ${id}の選択肢を作れませんでした: ${String(err)}`);
-        templateDialog.set(null);
-      },
-    );
-  };
-  const closeTemplate = () => {
-    if (templateDialog() === null) return;
-    templateDialog.set(null);
-    refocus();
-  };
-  // 手で貼り付けたときと同じ経路で入れ、シェルのブラケットペーストに囲ませる。
-  // 実行のEnterは囲みの外から別に送る
-  const submitTemplate = (values: Record<string, string>, action: CommandTemplateAction) => {
-    const current = templateDialog();
-    const handle = props.config?.resolved().commandTemplates;
-    if (!current || !handle) return;
-    const result = handle.submit(current.id, values);
-    if (!result.ok) {
-      console.error(`[commandTemplates] ${current.id}: ${result.error}`);
-      return;
-    }
-    closeTemplate();
-    if (action === "copy") {
-      void Clipboard.writeText(result.text);
-      return;
-    }
-    if (current.tabId === null) return;
-    props.app.manager.handlePaste(current.tabId, result.text);
-    if (action === "run") props.app.manager.handleInput(current.tabId, "\r");
-  };
   const sidebarActions: SidebarActions = {
-    renameBoard: (id, current) => renaming.set({ kind: "board", id, name: current }),
-    renameWorkspace: (id, current) => renaming.set({ kind: "workspace", id, name: current }),
+    renameBoard: (id) => dialogs.open({ kind: "rename", target: "board", id }),
+    renameWorkspace: (id) => dialogs.open({ kind: "rename", target: "workspace", id }),
     closeBoard: (id, label) =>
       void confirmThen(
         `Board「${label}」を削除しますか？`,
@@ -551,48 +399,7 @@ export function BoardView(props: BoardViewProps) {
           toolbarMode={() => tileProps.look().popupToolbar}
         />
       </View>
-      <If when={props.commandPalette?.open() ?? false}>
-        {() => (
-          <CommandPalette items={paletteItems} onSelect={runPaletteItem} onDismiss={closePalette} />
-        )}
-      </If>
-      <If when={templateDialog() !== null}>
-        {() => (
-          <CommandTemplateDialog
-            template={() => templateDialog()?.template ?? null}
-            modKeyLabel={hostPlatform() === "darwin" ? "Cmd" : "Ctrl"}
-            onSubmit={submitTemplate}
-            onCancel={closeTemplate}
-          />
-        )}
-      </If>
-      <If when={renaming()}>
-        {(target) => (
-          <Dialog
-            animation="none"
-            class="w-80 gap-2 rounded-lg border border-border bg-popover p-4 shadow-lg"
-            backdropClass="bg-background/40"
-            accessibilityLabel={RENAME_TITLES[target().kind]}
-            onOpenChange={(e) => {
-              if (!e.open) closeRename(false);
-            }}
-          >
-            <Text class="text-sm text-popover-foreground">{RENAME_TITLES[target().kind]}</Text>
-            <Text class="text-xs text-muted-foreground">
-              空のまま確定すると既定の名前へ戻ります。
-            </Text>
-            <Input
-              testID={`rename-${target().kind}-input`}
-              class="h-8 rounded-md border border-input px-2 text-sm text-foreground"
-              defaultValue={target().name}
-              autoFocus
-              selectTextOnFocus
-              onChange={(e) => renaming.set({ ...target(), name: e.value })}
-              onSubmit={() => closeRename(true)}
-            />
-          </Dialog>
-        )}
-      </If>
+      <dialogs.View />
     </View>
   );
 }

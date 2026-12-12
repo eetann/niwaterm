@@ -1,9 +1,10 @@
 // キーバインドのテスト用のアプリ。設定ファイルは読まず、既定のキーバインドを割り当てる
-import { mount, signal, View } from "nsh";
+import { mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { createAppConfig } from "../../config/app-config";
 import { hostPlatform } from "../../host-platform";
 import { createAppState } from "../../layout/app-state";
+import type { UiRequest } from "../../layout/BoardDialogs";
 import { BoardView } from "../../layout/BoardView";
 import { fakeSession } from "../../layout/fixtures/fake-session";
 import { useKeybindings } from "../use-keybindings";
@@ -18,34 +19,43 @@ function App() {
     packageEntry: null,
     getShellRunEnv: () => ({}),
   });
-  const renameRequest = signal<string | null>(null);
-  const paletteOpen = signal(false);
+  const uiRequest = signal<UiRequest | null>(null);
   const keys = useKeybindings(
     app,
     config,
-    () => {},
-    (tabId) => renameRequest.set(tabId),
+    {
+      quit: () => {},
+      openUi: (request) => uiRequest.set(request),
+      newWindow: () => {},
+      closeWindow: () => {},
+    },
     {
       refresh: () => ({ ok: true }),
       toggle: () => ({ ok: true, visible: true }),
     },
     createSidebarState(config),
-    () => paletteOpen.set(true),
   );
   return (
     <View class="flex-1">
+      <Text>{`boards:${app
+        .view()
+        .workspaces.map((w) => w.boards.length)
+        .join("+")}`}</Text>
+      <Text>
+        {`board:${app
+          .view()
+          .workspaces.flatMap((w) => w.boards.map((b) => b.name ?? ""))
+          .join(",")}`}
+      </Text>
       <BoardView
         app={app}
         fontSize={() => null}
         lineHeight={() => null}
         holdInput={keys.awaiting}
         onHeldKey={keys.heldKey}
-        renameRequest={renameRequest}
-        commandPalette={{
-          open: paletteOpen,
-          close: () => paletteOpen.set(false),
-          runAction: (action) => keys.runAction(action),
-        }}
+        runAction={(action) => keys.runAction(action)}
+        uiRequest={uiRequest}
+        onUiRequestTaken={() => uiRequest.set(null)}
       />
     </View>
   );

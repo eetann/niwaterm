@@ -7,6 +7,7 @@ import { compileKeybindings } from "../../../packages/config/src/keybindings";
 import { actionToTileCommand } from "../../../src/core/tile-keybindings";
 import { keyToBytes } from "../../../src/core/key-to-bytes";
 import type { StatusBarOps } from "../../../src/core/ipc-handler";
+import type { UiRequest } from "../layout/BoardDialogs";
 import type { SidebarState } from "../ui/sidebar-state";
 import type { AppConfig } from "../config/app-config";
 import type { AppState } from "../layout/app-state";
@@ -29,14 +30,20 @@ export interface Keybindings {
  * `quit`はquit-app（状態を保存してアプリを終える）、`renameTab`はrename-tab（名前の入力欄を開く）、
  * `openCommandPalette`はcommand-paletteで呼ぶ
  */
+/** キーバインドが触る、ウィンドウとその上のダイアログの操作 */
+export interface KeybindingWindowOps {
+  quit(): void;
+  openUi(request: UiRequest): void;
+  newWindow(): void;
+  closeWindow(): void;
+}
+
 export function useKeybindings(
   app: AppState,
   config: AppConfig,
-  quit: () => void,
-  renameTab: (tabId: string) => void,
+  window: KeybindingWindowOps,
   statusBar: StatusBarOps,
   sidebar: SidebarState,
-  openCommandPalette: () => void = () => {},
 ): Keybindings {
   const log = (message: string) => console.log(`[keys] ${message}`);
   const awaiting = signal(false);
@@ -69,9 +76,10 @@ export function useKeybindings(
       });
       return result.action === "ok";
     },
-    quit,
-    renameTab,
-    openCommandPalette,
+    quit: window.quit,
+    openUi: window.openUi,
+    newWindow: window.newWindow,
+    closeWindow: window.closeWindow,
     statusBar,
     sidebar,
     browserDefaultUrl: () => config.resolved().browser.defaultUrl,

@@ -122,3 +122,41 @@ test("コマンドパレットはEscapeで何もせずに閉じる", async () =>
   expect(app.shows("label:コマンドパレット")).toBe(false);
   expect(await tabBars(app)).toBe(1);
 });
+
+async function runFromPalette(app: Awaited<ReturnType<typeof open>>, query: string) {
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("shift+;");
+  await app.wait(50);
+  await app.type("label:コマンド", query);
+  await app.wait(50);
+  await app.keyboard.press("enter");
+  await app.wait(50);
+}
+
+test("パレットのBoardの名前を変更で入力欄が開き、確定した名前になる", async () => {
+  const app = await open("./fixtures/keys.tsx", { width: 800, height: 600 });
+  await runFromPalette(app, "Rename Board");
+  expect(app.shows("label:Boardの名前を変更")).toBe(true);
+  await app.type("id:rename-board-input", "work");
+  await app.keyboard.press("enter");
+  await app.wait(50);
+  expect(app.shows("label:Boardの名前を変更")).toBe(false);
+  expect(app.shows("text:board:work")).toBe(true);
+});
+
+test("Boardの移動先はワークスペースが1つだけなら開かない", async () => {
+  const app = await open("./fixtures/keys.tsx", { width: 800, height: 600 });
+  await runFromPalette(app, "Move Board to Workspace");
+  expect(app.shows("label:候補")).toBe(false);
+});
+
+test("ワークスペースを足すと、Boardの移動先に選べて移せる", async () => {
+  const app = await open("./fixtures/keys.tsx", { width: 800, height: 600 });
+  await runFromPalette(app, "New Workspace");
+  await runFromPalette(app, "Move Board to Workspace");
+  expect(app.shows("label:候補")).toBe(true);
+  await app.keyboard.press("enter");
+  await app.wait(50);
+  expect(app.shows("label:候補")).toBe(false);
+  expect(app.shows("text:boards:2+0")).toBe(true);
+});

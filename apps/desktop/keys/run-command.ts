@@ -3,6 +3,7 @@
 
 import { DEFAULT_RESIZE_AMOUNT } from "../../../src/core/niwa-api";
 import type { StatusBarOps } from "../../../src/core/ipc-handler";
+import type { UiRequest } from "../layout/BoardDialogs";
 import type { SidebarState } from "../ui/sidebar-state";
 import type { TileCommand } from "../../../src/core/tile-keybindings";
 import type { WorkspaceManager } from "../../../src/core/workspace-manager";
@@ -24,10 +25,12 @@ export interface CommandTarget {
   confirm(title: string, description: string): Promise<boolean>;
   /** アプリを終える（状態を保存してから） */
   quit(): void;
-  /** タブ`tabId`の名前を変える入力欄を開く */
-  renameTab(tabId: string): void;
-  /** フォーカス中のウィンドウにコマンドパレットを開く */
-  openCommandPalette(): void;
+  /** フォーカス中のウィンドウに入力欄・候補の一覧・コマンドパレットを開く */
+  openUi(request: UiRequest): void;
+  /** 新しいウィンドウを開く */
+  newWindow(): void;
+  /** フォーカス中のウィンドウを閉じる（メインウィンドウならアプリを終える） */
+  closeWindow(): void;
   /** new-browser-tabで開くURL（設定のbrowser.defaultUrl） */
   browserDefaultUrl(): string;
   /** new-custom-view-tabで開く、先頭のカスタムビューのURL。無ければnull */
@@ -175,7 +178,51 @@ export function runTileCommand(command: TileCommand, target: CommandTarget): voi
       manager.promotePopup();
       return;
     case "commandPalette":
-      target.openCommandPalette();
+      target.openUi({ kind: "commandPalette" });
+      return;
+    case "renameWorkspace":
+      target.openUi({ kind: "rename", target: "workspace", id: state.activeWorkspaceId });
+      return;
+    case "newWindow":
+      target.newWindow();
+      return;
+    // 検索して選ぶパレットからは誤爆しやすいので、OSの閉じるボタンと違い確かめる
+    case "closeWindow":
+      afterConfirm(
+        target,
+        "このウィンドウを閉じますか？",
+        "ウィンドウ内で実行中のプロセスは強制終了されます。",
+        () => target.closeWindow(),
+      );
+      return;
+    default:
+      break;
+  }
+
+  // ここから先はアクティブなBoardが対象
+  const boardId = workspace.activeBoardId;
+  switch (command.type) {
+    case "renameBoard":
+      if (boardId !== null) target.openUi({ kind: "rename", target: "board", id: boardId });
+      return;
+    case "pickBoardPhase":
+      if (boardId !== null) target.openUi({ kind: "pickBoardPhase", boardId });
+      return;
+    case "setBoardPhase":
+      if (boardId !== null) manager.setBoardPhase(boardId, command.phase);
+      return;
+    case "clearBoardPhase":
+      if (boardId !== null) manager.setBoardPhase(boardId, null);
+      return;
+    // 今のレイアウトはそのまま残り、次回の起動で保存した骨格を戻すだけなので確かめない
+    case "clearBoardStartup":
+      if (boardId !== null) manager.setBoardStartup(boardId, null);
+      return;
+    case "moveBoardToWorkspace":
+      if (boardId !== null) target.openUi({ kind: "moveBoardToWorkspace", boardId });
+      return;
+    case "setBoardWorktree":
+      if (boardId !== null) target.openUi({ kind: "setBoardWorktree", boardId });
       return;
     default:
       break;
@@ -210,7 +257,7 @@ export function runTileCommand(command: TileCommand, target: CommandTarget): voi
       );
       return;
     case "renameTab":
-      if (tabId !== null) target.renameTab(tabId);
+      if (tabId !== null) target.openUi({ kind: "rename", target: "tab", id: tabId });
       return;
     case "newBrowserTab":
       manager.newBrowserTab(tileId, target.browserDefaultUrl());
