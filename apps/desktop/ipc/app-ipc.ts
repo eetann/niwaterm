@@ -1,6 +1,7 @@
 // nsh版のアプリがCLIへ答えるハンドラー。スクリーンショットなど
 // まだ無い機能は「使えない」と答える。
 
+import type { NiwaNotifyOptions } from "@niwaterm/config";
 import { createIpcHandler, type IpcHandler } from "../../../src/core/ipc-handler";
 import type { WindowOps } from "../../../src/core/window-manager";
 import type { WorkspaceManager } from "../../../src/core/workspace-manager";
@@ -22,6 +23,8 @@ export interface AppIpcOptions {
   config: AppConfig;
   statusBarOps: StatusBarOps;
   sidebar: SidebarState;
+  /** `niwa notify` */
+  sendNotification: (options: NiwaNotifyOptions) => void;
 }
 
 export function createAppIpcHandler(options: AppIpcOptions): IpcHandler {
@@ -47,7 +50,7 @@ export function createAppIpcHandler(options: AppIpcOptions): IpcHandler {
     increaseFontSize: () => config.increaseFontSize(),
     decreaseFontSize: () => config.decreaseFontSize(),
     resetFontSize: () => config.resetFontSize(),
-    sendNotification: () => {},
+    sendNotification: options.sendNotification,
     getKeybindings: () => config.resolved().keybindings,
     getConfigSummary: () => config.summary(),
     windowOps,

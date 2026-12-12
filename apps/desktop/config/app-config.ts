@@ -1,6 +1,7 @@
 // 設定ファイルを読み、コアのresolveConfigで解決した結果を配る。読み込みと変更検知は
 // user-config.ts（設定VM）、解決の中身はElectrobun版と同じsrc/core/config-resolve.ts。
 
+import type { NiwaNotifyOptions } from "@niwaterm/config";
 import { Clipboard, computed, openUrl, signal } from "nsh";
 import {
   type ResolvedAppearanceConfig,
@@ -44,6 +45,8 @@ export interface AppConfigOptions {
   packageEntry: string | null;
   /** タブの外で動かすシェルコマンドの環境変数（CLIの接続先） */
   getShellRunEnv: () => Record<string, string>;
+  /** `niwa.notify`。省略時はログに出すだけ */
+  sendNotification?: (options: NiwaNotifyOptions) => void;
 }
 
 export interface AppConfig {
@@ -94,7 +97,9 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
         runShell: runShellCommand,
         now: () => Date.now(),
         getShellRunEnv: options.getShellRunEnv,
-        sendNotification: (n) => console.log(`[notify] ${n.title ?? ""}: ${n.body ?? ""}`),
+        sendNotification:
+          options.sendNotification ??
+          ((n) => console.log(`[notify] ${n.title ?? ""}: ${n.body ?? ""}`)),
         // 設定ファイルは変更を見張って読み直すので、明示の読み直しは要らない
         reloadConfig: async () => {},
         openLinkExternal: (url) => void openUrl(url),

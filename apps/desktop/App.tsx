@@ -1,3 +1,4 @@
+import type { NiwaNotifyOptions } from "@niwaterm/config";
 import { cleanup, effect, Image, mount, setTheme, signal, untracked, View } from "nsh";
 import { displays, Window, type WindowRef } from "nsh/desktop";
 import { AppInfo } from "niwaterm-native";
@@ -11,6 +12,7 @@ import { bellEventOf } from "../../src/core/tab-context";
 import { createAppConfig, type AppConfig } from "./config/app-config";
 import { createLayoutSource } from "./config/project-config";
 import { createAppIpcHandler } from "./ipc/app-ipc";
+import { createNotifier } from "./ui/notifier";
 import { serveIpc } from "./ipc/ipc-server";
 import type { UiRequest } from "./layout/BoardDialogs";
 import { useKeybindings } from "./keys/use-keybindings";
@@ -73,6 +75,7 @@ function useIpcServer(
   config: AppConfig,
   statusBarOps: StatusBarOps,
   sidebar: SidebarState,
+  sendNotification: (options: NiwaNotifyOptions) => void,
 ): void {
   const log = (message: string) => console.log(`[ipc] ${message}`);
   try {
@@ -86,6 +89,7 @@ function useIpcServer(
         config,
         statusBarOps,
         sidebar,
+        sendNotification,
       }),
       log,
     });
@@ -170,8 +174,10 @@ function App() {
     },
   });
   cleanup(() => app.dispose());
+  const notifier = createNotifier({ showTab: (tabId) => void app.manager.showTab(tabId) });
   const appConfig = createAppConfig({
     manager: app.manager,
+    sendNotification: (n) => notifier.send(n),
     platform: hostPlatform(),
     configDir: AppInfo.configDir(),
     packageEntry: AppInfo.configPackageEntry(),
@@ -186,7 +192,7 @@ function App() {
   const statusBar = useStatusBar(app, appConfig, () => AppInfo.homeDir());
   const sidebar = createSidebarState(appConfig);
   const sidebarToolbar = useSidebarToolbar(app, appConfig, () => AppInfo.homeDir());
-  useIpcServer(app, appConfig, statusBar.ops, sidebar);
+  useIpcServer(app, appConfig, statusBar.ops, sidebar, (n) => notifier.send(n));
   const quit = () => {
     app.dispose();
     exit(0);
