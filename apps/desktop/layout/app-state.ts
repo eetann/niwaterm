@@ -10,7 +10,9 @@ import type { TabId, TileId, TileNode } from "../../../src/core/tile-layout";
 import {
   createWorkspaceManager,
   type AppRenderState,
+  type PendingSpawnLayout,
   type WorkspaceManager,
+  type WorkspaceManagerOptions,
 } from "../../../src/core/workspace-manager";
 import { createNshSession, type NshTerminalRenderState } from "../terminal/session";
 
@@ -22,6 +24,8 @@ export interface LayoutView {
   tabNames: Record<TabId, string>;
   /** 端末セッションの番号。PTYの起動を待っている（大きさがまだ分からない）タブはnull */
   sessionIds: Record<TabId, number | null>;
+  /** 表示していないBoardのうち、PTYの起動を待っているタブがあるもの。見えない所で大きさを測って起動させる */
+  pending: PendingSpawnLayout[];
 }
 
 /** コアの`HostPlatform`はNodeの名前（nshの`process.platform`は"windows"・"macos"） */
@@ -44,6 +48,7 @@ function toView(state: AppRenderState): LayoutView {
     zoomedTileId: board?.zoomedTileId ?? null,
     tabNames: board?.tabNames ?? {},
     sessionIds,
+    pending: state.pendingSpawnLayouts,
   };
 }
 
@@ -54,7 +59,17 @@ export interface AppState {
 }
 
 export interface AppStateOptions {
-  getDefaultShell?: () => string | undefined;
+  /** 設定から決まるもの（既定のシェル・cwd・Boardの名前の付け方など）。呼ばれたときの設定を引く */
+  configured?: Pick<
+    WorkspaceManagerOptions,
+    | "getDefaultShell"
+    | "getDefaultCwd"
+    | "getNewTabCwd"
+    | "getBoardNaming"
+    | "getMaxScrollback"
+    | "resolveResumeCommand"
+    | "onBell"
+  >;
   /** 端末セッションの作り方。省略時はRust拡張のPTY（テストで差し替える） */
   createSession?: CreateTerminalSession;
   onAllWorkspacesClosed(): void;
@@ -67,7 +82,14 @@ export interface AppStateOptions {
 export function createAppState(options: AppStateOptions): AppState {
   let scheduled = false;
   const view = signal<LayoutView>(
-    { layout: null, focusedTileId: null, zoomedTileId: null, tabNames: {}, sessionIds: {} },
+    {
+      layout: null,
+      focusedTileId: null,
+      zoomedTileId: null,
+      tabNames: {},
+      sessionIds: {},
+      pending: [],
+    },
     { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) },
   );
 
@@ -104,7 +126,7 @@ export function createAppState(options: AppStateOptions): AppState {
     onDirty: scheduleRefresh,
     restoreFrom: options.restoreFrom ?? null,
     onAllWorkspacesClosed: options.onAllWorkspacesClosed,
-    getDefaultShell: options.getDefaultShell,
+    ...options.configured,
     createSession: options.createSession ?? ((opts) => createNshSession(opts)),
     platform: hostPlatform(),
   });

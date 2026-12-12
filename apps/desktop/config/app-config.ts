@@ -1,0 +1,195 @@
+// 設定ファイルを読み、コアのresolveConfigで解決した結果を配る。読み込みと変更検知は
+// user-config.ts（設定VM）、解決の中身はElectrobun版と同じsrc/core/config-resolve.ts。
+
+import { Clipboard, computed, openUrl, signal } from "nsh";
+import {
+  type ResolvedAppearanceConfig,
+  scaleLineHeight,
+} from "../../../packages/config/src/appearance";
+import { createMemoryRememberedValuesStore } from "../../../src/core/command-templates";
+import {
+  type ConfigHost,
+  type ResolvedConfig,
+  resolveConfig,
+} from "../../../src/core/config-resolve";
+import { buildConfigSummary, type ConfigSummary } from "../../../src/core/config-summary";
+import type { HostPlatform } from "../../../src/core/host-platform";
+import type { WorkspaceManager } from "../../../src/core/workspace-manager";
+import { watchUserConfig } from "./user-config";
+
+const MIN_FONT_SIZE = 6;
+const MAX_FONT_SIZE = 48;
+const FONT_SIZE_STEP = 1;
+
+function clampFontSize(size: number): number {
+  return Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, size));
+}
+
+/** `niwa`のオブジェクトか（設定VMへ渡すときに`{ $niwa: true }`の目印にする） */
+function isNiwa(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v["keybind"] === "function" &&
+    typeof v["prefix"] === "function" &&
+    typeof v["tab"] === "object"
+  );
+}
+
+export interface AppConfigOptions {
+  manager: WorkspaceManager;
+  platform: HostPlatform;
+  configDir: string;
+  packageEntry: string | null;
+  /** タブの外で動かすシェルコマンドの環境変数（CLIの接続先） */
+  getShellRunEnv: () => Record<string, string>;
+}
+
+export interface AppConfig {
+  /** 実行中のズームを反映したappearance */
+  appearance: () => ResolvedAppearanceConfig;
+  increaseFontSize(): number;
+  decreaseFontSize(): number;
+  resetFontSize(): number;
+  /** `niwa config show`の中身 */
+  summary(): ConfigSummary;
+  /** 今の解決結果。設定が無い・読めなければ既定値 */
+  resolved: () => ResolvedConfig;
+  /** 設定ファイルの見張りを始める。返り値で止める */
+  watch(): () => void;
+}
+
+export function createAppConfig(options: AppConfigOptions): AppConfig {
+  const host: ConfigHost = {
+    platform: options.platform,
+    // 背景画像はまだ描かないので、値はそのまま使う
+    resolveBackgroundImage: (value) => value,
+    resolveConfigFile: (path) => {
+      const full = `${options.configDir}/${path}`;
+      return { path: full, url: `file:///${full.replace(/\\/gu, "/")}`, exists: false };
+    },
+  };
+  const rememberedValues = createMemoryRememberedValuesStore();
+  // 設定VMが`niwa.*`を呼ぶ先。解決のたびに作り直されるniwaへ差し替える
+  const vmHost = {
+    niwa: {} as object,
+    isNiwa,
+    log: (level: string, message: string) => console.log(`[config] ${level}: ${message}`),
+  };
+
+  function resolve(config: unknown): ResolvedConfig {
+    return resolveConfig(config as Parameters<typeof resolveConfig>[0], null, {
+      host,
+      detectedShellProfiles: [],
+      niwaApi: {
+        workspaceManager: options.manager,
+        clipboard: {
+          read: () => Clipboard.readText(),
+          write: (text) => void Clipboard.writeText(text),
+        },
+        runShell: () =>
+          Promise.reject(new Error("niwa.shell.run is not available in this build yet")),
+        now: () => Date.now(),
+        getShellRunEnv: options.getShellRunEnv,
+        sendNotification: (n) => console.log(`[notify] ${n.title ?? ""}: ${n.body ?? ""}`),
+        // 設定ファイルは変更を見張って読み直すので、明示の読み直しは要らない
+        reloadConfig: async () => {},
+        openLinkExternal: (url) => void openUrl(url),
+      },
+      rememberedValues,
+      openCommandTemplate: () => {},
+    });
+  }
+
+  const resolved = signal<ResolvedConfig>(resolve(null));
+  vmHost.niwa = resolved().niwa;
+
+  function apply(config: unknown): void {
+    const next = resolve(config);
+    vmHost.niwa = next.niwa;
+    resolved.set(next);
+    // 起動済みのタブはスクロールバックの上限を読み直さないため、ここで配って回る
+    options.manager.applyMaxScrollback(next.terminal.scrollback);
+    // 自動名は付いた時点の方式で固定されるので、方式を変えた分をここで付け直す
+    options.manager.refreshBoardAutoNames();
+  }
+
+  // 実行中のズーム（font-size increase等）。設定の大きさとは別に持ち、読み直しても戻さない
+  const zoom = signal(0);
+  const appearance = computed<ResolvedAppearanceConfig>(() => {
+    const base = resolved().appearance;
+    if (zoom() === 0) return base;
+    const fontSize = clampFontSize(base.fontSize + zoom());
+    return { ...base, fontSize, lineHeight: scaleLineHeight(base, fontSize) };
+  });
+  function adjustFontSize(delta: number): number {
+    const base = resolved().appearance.fontSize;
+    const next = clampFontSize(base + zoom() + delta);
+    zoom.set(next - base);
+    return next;
+  }
+
+  let loadError: string | null = null;
+  let loaded = false;
+
+  return {
+    resolved,
+    appearance,
+    increaseFontSize: () => adjustFontSize(FONT_SIZE_STEP),
+    decreaseFontSize: () => adjustFontSize(-FONT_SIZE_STEP),
+    resetFontSize: () => {
+      zoom.set(0);
+      return resolved().appearance.fontSize;
+    },
+    summary: () => {
+      const r = resolved();
+      return buildConfigSummary({
+        configFile: `${options.configDir}/niwaterm.config.ts`,
+        configFileLoaded: loaded,
+        loadError,
+        diagnostics: r.diagnostics,
+        appearance: appearance(),
+        baseFontSize: r.appearance.fontSize,
+        baseLineHeight: r.appearance.lineHeight,
+        keybindings: r.keybindings,
+        browser: r.browser,
+        customViews: r.customViews,
+        commandTemplates: r.commandTemplates.resolved(),
+        defaultShell: r.defaultShell,
+        shellProfiles: r.shellProfiles,
+        layouts: r.layouts,
+        mouse: r.mouse,
+        workspaceDefaultCwd: r.workspaceDefaultCwd,
+        board: r.board,
+        resume: r.resume,
+        sidebar: r.sidebar,
+        terminal: r.terminal,
+        statusBar: r.statusBar,
+        sidebarToolbar: r.sidebarToolbar,
+        link: r.link,
+      });
+    },
+    watch() {
+      if (!options.packageEntry) {
+        console.error("[config] @niwaterm/configが見つからないため、設定ファイルを読みません");
+        return () => {};
+      }
+      const stop = watchUserConfig({
+        entry: `${options.configDir}/niwaterm.config.ts`,
+        packageEntry: options.packageEntry,
+        host: vmHost,
+        onLoad: (config) => {
+          loaded = config !== null;
+          loadError = null;
+          apply(config);
+        },
+        onError: (message) => {
+          // 読めなかったときは前に読めた設定を使い続ける
+          loadError = message;
+          console.error(`[config] 設定ファイルを読めませんでした: ${message}`);
+        },
+      });
+      return stop;
+    },
+  };
+}

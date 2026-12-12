@@ -8,6 +8,11 @@ import { ConfigVm } from "niwaterm-native";
 export interface ConfigVmHost {
   /** 設定の関数へ`niwa`として渡すオブジェクト。設定VMの`niwa.tab.create(...)`はこれの`tab.create(...)`になる */
   niwa: object;
+  /**
+   * `niwa`以外にも`niwa`として渡すオブジェクトか。設定を読み直すたびに`niwa`を作り直す呼び出し元が、
+   * 新しい`niwa`を`{ $niwa: true }`の目印にさせるため。渡したものが以降の`niwa.*`の呼び先になる
+   */
+  isNiwa?(value: unknown): boolean;
   /** 設定ファイルの`console.*` */
   log(level: string, message: string): void;
 }
@@ -71,6 +76,8 @@ export function createConfigVm(
   const tasks = new Map<number, Waiter>();
   const ids = new WeakMap<object, number>();
   let disposed = false;
+  /** 最後に設定の関数へ渡した`niwa`。設定VMの`niwa.*`はこれへ届ける */
+  let niwa: object | null = null;
   // 設定VMの関数を、使われなくなったら手放す（選択メニューの項目のように、呼ぶたびに増えるものがあるため）。
   // 閉じた後に回収された関数は、VMごと捨てたので手放すものが無い
   const registry =
@@ -84,7 +91,10 @@ export function createConfigVm(
     if (value === null || value === undefined) return null;
     if (typeof value === "boolean" || typeof value === "string") return value;
     if (typeof value === "number") return Number.isFinite(value) ? value : null;
-    if (value === host.niwa) return { $niwa: true };
+    if (value === host.niwa || host.isNiwa?.(value)) {
+      niwa = value as object;
+      return { $niwa: true };
+    }
     if (typeof value === "function") {
       const id = ids.get(value);
       return id === undefined ? null : { $fn: id };
@@ -158,7 +168,11 @@ export function createConfigVm(
     }
     if (!method.startsWith("niwa.")) return { error: `${method}には答えられません` };
     try {
-      const result = callByPath(host.niwa, method.slice("niwa.".length), list.map(fromWire));
+      const result = callByPath(
+        niwa ?? host.niwa,
+        method.slice("niwa.".length),
+        list.map(fromWire),
+      );
       if (!isThenable(result)) return { value: toWire(result) };
       // 答えはこの呼び出しが返ってから届ける（設定VMを使っている最中に戻らないため）
       void Promise.resolve(result).then(

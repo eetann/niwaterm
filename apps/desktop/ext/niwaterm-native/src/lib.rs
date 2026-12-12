@@ -67,6 +67,11 @@ impl AppInfo {
         state_file::write(&state_file::state_dir(), &name, &text)
     }
 
+    /// `path`がディレクトリとしてあるか（Boardに紐づけたワークツリーが消えていないかの確認）。
+    pub fn dir_exists(path: String) -> bool {
+        std::path::Path::new(&path).is_dir()
+    }
+
     /// アプリのプロセスID（`niwa ping`が返す）。
     pub fn pid() -> f64 {
         f64::from(std::process::id())

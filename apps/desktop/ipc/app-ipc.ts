@@ -4,6 +4,7 @@
 import { createIpcHandler, type IpcHandler } from "../../../src/core/ipc-handler";
 import type { WindowOps } from "../../../src/core/window-manager";
 import type { WorkspaceManager } from "../../../src/core/workspace-manager";
+import type { AppConfig } from "../config/app-config";
 
 const UNAVAILABLE = { ok: false as const, error: "not available in this build yet" };
 
@@ -11,10 +12,11 @@ export interface AppIpcOptions {
   appVariant: string;
   pid: number;
   workspaceManager: WorkspaceManager;
+  config: AppConfig;
 }
 
 export function createAppIpcHandler(options: AppIpcOptions): IpcHandler {
-  const { workspaceManager } = options;
+  const { workspaceManager, config } = options;
   const windowOps: WindowOps = {
     newWindow: () => null,
     closeWindow: () => false,
@@ -35,24 +37,19 @@ export function createAppIpcHandler(options: AppIpcOptions): IpcHandler {
       getUrl: async () => UNAVAILABLE,
     },
     captureScreenshot: async () => UNAVAILABLE,
-    getShellProfiles: () => [],
+    getShellProfiles: () => config.resolved().shellProfiles,
+    // プロジェクトローカル設定（.niwaterm/config.ts）のプリセットはまだ読まない
     getLayoutSource: () => ({
-      global: {},
+      global: config.resolved().layouts,
       resolveProjectRoot: async () => null,
       loadProjectLayouts: async () => ({}),
     }),
-    increaseFontSize: () => 0,
-    decreaseFontSize: () => 0,
-    resetFontSize: () => 0,
+    increaseFontSize: () => config.increaseFontSize(),
+    decreaseFontSize: () => config.decreaseFontSize(),
+    resetFontSize: () => config.resetFontSize(),
     sendNotification: () => {},
-    getKeybindings: () => ({}),
-    getConfigSummary: () => ({
-      configFile: "",
-      configFileLoaded: false,
-      loadError: null,
-      diagnostics: [],
-      sections: [],
-    }),
+    getKeybindings: () => config.resolved().keybindings,
+    getConfigSummary: () => config.summary(),
     windowOps,
     setSidebarView: () => {},
     listHoverButtons: async () => [],

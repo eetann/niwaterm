@@ -50,6 +50,14 @@ function TileView(props: BoardViewProps & { tile: TileLeaf }) {
   const focused = computed(() => app.view().focusedTileId === tile.id);
   // セッションが起動したら（番号が変わったら）端末の部品を作り直す
   const sessionKey = computed(() => app.view().sessionIds[tabId] ?? 0);
+  // 背面のタブは描かないが、PTYの起動を待っているものには前面のタブと同じ大きさを配って起動させる
+  const resize = (cols: number, rows: number, cellWidth: number, cellHeight: number) => {
+    app.manager.handleResize(tabId, cols, rows, cellWidth, cellHeight);
+    for (const other of tile.tabIds) {
+      if (other === tabId || app.view().sessionIds[other] !== null) continue;
+      app.manager.handleResize(other, cols, rows, cellWidth, cellHeight);
+    }
+  };
   return (
     <View class={focused() ? "flex-1 border border-primary" : "flex-1 border border-border"}>
       <TabBar app={app} tile={tile} />
@@ -60,9 +68,7 @@ function TileView(props: BoardViewProps & { tile: TileLeaf }) {
             fontSize={props.fontSize()}
             lineHeight={props.lineHeight()}
             focus={focused()}
-            onResize={(e) =>
-              app.manager.handleResize(tabId, e.cols, e.rows, e.cellWidth, e.cellHeight)
-            }
+            onResize={(e) => resize(e.cols, e.rows, e.cellWidth, e.cellHeight)}
             onFocus={() => {
               if (app.manager.getFocusedTileId() !== tile.id) app.manager.focusTile(tile.id);
             }}
@@ -73,9 +79,34 @@ function TileView(props: BoardViewProps & { tile: TileLeaf }) {
   );
 }
 
-function NodeView(props: BoardViewProps & { node: TileNode }) {
+/** 表示していないBoardのタイル。見えない所で同じ形に並べ、大きさが分かったらPTYを起動させる */
+function MeasureTile(props: BoardViewProps & { tile: TileLeaf; pending: TabId[] }) {
+  const { app, tile } = props;
+  const targets = tile.tabIds.filter((id) => props.pending.includes(id));
+  return (
+    <View class="flex-1 border border-border">
+      <TabBar app={app} tile={tile} />
+      <TerminalPane
+        session={null}
+        fontSize={props.fontSize()}
+        lineHeight={props.lineHeight()}
+        focus={false}
+        onResize={(e) => {
+          for (const id of targets) {
+            app.manager.handleResize(id, e.cols, e.rows, e.cellWidth, e.cellHeight);
+          }
+        }}
+      />
+    </View>
+  );
+}
+
+function NodeView(props: BoardViewProps & { node: TileNode; pending?: TabId[] }) {
   const { node } = props;
-  if (node.kind === "leaf") return <TileView {...props} tile={node} />;
+  if (node.kind === "leaf") {
+    if (props.pending) return <MeasureTile {...props} tile={node} pending={props.pending} />;
+    return <TileView {...props} tile={node} />;
+  }
   const row = node.direction === "row";
   return (
     <View class="flex-1" style={{ flexDirection: row ? "row" : "column", gap: 4 }}>
@@ -100,8 +131,18 @@ export function BoardView(props: BoardViewProps) {
     },
     { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) },
   );
+  const pending = computed(() => props.app.view().pending, {
+    equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
+  });
   return (
     <View class="flex-1">
+      <Each of={pending()} key={(entry) => entry.boardId}>
+        {(entry) => (
+          <View class="absolute inset-0 opacity-0" style={{ pointerEvents: "none" }}>
+            <NodeView {...props} node={entry().layout} pending={entry().pendingTabIds} />
+          </View>
+        )}
+      </Each>
       <Each of={[tree()]}>
         {(node) => <If when={node()}>{(n) => <NodeView {...props} node={n()} />}</If>}
       </Each>
