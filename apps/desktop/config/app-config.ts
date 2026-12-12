@@ -63,8 +63,8 @@ export interface AppConfig {
 export function createAppConfig(options: AppConfigOptions): AppConfig {
   const host: ConfigHost = {
     platform: options.platform,
-    // 背景画像はまだ描かないので、値はそのまま使う
-    resolveBackgroundImage: (value) => value,
+    // 画像はファイルのまま読ませる（theme/background.tsが描き方を振り分ける）
+    resolveBackgroundImage: (value) => value.trim() || "none",
     resolveConfigFile: (path) => {
       const full = `${options.configDir}/${path}`;
       return { path: full, url: `file:///${full.replace(/\\/gu, "/")}`, exists: false };

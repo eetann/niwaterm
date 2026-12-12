@@ -9,6 +9,11 @@ function mix(color: string, percent: number, base: string): string {
   return `color-mix(in srgb, ${color} ${percent}%, ${base})`;
 }
 
+function translucent(color: string, opacity: number): string {
+  if (opacity >= 1) return color;
+  return mix(color, Math.max(0, opacity) * 100, "transparent");
+}
+
 export function themeFromAppearance(a: ResolvedAppearanceConfig): Theme {
   const fg = a.foreground;
   const bg = a.background;
@@ -48,6 +53,11 @@ export function themeFromAppearance(a: ResolvedAppearanceConfig): Theme {
     warning: ui.warning,
     success: ui.success,
     info: ui.accent,
+    // ウィンドウの地と、サイドバー・ステータスバーの地。backgroundOpacityが1未満なら
+    // 透明にしたウィンドウの後ろが透ける
+    window: translucent(bg, a.backgroundOpacity),
+    // 背景画像はウィンドウの地の上に1枚で敷くので、サイドバーなどは塗らずに画像を見せる
+    chrome: a.backgroundImage === "none" ? translucent(chrome, a.backgroundOpacity) : "transparent",
     // フォーカスしていないタイルを暗くする幕（appearance.inactiveTileDimの不透明度で重ねる）
     overlay: "#000000",
   };

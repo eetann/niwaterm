@@ -180,6 +180,10 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
               fontSize={props.fontSize()}
               lineHeight={props.lineHeight()}
               fontFamily={props.fontFamily?.() ?? null}
+              // 背景画像はウィンドウの地に敷くので、端末の既定の地は塗らずに見せる
+              backgroundOpacity={
+                props.look().backgroundImage === "none" ? props.look().backgroundOpacity : 0
+              }
               focus={focused() && !props.refocusing() && !props.popupVisible() && !browserActive()}
               holdInput={props.holdInput()}
               onHeldKey={() => props.onHeldKey()}

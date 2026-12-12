@@ -90,6 +90,8 @@ pub(super) struct Metrics<'a> {
     pub glyph_height: f32,
     pub font_size: f32,
     pub font_family: &'a str,
+    /// 既定の地の色の不透明度。色を指定されたセルの地には掛けない
+    pub background_alpha: f32,
     /// キャンバス全体の大きさ。グリッドの外（右端のスクロールバー・下の余り）も地の色で塗る
     pub width: f32,
     pub height: f32,
@@ -104,8 +106,10 @@ pub(super) fn draw(
     m: &Metrics<'_>,
 ) -> Painter {
     let (cw, lh, glyph_height) = (m.cw, m.lh, m.glyph_height);
+    let mut base = hsla(frame.background);
+    base.a = m.background_alpha;
     let mut p = Painter::new()
-        .fill_color(hsla(frame.background))
+        .fill_color(base)
         .fill_rect(0.0, 0.0, m.width, m.height)
         .text_baseline(CanvasTextBaseline::Middle);
 

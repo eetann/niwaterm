@@ -15,7 +15,9 @@
         "warning": "#f9e2af",
         "success": "#a6e3a1",
         "info": "#89b4fa",
-        "overlay": "#000000"
+        "overlay": "#000000",
+        "window": "#1e1e2e",
+        "chrome": "#181825"
       }
     }
   }

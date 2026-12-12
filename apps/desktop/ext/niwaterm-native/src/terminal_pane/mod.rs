@@ -35,6 +35,9 @@ pub struct TerminalPaneProps {
     pub line_height: Prop<Option<f32>>,
     /// CSSのfont-familyの並び（`"HackGen Console NF", Menlo`）。省略時はOSの等幅フォント
     pub font_family: Prop<Option<String>>,
+    /// 既定の地の色の不透明度（0〜1、appearance.backgroundOpacity）。省略時は1。
+    /// 1未満にすると、透明にしたウィンドウの後ろが透ける。色を指定されたセルの地は不透明のまま
+    pub background_opacity: Prop<Option<f32>>,
     /// trueのあいだ入力を受け取る（フォーカス中のタイル）。trueになったら入力欄へフォーカスを移す
     pub focus: Prop<bool>,
     /// trueのあいだ打った文字・キーを端末へ送らず、`HeldKey`で知らせる（prefixキーの後の2打目を待つ間）
@@ -393,8 +396,10 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
     let painter = {
         let session = session.clone();
         let view_size = view_size.clone();
+        let background_opacity = props.background_opacity;
         move || {
             rev.get();
+            let background_alpha = background_opacity.get().unwrap_or(1.0).clamp(0.0, 1.0);
             let focused = focused.get();
             match session.borrow_mut().as_mut() {
                 Some(s) => {
@@ -408,6 +413,7 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                         glyph_height: d.glyph_height,
                         font_size: d.font_size,
                         font_family: &d.font_family,
+                        background_alpha,
                         width: w,
                         height: h,
                     };

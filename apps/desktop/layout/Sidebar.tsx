@@ -204,7 +204,7 @@ export function Sidebar(props: SidebarProps) {
   ];
   const customView = () => config.resolved().customViews.find((v) => v.id === props.view());
   return (
-    <View class="w-52 border-r border-sidebar-border bg-sidebar">
+    <View class="w-52 border-r border-sidebar-border bg-chrome">
       <If when={props.toolbar}>{(toolbar) => <SidebarToolbar {...toolbar()} />}</If>
       <If when={views().length > 1}>
         {() => (

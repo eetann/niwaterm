@@ -147,7 +147,7 @@ export function StatusBar(props: { state: StatusBarState; mode: () => StatusBarM
   return (
     <If when={visible()}>
       {() => (
-        <View class="h-6 flex-row items-center justify-between gap-4 border-t border-border bg-muted px-2">
+        <View class="h-6 flex-row items-center justify-between gap-4 border-t border-border bg-chrome px-2">
           <Each of={SECTIONS}>
             {(section) => (
               <View class="flex-row items-center gap-3">

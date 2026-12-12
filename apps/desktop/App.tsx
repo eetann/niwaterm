@@ -1,4 +1,4 @@
-import { cleanup, effect, mount, setTheme, signal, untracked, View } from "nsh";
+import { cleanup, effect, Image, mount, setTheme, signal, untracked, View } from "nsh";
 import { displays, Window, type WindowRef } from "nsh/desktop";
 import { AppInfo } from "niwaterm-native";
 import { exit, platform } from "process";
@@ -20,6 +20,7 @@ import { popupCaptureFiles } from "./terminal/popup-capture-files";
 import { setTerminalColors } from "./terminal/session";
 import { loadPersistedState, savePersistedState } from "./layout/persistence";
 import { themeFromAppearance } from "./theme/app-theme";
+import { backgroundLayerOf } from "./theme/background";
 import { themeRevision } from "./ui/icons";
 import { StatusBar, useStatusBar } from "./ui/status-bar";
 import { createSidebarState, type SidebarState } from "./ui/sidebar-state";
@@ -213,6 +214,15 @@ function App() {
   const appearance = appConfig.appearance;
   // タイトルバーを隠すと、移動はサイドバーのツールバーのドラッグで行う
   const titleBarHidden = () => appearance().titleBar === "hidden";
+  const background = () => backgroundLayerOf(appearance().backgroundImage);
+  const backgroundGradient = () => {
+    const layer = background();
+    return layer?.kind === "gradient" ? layer.css : null;
+  };
+  const backgroundSrc = () => {
+    const layer = background();
+    return layer?.kind === "image" ? layer.src : null;
+  };
   return (
     <Each of={app.windows()}>
       {(windowId) => {
@@ -233,6 +243,8 @@ function App() {
                 ? { style: "hidden", height: SIDEBAR_TOOLBAR_HEIGHT }
                 : { style: "default" }
             }
+            // 背景を透かすときは、ウィンドウ自体を透明にして地はwindowトークンで塗る
+            transparent={appearance().backgroundOpacity < 1}
             ref={(ref) => windowRef.set(ref)}
             onFocusChange={(e) => onFocusChange(windowId(), e.focused)}
             onOpenChange={(e) => {
@@ -242,7 +254,24 @@ function App() {
               else app.manager.closeWindow(windowId());
             }}
           >
-            <View class="flex-1 bg-background">
+            <View
+              class="flex-1 bg-window"
+              style={
+                backgroundGradient() ? { backgroundImage: backgroundGradient() ?? "" } : undefined
+              }
+            >
+              <If when={backgroundSrc()}>
+                {(src) => (
+                  <Image
+                    src={src()}
+                    class="absolute inset-0"
+                    style={{ objectFit: "cover", pointerEvents: "none" }}
+                    onError={(e) =>
+                      console.error(`[appearance] 背景画像を読めませんでした: ${e.message}`)
+                    }
+                  />
+                )}
+              </If>
               <View class="flex-1">
                 <If when={ready() && shown()}>
                   {() => (
