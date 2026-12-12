@@ -620,6 +620,29 @@ impl Terminal {
         .unwrap_or_default()
     }
 
+    /// 履歴座標の位置に、内容に付いて動く印を付ける。選択範囲の端に使う
+    pub fn anchor(&self, col: u16, row: u64) -> Option<Anchor> {
+        let hidden = self.hidden_rows(&self.scrollbar_raw());
+        let y = u32::try_from(row + hidden).ok()?;
+        let mut raw: ffi::TrackedGridRef = std::ptr::null_mut();
+        let point = ffi::Point::new(ffi::POINT_SCREEN, col, y);
+        let rc = unsafe { (self.api.ghostty_terminal_grid_ref_track)(self.raw, point, &mut raw) };
+        (rc == ffi::SUCCESS && !raw.is_null()).then_some(Anchor { api: self.api, raw })
+    }
+
+    /// 印の今の位置（履歴座標）。印の行が押し出されて消えたか、見せる範囲より古くなったらNone
+    pub fn anchor_position(&self, anchor: &Anchor) -> Option<(u16, u64)> {
+        let mut c = ffi::PointCoordinate { x: 0, y: 0 };
+        let rc = unsafe {
+            (self.api.ghostty_tracked_grid_ref_point)(anchor.raw, ffi::POINT_SCREEN, &mut c)
+        };
+        if rc != ffi::SUCCESS {
+            return None;
+        }
+        let hidden = self.hidden_rows(&self.scrollbar_raw());
+        u64::from(c.y).checked_sub(hidden).map(|row| (c.x, row))
+    }
+
     /// 履歴座標の範囲（両端を含む）をプレーンテキストで取り出す。範囲が引けなければNone。
     pub fn text_range(
         &self,
@@ -677,6 +700,18 @@ impl Terminal {
                 _ => return None,
             }
         }
+    }
+}
+
+/// [`Terminal::anchor`]で付けた印。端末より後に捨ててもよい
+pub struct Anchor {
+    api: &'static ffi::Api,
+    raw: ffi::TrackedGridRef,
+}
+
+impl Drop for Anchor {
+    fn drop(&mut self) {
+        unsafe { (self.api.ghostty_tracked_grid_ref_free)(self.raw) };
     }
 }
 

@@ -7,6 +7,7 @@
 mod keys;
 mod mouse;
 mod paint;
+mod selection;
 
 use std::{
     cell::{Cell, RefCell},
@@ -18,6 +19,7 @@ use nsh_core::{element::input, keymap::When, prelude::*};
 
 use crate::pty::{self, Pty, PtyCommand, PtyEvent, PtySize};
 use crate::vt::{self, Scroll};
+use selection::{Pos, Unit};
 
 /// The props of [`TerminalPane`].
 #[derive(Debug, Clone, PartialEq, Props)]
@@ -96,9 +98,150 @@ struct Session {
     term: vt::Terminal,
     queue: EventQueue,
     pty: Option<Pty>,
+    selection: Option<Selected>,
+    drag: Option<Drag>,
+}
+
+/// 選択範囲。両端は内容に付いて動く印なので、出力でスクロールバックが押し出されても
+/// 同じ文字を指し続ける
+struct Selected {
+    start: vt::Anchor,
+    end: vt::Anchor,
+    rectangle: bool,
+    /// 選んだときに代替スクリーンだったか。印は選んだときの画面に付くため、画面が
+    /// 切り替わったら選択を見せない
+    alternate: bool,
+}
+
+/// 選択のドラッグ中の状態
+struct Drag {
+    unit: Unit,
+    /// 押した位置を単位に合わせて広げた範囲
+    origin: (vt::Anchor, vt::Anchor),
+    rectangle: bool,
 }
 
 impl Session {
+    fn new(term: vt::Terminal, queue: EventQueue) -> Self {
+        Self {
+            term,
+            queue,
+            pty: None,
+            selection: None,
+            drag: None,
+        }
+    }
+
+    /// ビューポート上のセル単位の位置（小数）を、画面内に収めた履歴座標にする
+    fn history_pos(&self, (col, row): (f32, f32)) -> Pos {
+        let (cols, rows) = self.term.size();
+        let h = self.term.history();
+        let x = (col.max(0.0) as u16).min(cols.saturating_sub(1));
+        let y = (row.max(0.0) as u64).min(u64::from(rows).saturating_sub(1));
+        (x, h.offset + y)
+    }
+
+    fn expand(&mut self, unit: Unit, at: Pos) -> (Pos, Pos) {
+        let offset = self.term.history().offset;
+        let cols = self.term.size().0;
+        let frame = self.term.frame();
+        let line =
+            at.1.checked_sub(offset)
+                .and_then(|y| frame.lines.get(y as usize));
+        selection::expand(unit, at, line, cols)
+    }
+
+    fn anchors(&self, (start, end): (Pos, Pos)) -> Option<(vt::Anchor, vt::Anchor)> {
+        Some((
+            self.term.anchor(start.0, start.1)?,
+            self.term.anchor(end.0, end.1)?,
+        ))
+    }
+
+    /// 押した位置から選択を始める。1回のクリックではまだ何も選ばない
+    fn start_selection(&mut self, at: (f32, f32), clicks: u32, rectangle: bool) {
+        self.selection = None;
+        let unit = if rectangle {
+            Unit::Cell
+        } else {
+            Unit::from_clicks(clicks)
+        };
+        let pos = self.history_pos(at);
+        let origin = self.expand(unit, pos);
+        let Some(anchors) = self.anchors(origin) else {
+            return;
+        };
+        self.drag = Some(Drag {
+            unit,
+            origin: anchors,
+            rectangle,
+        });
+        if unit != Unit::Cell {
+            self.set_selection(origin, false);
+        }
+    }
+
+    fn extend_selection(&mut self, at: (f32, f32)) {
+        let Some(drag) = &self.drag else {
+            return;
+        };
+        let (unit, rectangle) = (drag.unit, drag.rectangle);
+        let origin = (
+            self.term.anchor_position(&drag.origin.0),
+            self.term.anchor_position(&drag.origin.1),
+        );
+        let (Some(o0), Some(o1)) = origin else {
+            self.drag = None;
+            self.selection = None;
+            return;
+        };
+        let pos = self.history_pos(at);
+        let head = self.expand(unit, pos);
+        self.set_selection(selection::span((o0, o1), head, rectangle), rectangle);
+    }
+
+    fn set_selection(&mut self, span: (Pos, Pos), rectangle: bool) {
+        self.selection = self.anchors(span).map(|(start, end)| Selected {
+            start,
+            end,
+            rectangle,
+            alternate: self.term.alternate_screen(),
+        });
+    }
+
+    /// 選択範囲の今の位置（履歴座標）と、矩形か。端の行が消えていたら選択も消えたものとする
+    fn selection_span(&self) -> Option<((Pos, Pos), bool)> {
+        let s = self.selection.as_ref()?;
+        if s.alternate != self.term.alternate_screen() {
+            return None;
+        }
+        let start = self.term.anchor_position(&s.start)?;
+        let end = self.term.anchor_position(&s.end)?;
+        Some(((start, end), s.rectangle))
+    }
+
+    fn selected_text(&self) -> Option<String> {
+        let ((start, end), rectangle) = self.selection_span()?;
+        let options = vt::RangeOptions {
+            rectangle,
+            unwrap: true,
+            trim: true,
+        };
+        self.term.text_range(start, end, options)
+    }
+
+    /// ビューポートの行ごとの、選ばれている桁の範囲
+    fn selected_columns(&self) -> Vec<Option<(u16, u16)>> {
+        let (cols, rows) = self.term.size();
+        let Some((span, rectangle)) = self.selection_span() else {
+            return Vec::new();
+        };
+        let offset = self.term.history().offset;
+        (0..u64::from(rows))
+            .map(|y| selection::columns_on_row(span, rectangle, offset + y, cols))
+            .collect()
+    }
+
     fn feed(&mut self, data: &[u8]) {
         self.term.write(data);
         for e in take_events(&self.queue) {
@@ -144,6 +287,30 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
         effect(move || {
             if !focused.get() {
                 return;
+            }
+            // 選択範囲のコピー。設定のキーバインドへ移すまでの仮の割り当て
+            let copy_key = if apple_keys() {
+                "cmd+c"
+            } else {
+                "ctrl+shift+c"
+            };
+            {
+                let session = session.clone();
+                on_key_with(
+                    copy_key,
+                    KeyOptions {
+                        when: When::Always,
+                        for_focus: true,
+                        ..Default::default()
+                    },
+                    move |_| {
+                        if let Some(text) =
+                            session.borrow().as_ref().and_then(Session::selected_text)
+                        {
+                            drop(set_clipboard_text(text));
+                        }
+                    },
+                );
             }
             for (key, bytes) in keys::bindings(apple_keys()) {
                 let session = session.clone();
@@ -192,11 +359,7 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
                 Err(e) => return error.set(e),
             };
             let _ = term.resize(cols, rows, cell);
-            *guard = Some(Session {
-                term,
-                queue,
-                pty: None,
-            });
+            *guard = Some(Session::new(term, queue));
             drop(guard);
             let output = session.clone();
             match spawn_pty(command.clone(), PtySize { cols, rows }, move |chunk| {
@@ -222,14 +385,17 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
             rev.get();
             let focused = focused.get();
             match session.borrow_mut().as_mut() {
-                Some(s) => paint::draw(s.term.frame(), cw, lh, focused, glyph_height),
+                Some(s) => {
+                    let selected = s.selected_columns();
+                    paint::draw(s.term.frame(), &selected, cw, lh, focused, glyph_height)
+                }
                 None => Painter::new(),
             }
         }
     };
 
     // アプリがマウスを掴んでいる間（トラッキング中）のクリック・ドラッグ・ホイールはアプリへ送る。
-    // Shiftを押している間は掴まれていても送らない（選択・スクロールに使う）
+    // Shiftを押している間は掴まれていても送らず、選択・スクロールに使う
     let cell_at = move |p: Point<Points>| (p.x.0 / cw, p.y.0 / lh);
     let dragging: Rc<Cell<Option<vt::MouseButton>>> = Rc::default();
     let report = move |s: &mut Session,
@@ -255,10 +421,11 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
         let dragging = dragging.clone();
         move |e: &PressEvent| {
             sink.focus();
-            if let Some(s) = session.borrow_mut().as_mut()
-                && !e.modifiers.shift
-                && s.term.mouse_tracking()
-            {
+            let mut guard = session.borrow_mut();
+            let Some(s) = guard.as_mut() else {
+                return;
+            };
+            if !e.modifiers.shift && s.term.mouse_tracking() {
                 let left = vt::MouseButton::Left;
                 dragging.set(Some(left));
                 let mods = mouse::mods(&e.modifiers);
@@ -270,7 +437,11 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
                     e.position,
                     true,
                 );
+                return;
             }
+            // Altを押しながらのドラッグは矩形で選ぶ
+            s.start_selection(cell_at(e.position), e.clicks, e.modifiers.alt);
+            rev.update(|r| *r += 1);
         }
     };
 
@@ -284,13 +455,38 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
             };
             let mods = mouse::mods(&e.modifiers);
             let motion = vt::MouseAction::Motion;
-            match dragging.get() {
-                Some(b) => report(s, motion, Some(b), mods, e.position, true),
+            if let Some(b) = dragging.get() {
+                report(s, motion, Some(b), mods, e.position, true);
+            } else if s.drag.is_some() && e.pressed_button == Some(MouseButton::Left) {
+                s.extend_selection(cell_at(e.position));
+                rev.update(|r| *r += 1);
+            } else if !e.modifiers.shift && s.term.dec_mode(1003) {
                 // ボタンを押していない間の移動を求めるのはDEC 1003だけ
-                None if !e.modifiers.shift && s.term.dec_mode(1003) => {
-                    report(s, motion, None, mods, e.position, false)
-                }
-                None => {}
+                report(s, motion, None, mods, e.position, false);
+            }
+        }
+    };
+
+    // 左ボタンを離したのは要素の外でも届く
+    let on_press_up = {
+        let session = session.clone();
+        let dragging = dragging.clone();
+        move |e: &PressEvent| {
+            let mut guard = session.borrow_mut();
+            let Some(s) = guard.as_mut() else {
+                return;
+            };
+            s.drag = None;
+            if let Some(b) = dragging.take() {
+                let mods = mouse::mods(&e.modifiers);
+                report(
+                    s,
+                    vt::MouseAction::Release,
+                    Some(b),
+                    mods,
+                    e.position,
+                    false,
+                );
             }
         }
     };
@@ -305,23 +501,27 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
             let Some(button) = e.button.and_then(mouse::button) else {
                 return;
             };
-            let mods = mouse::mods(&e.modifiers);
-            let release = vt::MouseAction::Release;
-            if dragging.get() == Some(button) {
-                dragging.set(None);
-                report(s, release, Some(button), mods, e.position, false);
-            } else if !e.modifiers.shift && s.term.mouse_tracking() {
-                // nshは左以外のボタンの押下を知らせないため、離したときに押下と解放をまとめて送る
-                report(
-                    s,
-                    vt::MouseAction::Press,
-                    Some(button),
-                    mods,
-                    e.position,
-                    true,
-                );
-                report(s, release, Some(button), mods, e.position, false);
+            if button == vt::MouseButton::Left || e.modifiers.shift || !s.term.mouse_tracking() {
+                return;
             }
+            // nshは左以外のボタンの押下を知らせないため、離したときに押下と解放をまとめて送る
+            let mods = mouse::mods(&e.modifiers);
+            report(
+                s,
+                vt::MouseAction::Press,
+                Some(button),
+                mods,
+                e.position,
+                true,
+            );
+            report(
+                s,
+                vt::MouseAction::Release,
+                Some(button),
+                mods,
+                e.position,
+                false,
+            );
         }
     };
 
@@ -409,6 +609,7 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
                 .on_wheel(on_wheel)
                 .on_press_down(on_press_down)
                 .on_mouse_move(on_mouse_move)
+                .on_press_up(on_press_up)
                 .on_mouse_up(on_mouse_up)
                 .child(canvas(painter).absolute().inset_0())
                 .child(

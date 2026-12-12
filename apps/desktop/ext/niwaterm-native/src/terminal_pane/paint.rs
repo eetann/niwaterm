@@ -79,7 +79,14 @@ fn fill_snapped(p: Painter, x0: f32, y0: f32, x1: f32, y1: f32) -> Painter {
     p.fill_rect(x0, y0, x1 - x0, y1 - y0)
 }
 
-pub(super) fn draw(frame: &Frame, cw: f32, lh: f32, focused: bool, glyph_height: f32) -> Painter {
+pub(super) fn draw(
+    frame: &Frame,
+    selected: &[Option<(u16, u16)>],
+    cw: f32,
+    lh: f32,
+    focused: bool,
+    glyph_height: f32,
+) -> Painter {
     let mut p = Painter::new()
         .fill_color(hsla(frame.background))
         .fill_rect(0.0, 0.0, cw * frame.cols as f32, lh * frame.rows as f32)
@@ -117,6 +124,21 @@ pub(super) fn draw(frame: &Frame, cw: f32, lh: f32, focused: bool, glyph_height:
             {
                 run = Some((x, color));
             }
+        }
+    }
+
+    // 選択範囲（文字より先に、前景色を薄く重ねる）
+    for (y, cols) in selected.iter().enumerate() {
+        if let Some((from, to)) = cols {
+            let mut c = hsla(frame.foreground);
+            c.a = 0.3;
+            let top = y as f32 * lh;
+            p = p.fill_color(c).fill_rect(
+                f32::from(*from) * cw,
+                top,
+                f32::from(to - from + 1) * cw,
+                lh,
+            );
         }
     }
 

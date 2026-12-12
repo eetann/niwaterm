@@ -681,3 +681,40 @@ fn alternate_scroll_is_on_by_default() {
     let (t, _) = term(80, 24);
     assert!(t.dec_mode(1007));
 }
+
+#[test]
+fn anchor_follows_content_when_scrollback_is_trimmed() {
+    let (mut t, _) = term_with_scrollback(20, 5, 100);
+    let lines: Vec<String> = (0..50).map(|i| format!("line{i}")).collect();
+    t.write(lines.join("\r\n").as_bytes());
+    // "line30"の行に印を付ける
+    let anchor = t.anchor(2, 30).expect("anchor");
+    assert_eq!(t.anchor_position(&anchor), Some((2, 30)));
+    let more: Vec<String> = (50..120).map(|i| format!("line{i}")).collect();
+    t.write(b"\r\n");
+    t.write(more.join("\r\n").as_bytes());
+    let total = t.history().total;
+    let oldest = 120 - total;
+    assert_eq!(t.anchor_position(&anchor), Some((2, 30 - oldest)));
+    let (_, row) = t.anchor_position(&anchor).unwrap();
+    let text = t.text_range((0, row), (5, row), RangeOptions::default());
+    assert_eq!(text.as_deref(), Some("line30"));
+}
+
+#[test]
+fn anchor_is_lost_when_its_row_leaves_the_history() {
+    let (mut t, _) = term_with_scrollback(20, 5, 10);
+    t.write(b"first\r\n");
+    let anchor = t.anchor(0, 0).expect("anchor");
+    let lines: Vec<String> = (0..500).map(|i| i.to_string()).collect();
+    t.write(lines.join("\r\n").as_bytes());
+    assert_eq!(t.anchor_position(&anchor), None);
+}
+
+#[test]
+fn anchor_outlives_terminal() {
+    let (t, _) = term(10, 3);
+    let anchor = t.anchor(0, 0).expect("anchor");
+    drop(t);
+    drop(anchor);
+}

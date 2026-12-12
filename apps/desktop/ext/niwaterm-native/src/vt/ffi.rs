@@ -384,6 +384,9 @@ pub struct RenderColors {
     pub palette: [ColorRgb; 256],
 }
 
+/// GhosttyTrackedGridRef。端末の内容が押し出されても同じセルを指し続ける位置
+pub type TrackedGridRef = *mut c_void;
+
 // マウス（mouse/encoder.h・mouse/event.h）
 pub type MouseEncoder = *mut c_void;
 pub type MouseEvent = *mut c_void;
@@ -443,6 +446,9 @@ macro_rules! api {
 api! {
     fn ghostty_build_info(c_int, *mut c_void) -> GhosttyResult;
     fn ghostty_paste_encode(*mut u8, usize, bool, *mut u8, usize, *mut usize) -> GhosttyResult;
+    fn ghostty_terminal_grid_ref_track(Terminal, Point, *mut TrackedGridRef) -> GhosttyResult;
+    fn ghostty_tracked_grid_ref_free(TrackedGridRef);
+    fn ghostty_tracked_grid_ref_point(TrackedGridRef, c_int, *mut PointCoordinate) -> GhosttyResult;
     fn ghostty_mouse_encoder_new(*const c_void, *mut MouseEncoder) -> GhosttyResult;
     fn ghostty_mouse_encoder_free(MouseEncoder);
     fn ghostty_mouse_encoder_setopt(MouseEncoder, c_int, *const c_void);
