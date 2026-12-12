@@ -33,6 +33,8 @@ pub struct TerminalPaneProps {
     pub font_size: Prop<Option<f32>>,
     /// 行の高さ（ポイント）。省略時はフォントの大きさに合わせて決める（13のとき18）
     pub line_height: Prop<Option<f32>>,
+    /// CSSのfont-familyの並び（`"HackGen Console NF", Menlo`）。省略時はOSの等幅フォント
+    pub font_family: Prop<Option<String>>,
     /// trueのあいだ入力を受け取る（フォーカス中のタイル）。trueになったら入力欄へフォーカスを移す
     pub focus: Prop<bool>,
     /// trueのあいだ打った文字・キーを端末へ送らず、`HeldKey`で知らせる（prefixキーの後の2打目を待つ間）
@@ -53,7 +55,7 @@ pub enum TerminalPaneEvent {
 }
 
 #[cfg(windows)]
-const FONT_FAMILY: &str = "Cascadia Mono";
+const FONT_FAMILY: &str = "'Cascadia Mono'";
 #[cfg(not(windows))]
 const FONT_FAMILY: &str = "Menlo";
 const FONT_SIZE: f32 = 13.0;
@@ -61,21 +63,28 @@ const FONT_SIZE: f32 = 13.0;
 const LINE_HEIGHT_RATIO: f32 = 18.0 / 13.0;
 
 /// フォントから測ったセルの寸法（ポイント）
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 struct Dims {
     font_size: f32,
+    font_family: Rc<str>,
     cw: f32,
     lh: f32,
     glyph_height: f32,
 }
 
 impl Dims {
-    fn measure(font_size: Option<f32>, line_height: Option<f32>) -> Self {
+    fn measure(font_size: Option<f32>, line_height: Option<f32>, family: Option<&str>) -> Self {
         let font_size = font_size.filter(|s| *s > 0.0).unwrap_or(FONT_SIZE);
-        let font = paint::font_css(font_size, false, false);
+        let family: Rc<str> = family
+            .map(str::trim)
+            .filter(|f| !f.is_empty())
+            .unwrap_or(FONT_FAMILY)
+            .into();
+        let font = paint::font_css(font_size, false, false, &family);
         let metrics = text_metrics(&font, "│");
         Self {
             font_size,
+            font_family: family,
             cw: measure_text(&font, "0000000000").0 / 10.0,
             lh: line_height
                 .filter(|h| *h > 0.0)
@@ -258,6 +267,7 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
     let dims = signal(Dims::measure(
         props.font_size.get_untracked(),
         props.line_height.get_untracked(),
+        props.font_family.get_untracked().as_deref(),
     ));
     // 最後に知らせた桁数・行数・セルの寸法。同じ大きさを何度も知らせない
     let reported: Rc<Cell<Option<(u16, u16, vt::CellSize)>>> = Rc::default();
@@ -298,14 +308,19 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
     {
         let view_size = view_size.clone();
         let report_size = report_size.clone();
-        let (font_size, line_height) = (props.font_size, props.line_height);
+        let (font_size, line_height, font_family) =
+            (props.font_size, props.line_height, props.font_family);
         effect(move || {
-            let d = Dims::measure(font_size.get(), line_height.get());
+            let d = Dims::measure(
+                font_size.get(),
+                line_height.get(),
+                font_family.get().as_deref(),
+            );
             if d == dims.get_untracked() {
                 return;
             }
-            dims.set(d);
             report_size(d.grid(view_size.get()));
+            dims.set(d);
             rev.update(|r| *r += 1);
         });
     }
@@ -392,6 +407,7 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                         lh: d.lh,
                         glyph_height: d.glyph_height,
                         font_size: d.font_size,
+                        font_family: &d.font_family,
                         width: w,
                         height: h,
                     };

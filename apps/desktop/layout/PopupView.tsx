@@ -14,6 +14,8 @@ export interface PopupViewProps {
   app: AppState;
   fontSize: () => number | null;
   lineHeight: () => number | null;
+  /** CSSのfont-familyの並び。省略時はOSの等幅フォント */
+  fontFamily?: () => string | null;
   holdInput: () => boolean;
   onHeldKey: () => void;
   /** 端末へ入力を戻している最中（BoardViewのrefocusing） */
@@ -58,6 +60,7 @@ function PopupBox(props: PopupViewProps & { popup: PopupRenderState }) {
               session={id() === 0 ? null : id()}
               fontSize={props.fontSize()}
               lineHeight={props.lineHeight()}
+              fontFamily={props.fontFamily?.() ?? null}
               focus={!props.refocusing()}
               holdInput={props.holdInput()}
               onHeldKey={() => props.onHeldKey()}

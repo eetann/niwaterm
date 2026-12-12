@@ -240,6 +240,7 @@ function App() {
                       app={app.forWindow(windowId())}
                       fontSize={() => appearance().fontSize}
                       lineHeight={() => appearance().lineHeight}
+                      fontFamily={() => appearance().fontFamily}
                       holdInput={keys.awaiting}
                       shellProfiles={() => appConfig.resolved().shellProfiles}
                       config={appConfig}

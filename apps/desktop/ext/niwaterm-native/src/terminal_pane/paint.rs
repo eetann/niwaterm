@@ -9,17 +9,16 @@ use nsh_core::{
     prelude::*,
 };
 
-use super::FONT_FAMILY;
-
 use crate::vt::{self, CellWidth, CursorShape, Frame, Rgb};
 
-pub(super) fn font_css(size: f32, bold: bool, italic: bool) -> String {
+/// キャンバスの`font`。`family`はCSSのfont-familyの並び（`"HackGen Console NF", Menlo`）のまま渡す
+pub(super) fn font_css(size: f32, bold: bool, italic: bool, family: &str) -> String {
     format!(
-        "{}{}{}px '{}'",
+        "{}{}{}px {}",
         if italic { "italic " } else { "" },
         if bold { "bold " } else { "" },
         size,
-        FONT_FAMILY
+        family
     )
 }
 
@@ -82,7 +81,7 @@ fn fill_snapped(p: Painter, x0: f32, y0: f32, x1: f32, y1: f32) -> Painter {
 }
 
 /// 描画に使う寸法（ポイント）
-pub(super) struct Metrics {
+pub(super) struct Metrics<'a> {
     /// セルの幅
     pub cw: f32,
     /// 行の高さ
@@ -90,6 +89,7 @@ pub(super) struct Metrics {
     /// 罫線のグリフの高さ。行の高さへ伸ばす倍率に使う
     pub glyph_height: f32,
     pub font_size: f32,
+    pub font_family: &'a str,
     /// キャンバス全体の大きさ。グリッドの外（右端のスクロールバー・下の余り）も地の色で塗る
     pub width: f32,
     pub height: f32,
@@ -101,7 +101,7 @@ pub(super) fn draw(
     composition: &str,
     images: &[ImageDraw],
     focused: bool,
-    m: &Metrics,
+    m: &Metrics<'_>,
 ) -> Painter {
     let (cw, lh, glyph_height) = (m.cw, m.lh, m.glyph_height);
     let mut p = Painter::new()
@@ -216,7 +216,12 @@ pub(super) fn draw(
             let (fg, _) = cell_colors(frame, cell);
             let fg = if on_cursor { frame.background } else { fg };
             p = p
-                .font(&font_css(m.font_size, cell.style.bold, cell.style.italic))
+                .font(&font_css(
+                    m.font_size,
+                    cell.style.bold,
+                    cell.style.italic,
+                    m.font_family,
+                ))
                 .fill_color(hsla(fg))
                 .global_alpha(if cell.style.faint { 0.6 } else { 1.0 });
             let left = x as f32 * cw;
@@ -327,7 +332,7 @@ pub(super) struct ImageDraw<'a> {
 fn draw_images<'a>(
     mut p: Painter,
     images: impl Iterator<Item = &'a ImageDraw<'a>>,
-    m: &Metrics,
+    m: &Metrics<'_>,
 ) -> Painter {
     let sx = m.cw / m.cw.round().max(1.0);
     let sy = m.lh / m.lh.round().max(1.0);
@@ -351,7 +356,7 @@ fn draw_images<'a>(
 
 /// IMEで変換中の文字。カーソルの位置から、地の色で塗った上に下線付きで重ねる。
 /// 全角はセル2つ、それ以外は1つに置き、端末の文字と桁を揃える
-fn draw_composition(mut p: Painter, frame: &Frame, text: &str, m: &Metrics) -> Painter {
+fn draw_composition(mut p: Painter, frame: &Frame, text: &str, m: &Metrics<'_>) -> Painter {
     let (cw, lh) = (m.cw, m.lh);
     let Some((x, y)) = frame.cursor.position else {
         return p;
@@ -359,7 +364,7 @@ fn draw_composition(mut p: Painter, frame: &Frame, text: &str, m: &Metrics) -> P
     if text.is_empty() {
         return p;
     }
-    let font = font_css(m.font_size, false, false);
+    let font = font_css(m.font_size, false, false, m.font_family);
     let top = y as f32 * lh;
     let mut left = x as f32 * cw;
     p = p.font(&font).text_align(CanvasTextAlign::Center);

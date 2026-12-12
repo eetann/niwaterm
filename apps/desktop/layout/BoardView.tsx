@@ -23,6 +23,8 @@ interface BoardViewProps {
   app: AppState;
   fontSize: () => number | null;
   lineHeight: () => number | null;
+  /** CSSのfont-familyの並び。省略時はOSの等幅フォント */
+  fontFamily?: () => string | null;
   /** prefixキーの後の2打目を待つ間。フォーカス中の端末は打った文字を送らない */
   holdInput: () => boolean;
   /** `holdInput`のあいだに文字・キーが打たれた */
@@ -145,6 +147,7 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
               session={id() === 0 ? null : id()}
               fontSize={props.fontSize()}
               lineHeight={props.lineHeight()}
+              fontFamily={props.fontFamily?.() ?? null}
               focus={focused() && !props.refocusing() && !props.popupVisible() && !browserActive()}
               holdInput={props.holdInput()}
               onHeldKey={() => props.onHeldKey()}
@@ -195,6 +198,7 @@ function MeasureTile(props: TileProps & { tile: TileLeaf; pending: TabId[] }) {
         session={null}
         fontSize={props.fontSize()}
         lineHeight={props.lineHeight()}
+        fontFamily={props.fontFamily?.() ?? null}
         focus={false}
         holdInput={false}
         onResize={(e) => {
@@ -331,6 +335,7 @@ export function BoardView(props: BoardViewProps) {
           app={props.app}
           fontSize={props.fontSize}
           lineHeight={props.lineHeight}
+          fontFamily={props.fontFamily}
           holdInput={props.holdInput}
           onHeldKey={props.onHeldKey}
           refocusing={refocusing}
