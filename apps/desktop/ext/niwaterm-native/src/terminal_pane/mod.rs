@@ -12,6 +12,7 @@ mod selection;
 
 use std::{
     cell::{Cell, RefCell},
+    collections::HashMap,
     rc::Rc,
     sync::{Arc, Mutex},
 };
@@ -143,6 +144,8 @@ struct Session {
     pty: Option<Pty>,
     selection: Option<Selected>,
     drag: Option<Drag>,
+    /// Kitty graphicsの画像のdata URI（画像のkeyごと）。画面から消えた画像は捨てる
+    images: HashMap<u64, String>,
 }
 
 /// 選択範囲。両端は内容に付いて動く印なので、出力でスクロールバックが押し出されても
@@ -172,6 +175,7 @@ impl Session {
             pty: None,
             selection: None,
             drag: None,
+            images: HashMap::new(),
         }
     }
 
@@ -306,6 +310,20 @@ impl Session {
 
     fn send(&self, data: &str) {
         self.send_bytes(data.as_bytes());
+    }
+
+    /// ビューポートに掛かるKitty graphicsの配置を読み、新しい画像はdata URIにして持っておく
+    fn update_images(&mut self) -> Vec<vt::KittyPlacement> {
+        let cache = &self.images;
+        let (placements, new) = self.term.kitty_graphics(&|k| cache.contains_key(&k));
+        for img in new {
+            if let Some(uri) = image_uri(&img) {
+                self.images.insert(img.key, uri);
+            }
+        }
+        self.images
+            .retain(|k, _| placements.iter().any(|p| p.image == *k));
+        placements
     }
 
     /// ビューポート上の位置（セル単位の小数）にあるOSC 8のリンク先
@@ -525,7 +543,24 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
                         width: w,
                         height: h,
                     };
-                    let p = paint::draw(s.term.frame(), &selected, &composition, focused, &metrics);
+                    let placements = s.update_images();
+                    let images: Vec<paint::ImageDraw> = placements
+                        .iter()
+                        .filter_map(|placement| {
+                            Some(paint::ImageDraw {
+                                uri: s.images.get(&placement.image)?,
+                                placement,
+                            })
+                        })
+                        .collect();
+                    let p = paint::draw(
+                        s.term.frame(),
+                        &selected,
+                        &composition,
+                        &images,
+                        focused,
+                        &metrics,
+                    );
                     match scrollbar::thumb(s.term.history(), h) {
                         Some((top, height)) => {
                             let fg = s.term.frame().foreground;
@@ -885,6 +920,21 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
                         .on_blur(move || focused.set(false)),
                 ),
         )
+}
+
+/// 画像をキャンバスで描けるPNGのdata URIにする
+fn image_uri(img: &vt::KittyImage) -> Option<String> {
+    use base64::Engine;
+    let mut bytes = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut bytes, img.width, img.height);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut w = enc.write_header().ok()?;
+        w.write_image_data(&img.rgba).ok()?;
+    }
+    let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Some(format!("data:image/png;base64,{data}"))
 }
 
 /// OSC 8のリンクのうち開いてよいもの。アプリが出力したリンクから任意のスキーム

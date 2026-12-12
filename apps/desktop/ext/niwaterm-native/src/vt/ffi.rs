@@ -384,6 +384,62 @@ pub struct RenderColors {
     pub palette: [ColorRgb; 256],
 }
 
+// Kitty graphics（kitty_graphics.h・sys.h）
+pub type KittyGraphics = *mut c_void;
+pub type KittyImage = *mut c_void;
+pub type KittyPlacementIterator = *mut c_void;
+pub const OPT_KITTY_IMAGE_STORAGE_LIMIT: c_int = 15;
+pub const OPT_KITTY_IMAGE_MEDIUM_FILE: c_int = 16;
+pub const OPT_KITTY_IMAGE_MEDIUM_TEMP_FILE: c_int = 17;
+pub const DATA_KITTY_GRAPHICS: c_int = 30;
+pub const KITTY_DATA_PLACEMENT_ITERATOR: c_int = 1;
+pub const KITTY_DATA_GENERATION: c_int = 2;
+pub const KITTY_PLACEMENT_IMAGE_ID: c_int = 1;
+pub const KITTY_PLACEMENT_X_OFFSET: c_int = 4;
+pub const KITTY_PLACEMENT_Y_OFFSET: c_int = 5;
+pub const KITTY_PLACEMENT_Z: c_int = 12;
+pub const KITTY_IMAGE_WIDTH: c_int = 3;
+pub const KITTY_IMAGE_HEIGHT: c_int = 4;
+pub const KITTY_IMAGE_FORMAT: c_int = 5;
+pub const KITTY_IMAGE_DATA_PTR: c_int = 7;
+pub const KITTY_IMAGE_DATA_LEN: c_int = 8;
+pub const KITTY_IMAGE_GENERATION: c_int = 9;
+pub const KITTY_FORMAT_RGB: u32 = 0;
+pub const KITTY_FORMAT_RGBA: u32 = 1;
+pub const KITTY_FORMAT_GRAY_ALPHA: u32 = 3;
+pub const KITTY_FORMAT_GRAY: u32 = 4;
+pub const SYS_OPT_DECODE_PNG: c_int = 1;
+
+/// GhosttyKittyGraphicsPlacementRenderInfo
+#[repr(C)]
+#[derive(Default)]
+pub struct KittyRenderInfo {
+    pub size: usize,
+    pub pixel_width: u32,
+    pub pixel_height: u32,
+    pub grid_cols: u32,
+    pub grid_rows: u32,
+    pub viewport_col: i32,
+    pub viewport_row: i32,
+    pub viewport_visible: bool,
+    pub source_x: u32,
+    pub source_y: u32,
+    pub source_width: u32,
+    pub source_height: u32,
+}
+
+/// GhosttySysImage
+#[repr(C)]
+pub struct SysImage {
+    pub width: u32,
+    pub height: u32,
+    pub data: *mut u8,
+    pub data_len: usize,
+}
+
+pub type DecodePngFn =
+    unsafe extern "C" fn(*mut c_void, *const c_void, *const u8, usize, *mut SysImage) -> bool;
+
 // 文字列検索（search.h）
 pub type Search = *mut c_void;
 pub const SEARCH_OPT_NEEDLE: c_int = 0;
@@ -460,6 +516,16 @@ macro_rules! api {
 api! {
     fn ghostty_build_info(c_int, *mut c_void) -> GhosttyResult;
     fn ghostty_paste_encode(*mut u8, usize, bool, *mut u8, usize, *mut usize) -> GhosttyResult;
+    fn ghostty_sys_set(c_int, *const c_void) -> GhosttyResult;
+    fn ghostty_alloc(*const c_void, usize) -> *mut u8;
+    fn ghostty_kitty_graphics_get(KittyGraphics, c_int, *mut c_void) -> GhosttyResult;
+    fn ghostty_kitty_graphics_image(KittyGraphics, u32) -> KittyImage;
+    fn ghostty_kitty_graphics_image_get(KittyImage, c_int, *mut c_void) -> GhosttyResult;
+    fn ghostty_kitty_graphics_placement_iterator_new(*const c_void, *mut KittyPlacementIterator) -> GhosttyResult;
+    fn ghostty_kitty_graphics_placement_iterator_free(KittyPlacementIterator);
+    fn ghostty_kitty_graphics_placement_next(KittyPlacementIterator) -> bool;
+    fn ghostty_kitty_graphics_placement_get(KittyPlacementIterator, c_int, *mut c_void) -> GhosttyResult;
+    fn ghostty_kitty_graphics_placement_render_info(KittyPlacementIterator, KittyImage, Terminal, *mut KittyRenderInfo) -> GhosttyResult;
     fn ghostty_search_new(*const c_void, *mut Search, Terminal) -> GhosttyResult;
     fn ghostty_search_free(Search);
     fn ghostty_search_feed(Search) -> GhosttyResult;

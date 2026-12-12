@@ -733,7 +733,13 @@ fn osc22_sets_mouse_shape() {
 fn search_finds_matches_in_scrollback_newest_first() {
     let (mut t, _) = term_with_scrollback(20, 5, 1000);
     let lines: Vec<String> = (0..50)
-        .map(|i| if i % 10 == 3 { format!("x needle {i}") } else { i.to_string() })
+        .map(|i| {
+            if i % 10 == 3 {
+                format!("x needle {i}")
+            } else {
+                i.to_string()
+            }
+        })
         .collect();
     t.write(lines.join("\r\n").as_bytes());
     let found = t.search("needle", SearchScope::All);
@@ -764,4 +770,91 @@ fn search_follows_new_needle_and_output() {
     t.write(b"\r\nbaz");
     assert_eq!(t.search("baz", SearchScope::All).len(), 1);
     assert!(t.search("", SearchScope::All).is_empty());
+}
+
+fn kitty_apc(params: &str, payload: &[u8]) -> Vec<u8> {
+    use base64::Engine;
+    let data = base64::engine::general_purpose::STANDARD.encode(payload);
+    format!("\x1b_G{params};{data}\x1b\\").into_bytes()
+}
+
+#[test]
+fn kitty_rgb_image_is_placed_at_cursor() {
+    let (mut t, _) = term(20, 5);
+    t.resize(
+        20,
+        5,
+        CellSize {
+            width: 10,
+            height: 20,
+        },
+    )
+    .unwrap();
+    t.write(b"\r\n ab");
+    // 2x1の赤と緑
+    t.write(&kitty_apc(
+        "a=T,f=24,s=2,v=1,i=7,q=2",
+        &[255, 0, 0, 0, 255, 0],
+    ));
+    let (placements, images) = t.kitty_graphics(&|_| false);
+    assert_eq!(placements.len(), 1);
+    let p = &placements[0];
+    assert_eq!((p.col, p.row), (3, 1));
+    assert_eq!((p.width, p.height), (2, 1));
+    assert_eq!(images.len(), 1);
+    assert_eq!(images[0].key, p.image);
+    assert_eq!(images[0].rgba, vec![255, 0, 0, 255, 0, 255, 0, 255]);
+    // 呼び出し側が持っている画像は読み直さない
+    let (_, again) = t.kitty_graphics(&|k| k == p.image);
+    assert!(again.is_empty());
+}
+
+#[test]
+fn kitty_png_image_is_decoded() {
+    let mut png_bytes = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut png_bytes, 1, 1);
+        enc.set_color(png::ColorType::Rgb);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut w = enc.write_header().unwrap();
+        w.write_image_data(&[1, 2, 3]).unwrap();
+    }
+    let (mut t, _) = term(20, 5);
+    t.resize(
+        20,
+        5,
+        CellSize {
+            width: 10,
+            height: 20,
+        },
+    )
+    .unwrap();
+    t.write(&kitty_apc("a=T,f=100,i=9,q=2", &png_bytes));
+    let (placements, images) = t.kitty_graphics(&|_| false);
+    assert_eq!(placements.len(), 1);
+    assert_eq!(images[0].rgba, vec![1, 2, 3, 255]);
+}
+
+#[test]
+fn terminal_without_images_reports_none() {
+    let (mut t, _) = term(20, 5);
+    t.write(b"hello");
+    let (placements, images) = t.kitty_graphics(&|_| false);
+    assert!(placements.is_empty() && images.is_empty());
+}
+
+#[test]
+fn png_decoder_expands_to_rgba() {
+    let mut png_bytes = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut png_bytes, 1, 1);
+        enc.set_color(png::ColorType::Rgb);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut w = enc.write_header().unwrap();
+        w.write_image_data(&[1, 2, 3]).unwrap();
+    }
+    assert_eq!(
+        kitty::decode_png_rgba(&png_bytes),
+        Some((1, 1, vec![1, 2, 3, 255]))
+    );
 }

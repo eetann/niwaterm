@@ -11,6 +11,7 @@
 
 mod ffi;
 mod frame;
+mod kitty;
 mod mouse;
 mod search;
 #[cfg(test)]
@@ -20,6 +21,7 @@ use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
 pub use frame::{Cell, CellStyle, CellWidth, Cursor, CursorShape, Frame, Line, Rgb};
+pub use kitty::{KittyImage, KittyPlacement};
 pub use mouse::{Mods, MouseAction, MouseButton, MouseInput};
 pub use search::{SearchMatch, SearchScope};
 
@@ -204,6 +206,8 @@ pub struct Terminal {
     mouse: Option<mouse::Encoder>,
     /// 最初の検索で作る
     search: Option<search::Searcher>,
+    /// Kitty graphicsの配置を最初に読むときに作る
+    kitty: Option<kitty::Placements>,
 }
 
 // SAFETY: libghostty-vtの端末はスレッドに紐づかない。`&mut self`を通してしか触らないので、
@@ -250,6 +254,7 @@ impl Terminal {
             scrollback_limit: scrollback,
             mouse: None,
             search: None,
+            kitty: None,
         };
         term.configure();
         Ok(term)
@@ -299,6 +304,45 @@ impl Terminal {
             value: true,
         };
         self.set_ptr(ffi::OPT_MODE_DEFAULT, (&raw const mode).cast());
+
+        kitty::install_png_decoder(self.api);
+        let limit = kitty::STORAGE_LIMIT;
+        self.set_ptr(
+            ffi::OPT_KITTY_IMAGE_STORAGE_LIMIT,
+            (&raw const limit).cast(),
+        );
+        // ファイル経由の転送（t=f・t=t）を受け付ける。kitten icatなどは手元の端末と判断すると
+        // こちらを優先し、読めなければ（WSLのディストロ内のパスをWindowsから開けないなど）
+        // エスケープシーケンスへ直接埋め込む転送へ切り替える
+        let file = true;
+        self.set_ptr(ffi::OPT_KITTY_IMAGE_MEDIUM_FILE, (&raw const file).cast());
+        let temp = std::env::temp_dir().to_string_lossy().into_owned();
+        let temp = ffi::GString {
+            ptr: temp.as_ptr(),
+            len: temp.len(),
+        };
+        self.set_ptr(
+            ffi::OPT_KITTY_IMAGE_MEDIUM_TEMP_FILE,
+            (&raw const temp).cast(),
+        );
+    }
+
+    /// ビューポートに掛かるKitty graphicsの配置と、`known`（呼び出し側が持っている画像の
+    /// [`KittyImage::key`]）に無い画像の画素。スクロールでも位置が動くため、描画のたびに呼ぶ
+    pub fn kitty_graphics(
+        &mut self,
+        known: &dyn Fn(u64) -> bool,
+    ) -> (Vec<KittyPlacement>, Vec<KittyImage>) {
+        if self.kitty.is_none() {
+            match kitty::Placements::new(self.api) {
+                Ok(p) => self.kitty = Some(p),
+                Err(_) => return (Vec::new(), Vec::new()),
+            }
+        }
+        let raw = self.raw;
+        self.kitty
+            .as_mut()
+            .map_or_else(|| (Vec::new(), Vec::new()), |k| k.read(raw, known))
     }
 
     fn set_ptr(&mut self, option: std::ffi::c_int, value: *const c_void) {
@@ -797,6 +841,7 @@ impl Drop for Terminal {
     fn drop(&mut self) {
         // 検索は解放するときに端末へ触るので、端末より先に捨てる
         self.search = None;
+        self.kitty = None;
         // 端末を先に解放する。解放中にコールバックが呼ばれても`shared`はまだ生きている
         unsafe { (self.api.ghostty_terminal_free)(self.raw) };
         self.shared.render.free();

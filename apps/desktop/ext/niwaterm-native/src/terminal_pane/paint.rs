@@ -5,10 +5,12 @@
 
 use nsh_core::{
     canvas::{CanvasTextAlign, CanvasTextBaseline},
+    geometry::ScaledPixels,
     prelude::*,
 };
 
 use super::FONT_FAMILY;
+
 use crate::vt::{self, CellWidth, CursorShape, Frame, Rgb};
 
 pub(super) fn font_css(size: f32, bold: bool, italic: bool) -> String {
@@ -97,6 +99,7 @@ pub(super) fn draw(
     frame: &Frame,
     selected: &[Option<(u16, u16)>],
     composition: &str,
+    images: &[ImageDraw],
     focused: bool,
     m: &Metrics,
 ) -> Painter {
@@ -140,6 +143,9 @@ pub(super) fn draw(
             }
         }
     }
+
+    // 文字の下に置く画像（Kitty graphicsのzが負）
+    p = draw_images(p, images.iter().filter(|i| i.placement.z < 0), m);
 
     // 選択範囲（文字より先に、前景色を薄く重ねる）
     for (y, cols) in selected.iter().enumerate() {
@@ -307,7 +313,40 @@ pub(super) fn draw(
             }
         }
     }
+    p = draw_images(p, images.iter().filter(|i| i.placement.z >= 0), m);
     draw_composition(p, frame, composition, m)
+}
+
+/// 描くKitty graphicsの画像1つ。`uri`は画像のdata URI
+pub(super) struct ImageDraw<'a> {
+    pub uri: &'a str,
+    pub placement: &'a vt::KittyPlacement,
+}
+
+/// 画像を配置の位置へ描く。配置の画素はセルの寸法（`Metrics`の`cw`・`lh`を丸めたもの）で数えている
+fn draw_images<'a>(
+    mut p: Painter,
+    images: impl Iterator<Item = &'a ImageDraw<'a>>,
+    m: &Metrics,
+) -> Painter {
+    let sx = m.cw / m.cw.round().max(1.0);
+    let sy = m.lh / m.lh.round().max(1.0);
+    for i in images {
+        let pl = i.placement;
+        let left = pl.col as f32 * m.cw + pl.x_offset as f32 * sx;
+        let top = pl.row as f32 * m.lh + pl.y_offset as f32 * sy;
+        let (x, y, w, h) = pl.source;
+        let source = Bounds::new(
+            point(ScaledPixels(x as f32), ScaledPixels(y as f32)),
+            size(ScaledPixels(w as f32), ScaledPixels(h as f32)),
+        );
+        let dest = Bounds::new(
+            point(px(left), px(top)),
+            size(px(pl.width as f32 * sx), px(pl.height as f32 * sy)),
+        );
+        p = p.draw_image_part(i.uri, Some(source), dest);
+    }
+    p
 }
 
 /// IMEで変換中の文字。カーソルの位置から、地の色で塗った上に下線付きで重ねる。
