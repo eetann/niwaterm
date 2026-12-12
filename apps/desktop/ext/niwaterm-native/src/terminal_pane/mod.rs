@@ -27,14 +27,56 @@ use selection::{Pos, Unit};
 pub struct TerminalPaneProps {
     /// 起動するコマンドライン（空白区切り）。省略時はOSの既定のシェル
     pub command: Prop<Option<SharedString>>,
+    /// フォントの大きさ（ポイント）。省略時は13
+    pub font_size: Prop<Option<f32>>,
+    /// 行の高さ（ポイント）。省略時はフォントの大きさに合わせて決める（13のとき18）
+    pub line_height: Prop<Option<f32>>,
 }
 
 #[cfg(windows)]
 const FONT_FAMILY: &str = "Cascadia Mono";
 #[cfg(not(windows))]
 const FONT_FAMILY: &str = "Menlo";
-const FONT_SIZE: f32 = 14.0;
-const LINE_HEIGHT: f32 = 19.0;
+const FONT_SIZE: f32 = 13.0;
+/// 行の高さを省略したときの、フォントの大きさに対する比
+const LINE_HEIGHT_RATIO: f32 = 18.0 / 13.0;
+
+/// フォントから測ったセルの寸法（ポイント）
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Dims {
+    font_size: f32,
+    cw: f32,
+    lh: f32,
+    glyph_height: f32,
+}
+
+impl Dims {
+    fn measure(font_size: Option<f32>, line_height: Option<f32>) -> Self {
+        let font_size = font_size.filter(|s| *s > 0.0).unwrap_or(FONT_SIZE);
+        let font = paint::font_css(font_size, false, false);
+        let metrics = text_metrics(&font, "│");
+        Self {
+            font_size,
+            cw: measure_text(&font, "0000000000").0 / 10.0,
+            lh: line_height
+                .filter(|h| *h > 0.0)
+                .unwrap_or((font_size * LINE_HEIGHT_RATIO).round()),
+            glyph_height: (metrics.ascent + metrics.descent).0,
+        }
+    }
+
+    /// 部品の大きさに入る桁数・行数と、報告に使うセルの寸法。右端はスクロールバーに空けておく
+    fn grid(&self, (w, h): (f32, f32)) -> (u16, u16, vt::CellSize) {
+        let cols = (((w - scrollbar::WIDTH) / self.cw).floor() as u16).max(1);
+        let rows = ((h / self.lh).floor() as u16).max(1);
+        // ピクセル単位の報告（SGR-Pixels・XTWINOPS）はポイントで答える
+        let cell = vt::CellSize {
+            width: self.cw.round() as u32,
+            height: self.lh.round() as u32,
+        };
+        (cols, rows, cell)
+    }
+}
 const SCROLLBACK: u64 = 10_000;
 /// libghostty-vtのコールバックから受け取った出来事を、`write`の後でまとめて処理するための入れ物
 type EventQueue = Arc<Mutex<Vec<vt::Event>>>;
@@ -266,6 +308,18 @@ impl Session {
         self.send_bytes(data.as_bytes());
     }
 
+    /// 桁数・行数が変わっていれば端末とPTYへ伝え、変わったかを返す
+    fn fit(&mut self, (cols, rows, cell): (u16, u16, vt::CellSize)) -> bool {
+        if self.term.size() == (cols, rows) {
+            return false;
+        }
+        let _ = self.term.resize(cols, rows, cell);
+        if let Some(p) = &self.pty {
+            let _ = p.resize(PtySize { cols, rows });
+        }
+        true
+    }
+
     /// 利用者の入力（キー・確定した文字・貼り付け）を送る。遡って見ている間なら最新の行へ戻し、
     /// 戻したかを返す（呼び出し側が再描画する）
     fn type_in(&mut self, data: &[u8]) -> bool {
@@ -301,11 +355,27 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
     let bar_grab: Rc<Cell<Option<f32>>> = Rc::default();
     let error = signal(String::new());
     let sink = element_ref();
-    let font = paint::font_css(false, false);
-    let cw = measure_text(&font, "0000000000").0 / 10.0;
-    let metrics = text_metrics(&font, "│");
-    let glyph_height = (metrics.ascent + metrics.descent).0;
-    let lh = LINE_HEIGHT;
+    let dims = signal(Dims::measure(
+        props.font_size.get_untracked(),
+        props.line_height.get_untracked(),
+    ));
+    // フォントの大きさ・行の高さが変わったら測り直し、桁数・行数を合わせ直す
+    {
+        let session = session.clone();
+        let view_size = view_size.clone();
+        let (font_size, line_height) = (props.font_size, props.line_height);
+        effect(move || {
+            let d = Dims::measure(font_size.get(), line_height.get());
+            if d == dims.get_untracked() {
+                return;
+            }
+            dims.set(d);
+            if let Some(s) = session.borrow_mut().as_mut() {
+                s.fit(d.grid(view_size.get()));
+            }
+            rev.update(|r| *r += 1);
+        });
+    }
 
     // キー（文字のないもの）はフォーカス中だけ割り当てる
     {
@@ -391,22 +461,12 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
         let session = session.clone();
         let view_size = view_size.clone();
         move |bounds: &Bounds<Points>| {
-            view_size.set((bounds.size.width.0, bounds.size.height.0));
-            // 右端はスクロールバーに空けておく
-            let cols = (((bounds.size.width.0 - scrollbar::WIDTH) / cw).floor() as u16).max(1);
-            let rows = ((bounds.size.height.0 / lh).floor() as u16).max(1);
-            // ピクセル単位の報告（SGR-Pixels・XTWINOPS）はポイントで答える
-            let cell = vt::CellSize {
-                width: cw.round() as u32,
-                height: lh.round() as u32,
-            };
+            let size = (bounds.size.width.0, bounds.size.height.0);
+            view_size.set(size);
+            let (cols, rows, cell) = dims.get_untracked().grid(size);
             let mut guard = session.borrow_mut();
             if let Some(s) = guard.as_mut() {
-                if s.term.size() != (cols, rows) {
-                    let _ = s.term.resize(cols, rows, cell);
-                    if let Some(p) = &s.pty {
-                        let _ = p.resize(PtySize { cols, rows });
-                    }
+                if s.fit((cols, rows, cell)) {
                     drop(guard);
                     rev.update(|r| *r += 1);
                 }
@@ -449,10 +509,12 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
                     let selected = s.selected_columns();
                     let composition = composing.get();
                     let (w, h) = view_size.get();
+                    let d = dims.get();
                     let metrics = paint::Metrics {
-                        cw,
-                        lh,
-                        glyph_height,
+                        cw: d.cw,
+                        lh: d.lh,
+                        glyph_height: d.glyph_height,
+                        font_size: d.font_size,
                         width: w,
                         height: h,
                     };
@@ -479,7 +541,10 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
 
     // アプリがマウスを掴んでいる間（トラッキング中）のクリック・ドラッグ・ホイールはアプリへ送る。
     // Shiftを押している間は掴まれていても送らず、選択・スクロールに使う
-    let cell_at = move |p: Point<Points>| (p.x.0 / cw, p.y.0 / lh);
+    let cell_at = move |p: Point<Points>| {
+        let d = dims.get_untracked();
+        (p.x.0 / d.cw, p.y.0 / d.lh)
+    };
     let dragging: Rc<Cell<Option<vt::MouseButton>>> = Rc::default();
     let report = move |s: &mut Session,
                        action: vt::MouseAction,
@@ -655,7 +720,7 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
         let carry = Cell::new(0.0f32);
         move |e: &WheelEvent| {
             let mut c = carry.get();
-            let lines = mouse::wheel_lines(&e.delta, lh, &mut c);
+            let lines = mouse::wheel_lines(&e.delta, dims.get_untracked().lh, &mut c);
             carry.set(c);
             if lines == 0 {
                 return;
@@ -708,7 +773,8 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
             };
             guard.as_ref().map_or((0.0, 0.0), |s| {
                 let (x, y) = s.caret();
-                (f32::from(x) * cw, y as f32 * lh)
+                let d = dims.get();
+                (f32::from(x) * d.cw, y as f32 * d.lh)
             })
         }
     };
@@ -773,7 +839,7 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
                         .translate_x(move || DefiniteLength::from(px(caret().0)))
                         .translate_y(move || DefiniteLength::from(px(caret_y().1)))
                         .w(px(1.0))
-                        .h(px(lh))
+                        .h(px(dims.get_untracked().lh))
                         .opacity(0.02)
                         .caret(false)
                         .auto_correct(false)

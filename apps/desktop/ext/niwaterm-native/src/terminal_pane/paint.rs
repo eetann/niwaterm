@@ -8,15 +8,15 @@ use nsh_core::{
     prelude::*,
 };
 
-use super::{FONT_FAMILY, FONT_SIZE};
+use super::FONT_FAMILY;
 use crate::vt::{self, CellWidth, CursorShape, Frame, Rgb};
 
-pub(super) fn font_css(bold: bool, italic: bool) -> String {
+pub(super) fn font_css(size: f32, bold: bool, italic: bool) -> String {
     format!(
         "{}{}{}px '{}'",
         if italic { "italic " } else { "" },
         if bold { "bold " } else { "" },
-        FONT_SIZE,
+        size,
         FONT_FAMILY
     )
 }
@@ -87,6 +87,7 @@ pub(super) struct Metrics {
     pub lh: f32,
     /// 罫線のグリフの高さ。行の高さへ伸ばす倍率に使う
     pub glyph_height: f32,
+    pub font_size: f32,
     /// キャンバス全体の大きさ。グリッドの外（右端のスクロールバー・下の余り）も地の色で塗る
     pub width: f32,
     pub height: f32,
@@ -209,7 +210,7 @@ pub(super) fn draw(
             let (fg, _) = cell_colors(frame, cell);
             let fg = if on_cursor { frame.background } else { fg };
             p = p
-                .font(&font_css(cell.style.bold, cell.style.italic))
+                .font(&font_css(m.font_size, cell.style.bold, cell.style.italic))
                 .fill_color(hsla(fg))
                 .global_alpha(if cell.style.faint { 0.6 } else { 1.0 });
             let left = x as f32 * cw;
@@ -306,19 +307,20 @@ pub(super) fn draw(
             }
         }
     }
-    draw_composition(p, frame, composition, cw, lh)
+    draw_composition(p, frame, composition, m)
 }
 
 /// IMEで変換中の文字。カーソルの位置から、地の色で塗った上に下線付きで重ねる。
 /// 全角はセル2つ、それ以外は1つに置き、端末の文字と桁を揃える
-fn draw_composition(mut p: Painter, frame: &Frame, text: &str, cw: f32, lh: f32) -> Painter {
+fn draw_composition(mut p: Painter, frame: &Frame, text: &str, m: &Metrics) -> Painter {
+    let (cw, lh) = (m.cw, m.lh);
     let Some((x, y)) = frame.cursor.position else {
         return p;
     };
     if text.is_empty() {
         return p;
     }
-    let font = font_css(false, false);
+    let font = font_css(m.font_size, false, false);
     let top = y as f32 * lh;
     let mut left = x as f32 * cw;
     p = p.font(&font).text_align(CanvasTextAlign::Center);
