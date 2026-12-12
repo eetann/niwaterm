@@ -48,6 +48,8 @@ export function themeFromAppearance(a: ResolvedAppearanceConfig): Theme {
     warning: ui.warning,
     success: ui.success,
     info: ui.accent,
+    // フォーカスしていないタイルを暗くする幕（appearance.inactiveTileDimの不透明度で重ねる）
+    overlay: "#000000",
   };
   // 明暗どちらの見た目でも同じ配色にする（地の明暗はユーザーのテーマが決める）
   return { cssVars: { theme: vars } };

@@ -14,7 +14,8 @@
       "theme": {
         "warning": "#f9e2af",
         "success": "#a6e3a1",
-        "info": "#89b4fa"
+        "info": "#89b4fa",
+        "overlay": "#000000"
       }
     }
   }

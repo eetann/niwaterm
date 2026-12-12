@@ -1,11 +1,16 @@
 // アクティブなBoardのタイルを描く。分割は比率どおりに並べ、タイルにはタブバーと、
 // アクティブなタブの端末を置く。
 
-import type { ShellProfile } from "@niwaterm/config";
+import {
+  defaultAppearance,
+  type ResolvedAppearanceConfig,
+  type ShellProfile,
+} from "@niwaterm/config";
 import { computed, effect, signal, Text, untracked, View } from "nsh";
 import { AlertDialog, Dialog, Input } from "nsh/base";
 import { TerminalPane } from "niwaterm-native";
 import { shortcutLabelForAction } from "../../../src/core/shortcut-label";
+import { tileContentInset } from "../../../src/core/tile-corner";
 import type { TabId, TileLeaf, TileNode } from "../../../src/core/tile-layout";
 import type { AppState } from "./app-state";
 import { PopupView } from "./PopupView";
@@ -71,6 +76,16 @@ interface TileProps extends BoardViewProps {
   refocusing: () => boolean;
   /** ポップアップを出している間。タイルの端末は入力を受けない */
   popupVisible: () => boolean;
+  /** 設定の見た目。設定が無ければ既定値 */
+  look: () => ResolvedAppearanceConfig;
+}
+
+/** タイルの枠。角の丸みと、角が枠へ食い込まない内側の余白を付ける */
+function tileFrameStyle(look: ResolvedAppearanceConfig) {
+  return {
+    borderRadius: look.tileBorderRadius,
+    padding: tileContentInset(look.tileBorderRadius),
+  };
 }
 
 function findLeaf(node: TileNode, tileId: string): TileLeaf | null {
@@ -99,7 +114,14 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
     }
   };
   return (
-    <View class={focused() ? "flex-1 border border-primary" : "flex-1 border border-border"}>
+    <View
+      class={
+        focused()
+          ? "flex-1 overflow-hidden border border-primary"
+          : "flex-1 overflow-hidden border border-border"
+      }
+      style={tileFrameStyle(props.look())}
+    >
       <TabBar
         app={app}
         tile={tile}
@@ -149,6 +171,14 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
           )}
         </If>
       </View>
+      <If when={!focused() && props.look().inactiveTileDim > 0}>
+        {() => (
+          <View
+            class="absolute inset-0 bg-overlay"
+            style={{ opacity: props.look().inactiveTileDim, pointerEvents: "none" }}
+          />
+        )}
+      </If>
     </View>
   );
 }
@@ -158,7 +188,7 @@ function MeasureTile(props: TileProps & { tile: TileLeaf; pending: TabId[] }) {
   const { app, tile } = props;
   const targets = tile.tabIds.filter((id) => props.pending.includes(id));
   return (
-    <View class="flex-1 border border-border">
+    <View class="flex-1 overflow-hidden border border-border" style={tileFrameStyle(props.look())}>
       {/* タブバーと同じ高さを空け、端末の部分の大きさを表示中のタイルと揃える */}
       <View class="h-6" />
       <TerminalPane
@@ -185,7 +215,10 @@ function NodeView(props: TileProps & { node: TileNode; pending?: TabId[] }) {
   }
   const row = node.direction === "row";
   return (
-    <View class="flex-1" style={{ flexDirection: row ? "row" : "column", gap: 4 }}>
+    <View
+      class="flex-1"
+      style={{ flexDirection: row ? "row" : "column", gap: props.look().tileGap }}
+    >
       <View style={{ flexGrow: node.ratio, flexShrink: 1, flexBasis: 0 }}>
         <NodeView {...props} node={node.first} />
       </View>
@@ -236,6 +269,7 @@ export function BoardView(props: BoardViewProps) {
     onRefocus: refocus,
     refocusing,
     popupVisible: () => props.app.view().popup?.visible === true,
+    look: () => props.config?.resolved().appearance ?? defaultAppearance,
   };
   effect(() => {
     const tabId = props.renameRequest?.();
@@ -279,10 +313,13 @@ export function BoardView(props: BoardViewProps) {
           />
         )}
       </If>
-      <View class="flex-1">
+      <View class="flex-1" style={{ padding: tileProps.look().tileGap }}>
         <Each of={pending()} key={(entry) => entry.boardId}>
           {(entry) => (
-            <View class="absolute inset-0 opacity-0" style={{ pointerEvents: "none" }}>
+            <View
+              class="absolute inset-0 opacity-0"
+              style={{ pointerEvents: "none", padding: tileProps.look().tileGap }}
+            >
               <NodeView {...tileProps} node={entry().layout} pending={entry().pendingTabIds} />
             </View>
           )}
