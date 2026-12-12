@@ -1,0 +1,562 @@
+//! 実際のlibghostty-vt（vendor/libghostty/）を読み込んで確かめる。
+//! 読み込めなければ`mise run build:vendor:win`・`build:vendor:mac`でビルドする。
+
+use std::sync::{Arc, Mutex};
+
+use super::*;
+
+type Events = Arc<Mutex<Vec<Event>>>;
+
+fn term(cols: u16, rows: u16) -> (Terminal, Events) {
+    term_with_scrollback(cols, rows, 10_000)
+}
+
+fn term_with_scrollback(cols: u16, rows: u16, scrollback: u64) -> (Terminal, Events) {
+    let events: Events = Arc::default();
+    let sink = events.clone();
+    let t = Terminal::new(cols, rows, scrollback, move |e| {
+        sink.lock().unwrap().push(e)
+    })
+    .expect("failed to create the terminal");
+    (t, events)
+}
+
+fn take(events: &Events) -> Vec<Event> {
+    std::mem::take(&mut *events.lock().unwrap())
+}
+
+/// フレームの1行を文字列にする。空のセルは空白、`SpacerTail`は飛ばし、行末の空白は落とす
+fn line_string(t: &mut Terminal, y: usize) -> String {
+    let frame = t.frame();
+    let line = &frame.lines[y];
+    let text: String = line
+        .cells
+        .iter()
+        .filter(|c| c.width != CellWidth::SpacerTail)
+        .map(|c| match line.cell_text(c) {
+            "" => " ",
+            s => s,
+        })
+        .collect();
+    text.trim_end().to_owned()
+}
+
+#[test]
+fn vendor_library_is_release_fast() {
+    let info = build_info().unwrap();
+    assert!(
+        info.release_fast,
+        "libghostty-vt must be built with -Doptimize=ReleaseFast"
+    );
+}
+
+#[test]
+fn rejects_zero_size() {
+    assert!(Terminal::new(0, 10, 100, |_| {}).is_err());
+    let (mut t, _) = term(10, 5);
+    assert!(t.resize(10, 0, CellSize::default()).is_err());
+}
+
+#[test]
+fn frame_reads_text_and_cursor() {
+    let (mut t, _) = term(20, 3);
+    t.write(b"hello\r\nworld");
+    assert_eq!(line_string(&mut t, 0), "hello");
+    assert_eq!(line_string(&mut t, 1), "world");
+    let frame = t.frame();
+    assert_eq!((frame.cols, frame.rows, frame.lines.len()), (20, 3, 3));
+    assert_eq!(frame.cursor.position, Some((5, 1)));
+    assert!(frame.cursor.visible);
+    assert_eq!(t.cursor_position(), (5, 1));
+}
+
+#[test]
+fn frame_rereads_only_changed_rows() {
+    let (mut t, _) = term(20, 3);
+    t.write(b"a\r\nb\r\nc");
+    assert!(t.frame().lines.iter().all(|l| l.dirty));
+    assert!(t.frame().lines.iter().all(|l| !l.dirty));
+    // カーソルが離れた3行目もカーソルを消すために読み直される
+    t.write(b"\x1b[2;1Hx");
+    let dirty: Vec<bool> = t.frame().lines.iter().map(|l| l.dirty).collect();
+    assert_eq!(dirty, [false, true, true]);
+    t.write(b"y");
+    let dirty: Vec<bool> = t.frame().lines.iter().map(|l| l.dirty).collect();
+    assert_eq!(dirty, [false, true, false]);
+    assert_eq!(line_string(&mut t, 1), "xy");
+}
+
+#[test]
+fn frame_follows_resize() {
+    let (mut t, _) = term(20, 3);
+    t.write(b"abc");
+    t.frame();
+    t.resize(30, 5, CellSize::default()).unwrap();
+    let frame = t.frame();
+    assert_eq!((frame.cols, frame.rows), (30, 5));
+    assert_eq!(frame.lines.len(), 5);
+    assert!(frame.lines.iter().all(|l| l.cells.len() == 30));
+}
+
+#[test]
+fn frame_resolves_colors_and_styles() {
+    let (mut t, _) = term(20, 3);
+    t.write(b"\x1b[1;3;4;31;48;2;1;2;3mA\x1b[0mB");
+    let frame = t.frame();
+    let line = &frame.lines[0];
+    let a = &line.cells[0];
+    assert_eq!(line.cell_text(a), "A");
+    assert!(a.style.bold && a.style.italic);
+    assert_eq!(a.style.underline, 1);
+    assert!(a.fg.is_some());
+    assert_eq!(a.bg, Some(Rgb { r: 1, g: 2, b: 3 }));
+    let b = &line.cells[1];
+    assert_eq!(line.cell_text(b), "B");
+    assert_eq!((b.fg, b.bg, b.style), (None, None, CellStyle::default()));
+}
+
+// Claude Codeの起動バナーと同じ形: 背景色付きのロゴを描いたあと、背景色を戻さずCHAで12列目へ飛ぶ。
+// 飛ばしたセルは誰も書いていないので、背景色を持たない
+// （docs/known-issues/libghostty-vt-formatter-bleeds-bg-into-skipped-cells.md）
+#[test]
+fn cells_skipped_by_cursor_movement_have_no_background() {
+    let (mut t, _) = term(40, 3);
+    t.write(
+        "\x1b[38;5;174m ▐\x1b[48;5;16m▛███▛█\x1b[12G\x1b[39m\x1b[49m\x1b[1mClaude Code\x1b[0m"
+            .as_bytes(),
+    );
+    let frame = t.frame();
+    let with_bg: Vec<usize> = frame.lines[0]
+        .cells
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.bg.is_some())
+        .map(|(x, _)| x)
+        .collect();
+    assert_eq!(with_bg, (2..=7).collect::<Vec<_>>());
+    assert_eq!(line_string(&mut t, 0), " ▐▛███▛█   Claude Code");
+}
+
+#[test]
+fn spaces_written_with_background_keep_it() {
+    let (mut t, _) = term(20, 3);
+    t.write(b"a\x1b[48;5;16m   \x1b[49mb");
+    let frame = t.frame();
+    let with_bg: Vec<usize> = frame.lines[0]
+        .cells
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.bg.is_some())
+        .map(|(x, _)| x)
+        .collect();
+    assert_eq!(with_bg, [1, 2, 3]);
+}
+
+// webview版のsplitCells（src/core/wide-char.ts）と同じ割り当てになることを、
+// 行頭の"a"の後ろに置いたときのセルとカーソル位置で確かめる
+#[test]
+fn grapheme_clusters_fill_one_cell() {
+    let cases: &[(&str, &str, &[u16])] = &[
+        ("ZWJ連結", "🙇\u{200d}♂\u{fe0f}", &[2]),
+        ("家族のZWJ連結", "👨\u{200d}👩\u{200d}👧", &[2]),
+        ("VS16で絵文字表示にした記号", "❤\u{fe0f}", &[2]),
+        ("VS15でテキスト表示にした絵文字", "☺\u{fe0e}", &[1]),
+        ("肌の色の修飾子", "👍🏽", &[2]),
+        ("国旗", "🇯🇵", &[2]),
+        ("キーキャップ", "1\u{fe0f}\u{20e3}", &[2]),
+        (
+            "サブディビジョン旗",
+            "🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}",
+            &[2],
+        ),
+        ("NFDの濁点", "\u{30c6}\u{3099}\u{30a3}", &[2, 2]),
+        ("結合アクセント", "e\u{301}", &[1]),
+        ("全角", "あ", &[2]),
+        // East Asian Widthが曖昧（A）な記号。他のターミナル・TUIと揃えて1桁にする
+        ("幅の曖昧な記号", "※", &[1]),
+    ];
+    for (name, text, widths) in cases {
+        let (mut t, _) = term(40, 3);
+        t.write(format!("a{text}").as_bytes());
+        let total: u16 = widths.iter().sum();
+        assert_eq!(t.cursor_position(), (1 + total, 0), "{name}");
+
+        let frame = t.frame();
+        let line = &frame.lines[0];
+        let mut x = 1usize;
+        let mut joined = String::new();
+        for &w in *widths {
+            let cell = &line.cells[x];
+            joined.push_str(line.cell_text(cell));
+            if w == 2 {
+                assert_eq!(cell.width, CellWidth::Wide, "{name}");
+                assert_eq!(line.cells[x + 1].width, CellWidth::SpacerTail, "{name}");
+                assert_eq!(line.cell_text(&line.cells[x + 1]), "", "{name}");
+            } else {
+                assert_eq!(cell.width, CellWidth::Narrow, "{name}");
+            }
+            x += usize::from(w);
+        }
+        assert_eq!(joined, *text, "{name}");
+    }
+}
+
+#[test]
+fn grapheme_mode_survives_full_reset() {
+    let (mut t, _) = term(40, 3);
+    t.write("\x1bca🙇\u{200d}♂\u{fe0f}".as_bytes());
+    assert_eq!(t.cursor_position(), (3, 0));
+    t.reset();
+    t.write("a🙇\u{200d}♂\u{fe0f}".as_bytes());
+    assert_eq!(t.cursor_position(), (3, 0));
+}
+
+#[test]
+fn wide_char_wrapped_at_line_end_leaves_spacer_head() {
+    let (mut t, _) = term(5, 3);
+    t.write("abcdあ".as_bytes());
+    let frame = t.frame();
+    assert_eq!(frame.lines[0].cells[4].width, CellWidth::SpacerHead);
+    assert_eq!(frame.lines[1].cells[0].width, CellWidth::Wide);
+}
+
+#[test]
+fn hyperlinks_are_attached_to_cells() {
+    let (mut t, _) = term(30, 3);
+    t.write(b"x \x1b]8;;https://example.com/a\x1b\\link\x1b]8;;\x1b\\ y");
+    let frame = t.frame();
+    let links: Vec<Option<&str>> = frame.lines[0].cells[..9]
+        .iter()
+        .map(|c| c.hyperlink.as_deref())
+        .collect();
+    let url = Some("https://example.com/a");
+    assert_eq!(links, [None, None, url, url, url, url, None, None, None]);
+}
+
+#[test]
+fn cursor_shape_follows_decscusr() {
+    let (mut t, _) = term(10, 3);
+    assert_eq!(t.frame().cursor.shape, CursorShape::Block);
+    let cases = [
+        ("\x1b[5 q", CursorShape::Bar),
+        ("\x1b[4 q", CursorShape::Underline),
+        ("\x1b[2 q", CursorShape::Block),
+    ];
+    for (seq, shape) in cases {
+        t.write(seq.as_bytes());
+        assert_eq!(t.frame().cursor.shape, shape, "{seq:?}");
+    }
+    t.write(b"\x1b[?25l");
+    assert!(!t.frame().cursor.visible);
+}
+
+#[test]
+fn answers_device_status_report() {
+    let (mut t, events) = term(10, 3);
+    t.write(b"ab\x1b[6n");
+    assert_eq!(take(&events), [Event::WritePty(b"\x1b[1;3R".to_vec())]);
+}
+
+#[test]
+fn reports_bell_title_and_pwd() {
+    let (mut t, events) = term(10, 3);
+    t.write(b"\x07");
+    t.write(b"\x1b]2;my title\x07");
+    t.write(b"\x1b]7;file://host/home/me\x1b\\");
+    t.write(b"\x1b]7;\x1b\\");
+    assert_eq!(
+        take(&events),
+        [
+            Event::Bell,
+            Event::TitleChanged("my title".into()),
+            Event::PwdChanged("file://host/home/me".into()),
+        ]
+    );
+    assert_eq!(t.title(), "my title");
+}
+
+#[test]
+fn osc52_writes_text_plain_to_clipboard() {
+    let (mut t, events) = term(20, 5);
+    t.write(b"\x1b]52;c;R2hvc3R0eQ==\x1b\\"); // "Ghostty"
+    assert_eq!(take(&events), [Event::ClipboardWrite(b"Ghostty".to_vec())]);
+}
+
+#[test]
+fn osc5522_write_is_answered_with_done() {
+    let (mut t, events) = term(20, 5);
+    t.write(b"\x1b]5522;type=write:id=42\x1b\\");
+    t.write(b"\x1b]5522;type=wdata:mime=dGV4dC9odG1s;PGI+aGk8L2I+\x1b\\"); // text/html
+    t.write(b"\x1b]5522;type=wdata:mime=dGV4dC9wbGFpbg==;R2hvc3R0eQ==\x1b\\"); // text/plain
+    t.write(b"\x1b]5522;type=wdata\x1b\\");
+    assert_eq!(
+        take(&events),
+        [
+            Event::ClipboardWrite(b"Ghostty".to_vec()),
+            Event::WritePty(b"\x1b]5522;type=write:status=DONE:id=42\x1b\\".to_vec()),
+        ]
+    );
+}
+
+#[test]
+fn xtwinops_cell_size_is_answered_once_known() {
+    let (mut t, events) = term(20, 5);
+    t.write(b"\x1b[16t");
+    assert_eq!(take(&events), []);
+    t.resize(
+        20,
+        5,
+        CellSize {
+            width: 9,
+            height: 18,
+        },
+    )
+    .unwrap();
+    t.write(b"\x1b[16t");
+    assert_eq!(take(&events), [Event::WritePty(b"\x1b[6;18;9t".to_vec())]);
+}
+
+fn prompts(chunks: &[&str]) -> Vec<SemanticPrompt> {
+    let (mut t, events) = term(40, 5);
+    for chunk in chunks {
+        t.write(chunk.as_bytes());
+    }
+    take(&events)
+        .into_iter()
+        .filter_map(|e| match e {
+            Event::SemanticPrompt(p) => Some(p),
+            _ => None,
+        })
+        .collect()
+}
+
+fn prompt(kind: SemanticPromptKind, command: &str, exit_code: Option<i32>) -> SemanticPrompt {
+    SemanticPrompt {
+        kind,
+        command: command.into(),
+        exit_code,
+    }
+}
+
+#[test]
+fn osc133_reports_each_step() {
+    use SemanticPromptKind::*;
+    assert_eq!(
+        prompts(&[
+            "\x1b]133;A\x07$ \x1b]133;B\x1b\\",
+            "\x1b]133;C\x07out\r\n\x1b]133;D;1\x07"
+        ]),
+        [
+            prompt(PromptStart, "", None),
+            prompt(InputStart, "", None),
+            prompt(OutputStart, "", None),
+            prompt(CommandEnd, "", Some(1)),
+        ]
+    );
+}
+
+#[test]
+fn osc133_decodes_cmdline_url() {
+    assert_eq!(
+        prompts(&["\x1b]133;C;cmdline_url=nvim%20%E3%83%A1%E3%83%A2.md%3Bx\x07"]),
+        [prompt(
+            SemanticPromptKind::OutputStart,
+            "nvim メモ.md;x",
+            None
+        )]
+    );
+}
+
+#[test]
+fn osc133_split_across_writes() {
+    let seq = "\x1b]133;C;cmdline_url=claude%20--continue\x07";
+    for cut in 1..seq.len() {
+        let first = format!("x{}", &seq[..cut]);
+        let second = format!("{}y", &seq[cut..]);
+        assert_eq!(
+            prompts(&[&first, &second]),
+            [prompt(
+                SemanticPromptKind::OutputStart,
+                "claude --continue",
+                None
+            )],
+            "cut at {cut}"
+        );
+    }
+}
+
+/// 2行プロンプト＋10行の出力を3回繰り返し、最後に入力待ちのプロンプトを置く。
+/// プロンプトの1行目は0・12・24・36行目で、5行の画面ならアクティブエリアの先頭は33行目
+fn prompt_history() -> String {
+    let prompt = "\x1b]133;A\x07info\r\n$ \x1b]133;B\x07";
+    let block = |n: usize| {
+        let out: Vec<String> = (0..10).map(|i| format!("out{n}-{i}")).collect();
+        format!(
+            "{prompt}cmd{n}\r\n\x1b]133;C\x07{}\r\n\x1b]133;D;0\x07",
+            out.join("\r\n")
+        )
+    };
+    format!("{}{}{}{prompt}", block(0), block(1), block(2))
+}
+
+fn offsets_after(deltas: &[isize]) -> Vec<u64> {
+    let (mut t, _) = term(20, 5);
+    t.write(prompt_history().as_bytes());
+    deltas
+        .iter()
+        .map(|&d| {
+            t.scroll(Scroll::Prompt(d));
+            t.history().offset
+        })
+        .collect()
+}
+
+#[test]
+fn scroll_to_previous_prompts() {
+    assert_eq!(offsets_after(&[-1, -1, -1, -1]), [24, 12, 0, 0]);
+}
+
+#[test]
+fn scroll_to_next_prompts_skips_continuation_rows() {
+    assert_eq!(offsets_after(&[-3, 1, 1, 1, 1]), [0, 12, 24, 33, 33]);
+}
+
+#[test]
+fn scroll_prompt_without_marks_does_nothing() {
+    let (mut t, _) = term(20, 5);
+    let lines: Vec<String> = (0..30).map(|i| i.to_string()).collect();
+    t.write(lines.join("\r\n").as_bytes());
+    t.scroll(Scroll::Row(10));
+    t.scroll(Scroll::Prompt(-1));
+    assert_eq!(t.history().offset, 10);
+    t.scroll(Scroll::Prompt(1));
+    assert_eq!(t.history().offset, 10);
+}
+
+#[test]
+fn find_prompt_returns_block_and_input_rows() {
+    let (mut t, _) = term(20, 5);
+    t.write(prompt_history().as_bytes());
+    let at = |row, input_row| Some(PromptLocation { row, input_row });
+    assert_eq!(t.find_prompt(37, Direction::Up), at(36, 37));
+    assert_eq!(t.find_prompt(36, Direction::Up), at(24, 25));
+    assert_eq!(t.find_prompt(0, Direction::Up), None);
+    assert_eq!(t.find_prompt(0, Direction::Down), at(12, 13));
+    assert_eq!(t.find_prompt(36, Direction::Down), None);
+}
+
+#[test]
+fn scroll_and_history() {
+    let (mut t, _) = term(20, 5);
+    let lines: Vec<String> = (0..30).map(|i| i.to_string()).collect();
+    t.write(lines.join("\r\n").as_bytes());
+    assert_eq!(
+        t.history(),
+        History {
+            total: 30,
+            offset: 25,
+            len: 5
+        }
+    );
+    assert!(t.viewport_pinned());
+    t.scroll(Scroll::Delta(-3));
+    assert_eq!(t.history().offset, 22);
+    assert!(!t.viewport_pinned());
+    assert_eq!(line_string(&mut t, 0), "22");
+    t.scroll(Scroll::Top);
+    assert_eq!(t.history().offset, 0);
+    t.scroll(Scroll::Bottom);
+    assert_eq!(t.history().offset, 25);
+    assert!(t.viewport_pinned());
+}
+
+#[test]
+fn text_of_active_area_and_range() {
+    let (mut t, _) = term(20, 3);
+    let lines: Vec<String> = (0..10).map(|i| format!("line{i}  ")).collect();
+    t.write(lines.join("\r\n").as_bytes());
+    t.scroll(Scroll::Top);
+    // ビューポートの位置に関係なく最新の画面
+    assert_eq!(t.text(), "line7\nline8\nline9");
+    assert_eq!(
+        t.text_range((0, 1), (4, 2), RangeOptions::default()),
+        Some("line1\nline2".into())
+    );
+}
+
+#[test]
+fn render_hold_keeps_the_frame_from_before_the_hold() {
+    let (mut t, events) = term(20, 3);
+    t.write(b"frame1\x1b[?2026h\x1b[2J\x1b[Hhalf");
+    assert_eq!(take(&events), [Event::RenderHold(true)]);
+    assert_eq!(line_string(&mut t, 0), "frame1");
+    t.write(b"\x1b[2J\x1b[Hframe2\x1b[?2026l");
+    assert_eq!(take(&events), [Event::RenderHold(false)]);
+    assert_eq!(line_string(&mut t, 0), "frame2");
+}
+
+#[test]
+fn release_sync_output_ends_the_hold_without_an_event() {
+    let (mut t, events) = term(20, 3);
+    t.write(b"\x1b[?2026hheld");
+    t.release_sync_output();
+    assert_eq!(line_string(&mut t, 0), "held");
+    t.write(b"\x1b[?2026h");
+    assert_eq!(
+        take(&events),
+        [Event::RenderHold(true), Event::RenderHold(true)]
+    );
+}
+
+/// 上限を超えて流し込んだとき、見せる行数がページ単位の刈り込みで急に減らないこと。
+/// libghostty-vtのページの大きさは桁数で変わるので、幅を変えて確かめる
+#[test]
+fn scrollback_is_capped_by_lines_without_sudden_drops() {
+    const LIMIT: u64 = 1000;
+    const ROWS: u16 = 10;
+    for cols in [10u16, 40, 80, 215] {
+        let (mut t, _) = term_with_scrollback(cols, ROWS, LIMIT);
+        let mut written = 0u64;
+        let mut chunk = String::new();
+        for _ in 0..40 {
+            chunk.clear();
+            for _ in 0..250 {
+                written += 1;
+                chunk.push_str(&format!("{written}\r\n"));
+            }
+            t.write(chunk.as_bytes());
+            let history = t.history();
+            // 最後の改行で空いた入力行がアクティブエリアの最下行に残る
+            let expected = (written + 1).min(LIMIT + u64::from(ROWS));
+            assert_eq!(history.total, expected, "{cols} cols after {written} lines");
+            assert_eq!(history.offset, expected - u64::from(ROWS));
+        }
+        // 見せている先頭の行は、直近LIMIT＋画面ぶんの最古の行
+        t.scroll(Scroll::Top);
+        let oldest = written + 1 - (LIMIT + u64::from(ROWS)) + 1;
+        assert_eq!(line_string(&mut t, 0), oldest.to_string(), "{cols} cols");
+        t.scroll(Scroll::Delta(-5));
+        assert_eq!(t.history().offset, 0, "{cols} cols");
+    }
+}
+
+#[test]
+fn lowering_scrollback_limit_hides_old_rows() {
+    let (mut t, _) = term_with_scrollback(20, 5, 1000);
+    let lines: Vec<String> = (0..500).map(|i| i.to_string()).collect();
+    t.write(lines.join("\r\n").as_bytes());
+    assert_eq!(t.history().total, 500);
+    t.set_scrollback_limit(100);
+    assert_eq!(t.history().total, 105);
+    t.scroll(Scroll::Top);
+    assert_eq!(line_string(&mut t, 0), "395");
+}
+
+#[test]
+fn creating_and_dropping_many_terminals() {
+    for _ in 0..200 {
+        let (mut t, _) = term(80, 24);
+        t.write(b"\x1b[31mhello\x1b[0m\r\n\x1b]8;;https://x\x1b\\y\x1b]8;;\x1b\\");
+        t.frame();
+    }
+}

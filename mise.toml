@@ -621,18 +621,26 @@ if grep -qi microsoft /proc/version 2>/dev/null; then
   mise run nsh:pull-lock
   mise run nsh:pull-types
   [ "$STATUS" = 0 ] || exit $STATUS
-  # 同梱するConPTY（ADR 0009）を実行ファイルの隣へ置く。Rust拡張はまず実行ファイルの隣を探す。
-  # nshが作るzipには入らないが、インストーラ（.iss）はこのフォルダを丸ごと拾う
+  # Rust拡張が実行時に読み込むlibghostty-vtと、同梱するConPTY（ADR 0009）を実行ファイルの隣へ置く。
+  # Rust拡張はまず実行ファイルの隣を探す。nshが作るzipには入らないが、インストーラ（.iss）は
+  # このフォルダを丸ごと拾う
   OUT="$NIWATERM_WIN_WORKTREES_ROOT/$WORKTREE_NAME/apps/desktop/.nsh/out/$APP_NAME"
   VENDOR="$NIWATERM_WIN_WORKTREES_ROOT/$WORKTREE_NAME/vendor/libghostty/bin"
+  if [ ! -f "$VENDOR/ghostty-vt.dll" ]; then
+    echo "ghostty-vt.dllがありません。先に mise run build:vendor:win を実行してください" >&2
+    exit 1
+  fi
   if [ ! -f "$VENDOR/conpty.dll" ] || [ ! -f "$VENDOR/OpenConsole.exe" ]; then
     echo "conpty.dll・OpenConsole.exeがありません。先に mise run build:native を実行してください" >&2
     exit 1
   fi
-  cp "$VENDOR/conpty.dll" "$VENDOR/OpenConsole.exe" "$OUT/"
+  cp "$VENDOR/ghostty-vt.dll" "$VENDOR/conpty.dll" "$VENDOR/OpenConsole.exe" "$OUT/"
 else
-  cd apps/desktop
-  NIWATERM_APP_NAME="$APP_NAME" nsh package --target macos $ARGS
+  (cd apps/desktop && NIWATERM_APP_NAME="$APP_NAME" nsh package --target macos $ARGS)
+  # Rust拡張は.appのContents/Frameworks/からlibghostty-vtを読み込む
+  FRAMEWORKS="apps/desktop/.nsh/out/$APP_NAME.app/Contents/Frameworks"
+  mkdir -p "$FRAMEWORKS"
+  cp -L vendor/libghostty/lib/libghostty-vt.dylib "$FRAMEWORKS/"
 fi
 '''
 

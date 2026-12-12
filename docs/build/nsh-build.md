@@ -82,6 +82,15 @@ Electrobun版と同じく、Windowsでは新しいConPTY（`conpty.dll`＋`OpenC
 - `mise run nsh:package`は、パッケージの実行ファイルの隣へ2つをコピーする。インストーラ（`.iss`）はそのフォルダを丸ごと拾うが、nshが作る`.zip`には入らない
 - 見つからないときはOS標準のConPTYで動く。`cargo test`の`uses_bundled_conpty`が落ちたら、取得できていない
 
+## libghostty-vt
+
+ターミナルエミュレータ（`ext/niwaterm-native/src/vt/`）は、Electrobun版と同じ`vendor/libghostty/`のlibghostty-vt（`mise.toml`の`[vars]`の版、niwaterm用のパッチ込み）を使う。`libghostty-rs`のようなクレートは使わず、使う関数だけをヘッダから`vt/ffi.rs`へ書き写している。vendorを上げたら、`ffi.rs`の構造体・enumの値をヘッダと突き合わせる。
+
+- リンクはせず、実行時に読み込む。探す場所は、実行ファイルの隣（macOSは`.app`の`Contents/Frameworks/`も） → （debugビルドのみ）リポジトリの`vendor/libghostty/bin/`（Windows）・`lib/`（macOS）の順。`nsh run`と`cargo test`は後者を使うので、先に`mise run build:vendor:win`・`build:vendor:mac`でビルドしておく
+- `mise run nsh:package`は、パッケージへ`ghostty-vt.dll`（macOSは`libghostty-vt.dylib`）をコピーする
+- **ReleaseFastでビルドしたものしか使えない**。Debugビルドはスクロールが極端に遅い（[known-issues](../known-issues/libghostty-vt-debug-build-makes-scrolling-slow.md)）。`cargo test`の`vendor_library_is_release_fast`が確かめる
+- `vendor/libghostty/lib/`にLinux向けの`libghostty-vt.so`があれば、WSLでも`cargo test vt::`が回る。Windows側へ同期するより速いので、書いている途中の確認に使える。仕上げの確認はWindows・macOSで行う
+
 ## wip/dailyの棲み分け
 
 Electrobun版と同じく、現在のブランチが`main`ならniwaterm-daily、それ以外ならniwaterm-wipとして扱う。

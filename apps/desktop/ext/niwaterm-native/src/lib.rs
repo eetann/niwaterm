@@ -3,6 +3,7 @@
 
 mod paths;
 pub mod pty;
+pub mod vt;
 
 use nsh_core::prelude::*;
 
