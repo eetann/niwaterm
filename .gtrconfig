@@ -6,3 +6,5 @@
     postCreate = ln -s "$(git rev-parse --path-format=relative --git-common-dir | xargs dirname)/mise.local.toml" mise.local.toml && mise trust
     postCreate = cp -r "$(git rev-parse --path-format=relative --git-common-dir | xargs dirname)/vendor" vendor || true
     postCreate = bun install
+    postCreate = ./node_modules/.bin/electrobun prepare >/dev/null 2>&1 || true
+    postCreate = cd website && bun install && bunx astro sync
