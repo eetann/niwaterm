@@ -5,6 +5,7 @@ import type { ShellProfile } from "@niwaterm/config";
 import { computed, effect, signal, Text, untracked, View } from "nsh";
 import { AlertDialog, Dialog, Input } from "nsh/base";
 import { TerminalPane } from "niwaterm-native";
+import { shortcutLabelForAction } from "../../../src/core/shortcut-label";
 import type { TabId, TileLeaf, TileNode } from "../../../src/core/tile-layout";
 import type { AppState } from "./app-state";
 import { PopupView } from "./PopupView";
@@ -108,6 +109,10 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
             ? () => props.config?.resolved().browser.defaultUrl ?? "about:blank"
             : undefined
         }
+        newTabShortcut={() => {
+          const keybindings = props.config?.resolved().keybindings;
+          return keybindings ? shortcutLabelForAction(keybindings, "new-tab") : undefined;
+        }}
         onRename={(tabId, current) => props.onRename(tabId, current)}
         onRefocus={() => props.onRefocus()}
       />

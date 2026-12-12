@@ -81,3 +81,12 @@ test("タブを押すと、同じタイルの前面のタブが切り替わる",
   expect(app.spanStyle(`text:${first}`).color).toBe(activeColor);
   expect(app.spanStyle(`text:${added}`).color).not.toBe(activeColor);
 });
+
+test("タブバーのボタンにポインタを載せると、何をするかのツールチップが出る", async () => {
+  const app = await open("./fixtures/board.tsx", { width: 800, height: 600, platform: "windows" });
+  await app.wait(50);
+  expect(app.texts()).not.toContain("新しいタブ");
+  await app.hover("label:新しいタブ >> nth=0");
+  await app.waitFor("text:新しいタブ");
+  expect(app.texts()).toContain("新しいタブ");
+});

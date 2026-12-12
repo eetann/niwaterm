@@ -1,5 +1,6 @@
 import "./index.css";
 import Electrobun, { Electroview, type WebviewTagElement } from "electrobun/view";
+import { shortcutLabelForAction as shortcutLabelForConfig } from "../core/shortcut-label";
 import {
   compileKeybindings,
   defaultAppearance,
@@ -411,21 +412,8 @@ let commandPaletteOpen = false;
 // bun側からのkeybindingsメッセージ到達前はデフォルトキーバインドで表示する（keybindResolverと同様）
 let lastKeybindingsConfig: KeybindingsConfig = defaultKeybindings;
 
-function formatKeyToken(token: string): string {
-  return token
-    .split("+")
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join("+");
-}
-
 function shortcutLabelForAction(action: NonPaletteKeybindAction): string | undefined {
-  const prefix = lastKeybindingsConfig.prefix;
-  if (!prefix) return undefined;
-  const entry = Object.entries(lastKeybindingsConfig.bindings ?? {}).find(
-    ([, boundAction]) => boundAction === action,
-  );
-  if (!entry) return undefined;
-  return `${formatKeyToken(prefix)} ${formatKeyToken(entry[0])}`;
+  return shortcutLabelForConfig(lastKeybindingsConfig, action);
 }
 
 /**

@@ -2,7 +2,7 @@
 // 新しいタブ（シェルの選択）を置く。
 
 import { Text, View } from "nsh";
-import { ContextMenu, MenuButton, MenuItem } from "nsh/base";
+import { ContextMenu, MenuButton, MenuItem, Tooltip } from "nsh/base";
 import type { ShellProfile } from "@niwaterm/config";
 import { resolveShellProfileCommand } from "../../../src/core/shell-profiles";
 import type { TabId, TileLeaf } from "../../../src/core/tile-layout";
@@ -15,6 +15,8 @@ export interface TabBarProps {
   shellProfiles: () => ShellProfile[];
   /** ブラウザタブで最初に開くURL。省略時はブラウザタブを選べない */
   browserUrl?: () => string;
+  /** 新しいタブを開くキー（`Ctrl+B C`）。ツールチップに添える */
+  newTabShortcut?: () => string | undefined;
   /** タブの名前を変える入力欄を開く */
   onRename(tabId: TabId, current: string): void;
   /** メニューを閉じた後などに、フォーカス中のタイルの端末へ入力を戻す */
@@ -23,7 +25,20 @@ export interface TabBarProps {
 
 const MENU_CLASS = "min-w-40 rounded-md border border-border bg-popover p-1 shadow-md";
 const MENU_ITEM_CLASS = "rounded-sm px-2 py-1 hover:bg-accent";
+const TOOLTIP_CLASS =
+  "flex-row items-center gap-2 rounded-md border border-border bg-popover px-2 py-1 shadow-md";
 const ICON_BUTTON_CLASS = "size-5 items-center justify-center rounded-sm hover:bg-accent";
+
+function Hint(props: { label: string; shortcut?: string }) {
+  return (
+    <Tooltip class={TOOLTIP_CLASS} placement="bottom">
+      <Text class="text-xs text-popover-foreground">{props.label}</Text>
+      <If when={props.shortcut !== undefined}>
+        {() => <Text class="text-xs text-muted-foreground">{props.shortcut}</Text>}
+      </If>
+    </Tooltip>
+  );
+}
 
 /** シェルの選択メニューの「既定のシェル」の項目 */
 const DEFAULT_SHELL_ID = "";
@@ -102,6 +117,7 @@ export function TabBar(props: TabBarProps) {
       <View
         class={`${ICON_BUTTON_CLASS} self-center ml-1`}
         accessibilityLabel="新しいタブ"
+        tooltip={<Hint label="新しいタブ" shortcut={props.newTabShortcut?.()} />}
         onPress={() => newTab()}
       >
         <Icon icon={Plus} color="muted-foreground" />
@@ -109,6 +125,7 @@ export function TabBar(props: TabBarProps) {
       <MenuButton
         class={`${ICON_BUTTON_CLASS} self-center`}
         accessibilityLabel="タブの種類を選択"
+        tooltip={<Hint label="タブの種類を選択" />}
         items={[
           { id: DEFAULT_SHELL_ID, label: "デフォルト" },
           ...props.shellProfiles().map((p) => ({ id: p.id, label: p.name })),
