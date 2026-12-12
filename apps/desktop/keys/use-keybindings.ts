@@ -5,6 +5,7 @@ import { AlertDialog } from "nsh/base";
 import { compileKeybindings } from "../../../packages/config/src/keybindings";
 import { keyToBytes } from "../../../src/core/key-to-bytes";
 import type { StatusBarOps } from "../../../src/core/ipc-handler";
+import type { SidebarState } from "../ui/sidebar-state";
 import type { AppConfig } from "../config/app-config";
 import type { AppState } from "../layout/app-state";
 import { rowsOf, selectedTextOf } from "../terminal/session";
@@ -27,6 +28,7 @@ export function useKeybindings(
   quit: () => void,
   renameTab: (tabId: string) => void,
   statusBar: StatusBarOps,
+  sidebar: SidebarState,
 ): Keybindings {
   const log = (message: string) => console.log(`[keys] ${message}`);
   const awaiting = signal(false);
@@ -62,6 +64,7 @@ export function useKeybindings(
     quit,
     renameTab,
     statusBar,
+    sidebar,
     browserDefaultUrl: () => config.resolved().browser.defaultUrl,
     firstCustomViewUrl: () => config.resolved().customViews[0]?.url ?? null,
     log,

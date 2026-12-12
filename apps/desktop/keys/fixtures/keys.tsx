@@ -7,6 +7,7 @@ import { createAppState } from "../../layout/app-state";
 import { BoardView } from "../../layout/BoardView";
 import { fakeSession } from "../../layout/fixtures/fake-session";
 import { useKeybindings } from "../use-keybindings";
+import { createSidebarState } from "../../ui/sidebar-state";
 
 function App() {
   const app = createAppState({ createSession: fakeSession, onAllWorkspacesClosed() {} });
@@ -27,6 +28,7 @@ function App() {
       refresh: () => ({ ok: true }),
       toggle: () => ({ ok: true, visible: true }),
     },
+    createSidebarState(config),
   );
   return (
     <View class="flex-1">

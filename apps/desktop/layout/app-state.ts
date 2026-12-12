@@ -10,6 +10,7 @@ import { createWindowManager, type WindowId } from "../../../src/core/window-man
 import type {
   AppRenderState,
   PendingSpawnLayout,
+  WorkspaceListEntry,
   WorkspaceManager,
   WorkspaceManagerOptions,
 } from "../../../src/core/workspace-manager";
@@ -34,6 +35,9 @@ export interface LayoutView {
   sessionIds: Record<TabId, number | null>;
   /** 表示していないBoardのうち、PTYの起動を待っているタブがあるもの。見えない所で大きさを測って起動させる */
   pending: PendingSpawnLayout[];
+  /** サイドバーに並べる、このウィンドウの全ワークスペース（Boardとタブ変数まで） */
+  workspaces: WorkspaceListEntry[];
+  activeWorkspaceId: string;
 }
 
 function toView(state: AppRenderState): LayoutView {
@@ -59,6 +63,8 @@ function toView(state: AppRenderState): LayoutView {
     browserUrls,
     sessionIds,
     pending: state.pendingSpawnLayouts,
+    workspaces: state.workspaces,
+    activeWorkspaceId: state.activeWorkspaceId,
   };
 }
 
@@ -125,6 +131,8 @@ const EMPTY_VIEW: LayoutView = {
   browserUrls: {},
   sessionIds: {},
   pending: [],
+  workspaces: [],
+  activeWorkspaceId: "",
 };
 
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);

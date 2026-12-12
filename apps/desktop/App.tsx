@@ -20,6 +20,7 @@ import { loadPersistedState, savePersistedState } from "./layout/persistence";
 import { themeFromAppearance } from "./theme/app-theme";
 import { themeRevision } from "./ui/icons";
 import { StatusBar, useStatusBar } from "./ui/status-bar";
+import { createSidebarState, type SidebarState } from "./ui/sidebar-state";
 import type { StatusBarOps } from "../../src/core/ipc-handler";
 
 const variant = AppInfo.variant();
@@ -41,7 +42,12 @@ function useAppTheme(config: AppConfig): void {
 }
 
 /** CLI（niwa）からの接続を受ける。アプリを閉じるとソケットと`bridge-port`を消す */
-function useIpcServer(app: AppStates, config: AppConfig, statusBarOps: StatusBarOps): void {
+function useIpcServer(
+  app: AppStates,
+  config: AppConfig,
+  statusBarOps: StatusBarOps,
+  sidebar: SidebarState,
+): void {
   const log = (message: string) => console.log(`[ipc] ${message}`);
   try {
     const serving = serveIpc({
@@ -53,6 +59,7 @@ function useIpcServer(app: AppStates, config: AppConfig, statusBarOps: StatusBar
         windowManager: app.manager,
         config,
         statusBarOps,
+        sidebar,
       }),
       log,
     });
@@ -151,7 +158,8 @@ function App() {
   cleanup(appConfig.watch());
   useAppTheme(appConfig);
   const statusBar = useStatusBar(app, appConfig, () => AppInfo.homeDir());
-  useIpcServer(app, appConfig, statusBar.ops);
+  const sidebar = createSidebarState(appConfig);
+  useIpcServer(app, appConfig, statusBar.ops, sidebar);
   const quit = () => {
     app.dispose();
     exit(0);
@@ -163,6 +171,7 @@ function App() {
     () => quit(),
     (tabId) => renameRequest.set(tabId),
     statusBar.ops,
+    sidebar,
   );
   const onFocusChange = (windowId: string, focused: boolean) => {
     const key = windowId === app.manager.mainWindowId ? "main" : windowId;
@@ -203,6 +212,9 @@ function App() {
                     holdInput={keys.awaiting}
                     shellProfiles={() => appConfig.resolved().shellProfiles}
                     config={appConfig}
+                    sidebarVisible={sidebar.visible}
+                    sidebarView={sidebar.view}
+                    onSelectSidebarView={(id) => sidebar.show(id)}
                     renameRequest={renameRequest}
                     onHeldKey={keys.heldKey}
                   />

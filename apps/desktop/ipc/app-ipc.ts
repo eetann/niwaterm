@@ -8,6 +8,7 @@ import { hoverButtonContextOf } from "../../../src/core/tab-context";
 import type { StatusBarOps } from "../../../src/core/ipc-handler";
 import type { AppConfig } from "../config/app-config";
 import type { WindowManager } from "../layout/app-state";
+import type { SidebarState } from "../ui/sidebar-state";
 import { createLayoutSource } from "../config/project-config";
 import { createNshBrowserBridge } from "../browser/browser-bridge";
 
@@ -20,6 +21,7 @@ export interface AppIpcOptions {
   windowManager: WindowManager;
   config: AppConfig;
   statusBarOps: StatusBarOps;
+  sidebar: SidebarState;
 }
 
 export function createAppIpcHandler(options: AppIpcOptions): IpcHandler {
@@ -49,7 +51,7 @@ export function createAppIpcHandler(options: AppIpcOptions): IpcHandler {
     getKeybindings: () => config.resolved().keybindings,
     getConfigSummary: () => config.summary(),
     windowOps,
-    setSidebarView: () => {},
+    setSidebarView: (viewId) => options.sidebar.show(viewId),
     listHoverButtons: async (tabId) => {
       const { hoverButtons, hoverButtonsHandle } = config.resolved();
       const ctx = hoverButtonContextOf(workspaceManager, tabId);

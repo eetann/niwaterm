@@ -3,11 +3,12 @@
 
 import type { ShellProfile } from "@niwaterm/config";
 import { computed, effect, signal, Text, untracked, View } from "nsh";
-import { Dialog, Input } from "nsh/base";
+import { AlertDialog, Dialog, Input } from "nsh/base";
 import { TerminalPane } from "niwaterm-native";
 import type { TabId, TileLeaf, TileNode } from "../../../src/core/tile-layout";
 import type { AppState } from "./app-state";
 import { PopupView } from "./PopupView";
+import { Sidebar, type SidebarActions, WORKSPACES_VIEW_ID } from "./Sidebar";
 import { TabBar } from "./TabBar";
 import { BrowserTab } from "../browser/BrowserTab";
 import type { AppConfig } from "../config/app-config";
@@ -24,8 +25,40 @@ interface BoardViewProps {
   config?: AppConfig;
   /** 新しいタブのシェルの選択肢。省略時は既定のシェルだけ */
   shellProfiles?: () => ShellProfile[];
+  /** サイドバーを出すか。省略時は出さない */
+  sidebarVisible?: () => boolean;
+  /** サイドバーに出すビュー（`workspaces`かcustomViewのid） */
+  sidebarView?: () => string;
+  onSelectSidebarView?: (viewId: string) => void;
   /** 名前を変えるよう頼まれたタブ（キーバインドのrename-tab）。入力欄を開いたらnullへ戻す */
   renameRequest?: { (): TabId | null; set(value: TabId | null): void };
+}
+
+/** 名前を変えているもの */
+interface Renaming {
+  kind: "tab" | "board" | "workspace";
+  id: string;
+  name: string;
+}
+
+const RENAME_TITLES: Record<Renaming["kind"], string> = {
+  tab: "タブの名前を変更",
+  board: "Boardの名前を変更",
+  workspace: "ワークスペースの名前を変更",
+};
+
+/** OSの確認ダイアログで確かめてから`action`を行う */
+async function confirmThen(title: string, description: string, action: () => void): Promise<void> {
+  const result = await AlertDialog.show({
+    title,
+    description,
+    actions: [
+      { id: "cancel", label: "キャンセル", role: "cancel" },
+      { id: "ok", label: "削除", role: "destructive" },
+    ],
+    closeOnEscape: true,
+  });
+  if (result.action === "ok") action();
 }
 
 /** BoardViewの中の部品へ配るもの */
@@ -172,8 +205,8 @@ export function BoardView(props: BoardViewProps) {
   const pending = computed(() => props.app.view().pending, {
     equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   });
-  // 名前を変えているタブ。入力欄の中身はnameに持つ
-  const renaming = signal<{ tabId: TabId; name: string } | null>(null);
+  // 名前を変えているもの。入力欄の中身はnameに持つ
+  const renaming = signal<Renaming | null>(null);
   // 端末の入力欄はfocusがfalseからtrueになったときにフォーカスを取るので、いったん外してから戻す
   const refocusing = signal(false);
   const refocus = () => {
@@ -183,12 +216,18 @@ export function BoardView(props: BoardViewProps) {
   const closeRename = (commit: boolean) => {
     const current = renaming();
     renaming.set(null);
-    if (commit && current) props.app.manager.setTabName(current.tabId, current.name.trim());
+    if (commit && current) {
+      const name = current.name.trim();
+      const m = props.app.manager;
+      if (current.kind === "tab") m.setTabName(current.id, name);
+      else if (current.kind === "board") m.setBoardName(current.id, name);
+      else m.setWorkspaceName(current.id, name);
+    }
     refocus();
   };
   const tileProps: TileProps = {
     ...props,
-    onRename: (tabId, current) => renaming.set({ tabId, name: current }),
+    onRename: (tabId, current) => renaming.set({ kind: "tab", id: tabId, name: current }),
     onRefocus: refocus,
     refocusing,
     popupVisible: () => props.app.view().popup?.visible === true,
@@ -202,52 +241,81 @@ export function BoardView(props: BoardViewProps) {
     );
     if (!owns) return;
     untracked(() => {
-      renaming.set({ tabId, name: props.app.view().tabNames[tabId] ?? tabId });
+      renaming.set({ kind: "tab", id: tabId, name: props.app.view().tabNames[tabId] ?? tabId });
       props.renameRequest?.set(null);
     });
   });
+  const sidebarActions: SidebarActions = {
+    renameBoard: (id, current) => renaming.set({ kind: "board", id, name: current }),
+    renameWorkspace: (id, current) => renaming.set({ kind: "workspace", id, name: current }),
+    closeBoard: (id, label) =>
+      void confirmThen(
+        `Board「${label}」を削除しますか？`,
+        "実行中のプロセスは強制終了されます。",
+        () => props.app.manager.closeBoard(id),
+      ),
+    closeWorkspace: (id, label) =>
+      void confirmThen(
+        `ワークスペース「${label}」を削除しますか？`,
+        "中のBoardごと閉じられ、実行中のプロセスは強制終了されます。",
+        () => props.app.manager.closeWorkspace(id),
+      ),
+  };
   return (
-    <View class="flex-1">
-      <Each of={pending()} key={(entry) => entry.boardId}>
-        {(entry) => (
-          <View class="absolute inset-0 opacity-0" style={{ pointerEvents: "none" }}>
-            <NodeView {...tileProps} node={entry().layout} pending={entry().pendingTabIds} />
-          </View>
+    <View class="flex-1 flex-row">
+      <If when={props.config && (props.sidebarVisible?.() ?? false) ? props.config : null}>
+        {(config) => (
+          <Sidebar
+            app={props.app}
+            config={config()}
+            view={() => props.sidebarView?.() ?? WORKSPACES_VIEW_ID}
+            onSelectView={(id) => props.onSelectSidebarView?.(id)}
+            actions={sidebarActions}
+          />
         )}
-      </Each>
-      <Each of={[tree()]}>
-        {(node) => <If when={node()}>{(n) => <NodeView {...tileProps} node={n()} />}</If>}
-      </Each>
-      <PopupView
-        app={props.app}
-        fontSize={props.fontSize}
-        lineHeight={props.lineHeight}
-        holdInput={props.holdInput}
-        onHeldKey={props.onHeldKey}
-        refocusing={refocusing}
-      />
+      </If>
+      <View class="flex-1">
+        <Each of={pending()} key={(entry) => entry.boardId}>
+          {(entry) => (
+            <View class="absolute inset-0 opacity-0" style={{ pointerEvents: "none" }}>
+              <NodeView {...tileProps} node={entry().layout} pending={entry().pendingTabIds} />
+            </View>
+          )}
+        </Each>
+        <Each of={[tree()]}>
+          {(node) => <If when={node()}>{(n) => <NodeView {...tileProps} node={n()} />}</If>}
+        </Each>
+        <PopupView
+          app={props.app}
+          fontSize={props.fontSize}
+          lineHeight={props.lineHeight}
+          holdInput={props.holdInput}
+          onHeldKey={props.onHeldKey}
+          refocusing={refocusing}
+        />
+      </View>
       <If when={renaming()}>
         {(target) => (
           <Dialog
             animation="none"
             class="w-80 gap-2 rounded-lg border border-border bg-popover p-4 shadow-lg"
             backdropClass="bg-background/40"
-            accessibilityLabel="タブの名前を変更"
+            accessibilityLabel={RENAME_TITLES[target().kind]}
             onOpenChange={(e) => {
               if (!e.open) closeRename(false);
             }}
           >
-            <Text class="text-sm text-popover-foreground">タブの名前を変更</Text>
+            <Text class="text-sm text-popover-foreground">{RENAME_TITLES[target().kind]}</Text>
             <Text class="text-xs text-muted-foreground">
               空のまま確定すると既定の名前へ戻ります。
             </Text>
             <Input
-              testID="rename-tab-input"
+              testID={`rename-${target().kind}-input`}
               class="h-8 rounded-md border border-input px-2 text-sm text-foreground"
               defaultValue={target().name}
               autoFocus
               selectTextOnFocus
-              onChange={(e) => renaming.set({ tabId: target().tabId, name: e.value })}
+              onChange={(e) => renaming.set({ ...target(), name: e.value })}
               onSubmit={() => closeRename(true)}
             />
           </Dialog>

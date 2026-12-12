@@ -3,6 +3,7 @@
 
 import { DEFAULT_RESIZE_AMOUNT } from "../../../src/core/niwa-api";
 import type { StatusBarOps } from "../../../src/core/ipc-handler";
+import type { SidebarState } from "../ui/sidebar-state";
 import type { TileCommand } from "../../../src/core/tile-keybindings";
 import type { WorkspaceManager } from "../../../src/core/workspace-manager";
 
@@ -31,6 +32,8 @@ export interface CommandTarget {
   firstCustomViewUrl(): string | null;
   /** toggle-status-bar・refresh-status-bar */
   statusBar: StatusBarOps;
+  /** toggle-sidebar・next/prev-sidebar-view・show-sidebar-view */
+  sidebar: SidebarState;
   log(message: string): void;
 }
 
@@ -150,6 +153,15 @@ export function runTileCommand(command: TileCommand, target: CommandTarget): voi
     case "togglePopup":
       if (workspace.popup) manager.togglePopupVisibility();
       else manager.openPopup();
+      return;
+    case "toggleSidebar":
+      target.sidebar.toggle();
+      return;
+    case "cycleSidebarView":
+      target.sidebar.cycle(command.delta);
+      return;
+    case "showSidebarView":
+      target.sidebar.show(command.viewId);
       return;
     case "toggleStatusBar":
       report(target, target.statusBar.toggle(undefined));
