@@ -12,6 +12,7 @@
 mod ffi;
 mod frame;
 mod mouse;
+mod search;
 #[cfg(test)]
 mod tests;
 
@@ -20,6 +21,7 @@ use std::time::{Duration, Instant};
 
 pub use frame::{Cell, CellStyle, CellWidth, Cursor, CursorShape, Frame, Line, Rgb};
 pub use mouse::{Mods, MouseAction, MouseButton, MouseInput};
+pub use search::{SearchMatch, SearchScope};
 
 /// 端末から呼び出し側へ知らせる出来事。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -200,6 +202,8 @@ pub struct Terminal {
     scrollback_limit: u64,
     /// 最初のマウス操作で作る
     mouse: Option<mouse::Encoder>,
+    /// 最初の検索で作る
+    search: Option<search::Searcher>,
 }
 
 // SAFETY: libghostty-vtの端末はスレッドに紐づかない。`&mut self`を通してしか触らないので、
@@ -245,6 +249,7 @@ impl Terminal {
             }),
             scrollback_limit: scrollback,
             mouse: None,
+            search: None,
         };
         term.configure();
         Ok(term)
@@ -631,6 +636,47 @@ impl Terminal {
         .unwrap_or_default()
     }
 
+    /// `needle`の一致を、新しいものから順に履歴座標で返す。見せる範囲より古い行の一致は返さない
+    pub fn search(&mut self, needle: &str, scope: SearchScope) -> Vec<SearchMatch> {
+        if needle.is_empty() {
+            return Vec::new();
+        }
+        if self.search.is_none() {
+            match search::Searcher::new(self.api, self.raw) {
+                Ok(s) => self.search = Some(s),
+                Err(_) => return Vec::new(),
+            }
+        }
+        let Some(searcher) = self.search.as_mut() else {
+            return Vec::new();
+        };
+        let selections = searcher.matches(needle, scope);
+        let hidden = self.hidden_rows(&self.scrollbar_raw());
+        let point = |r: &ffi::GridRef| {
+            let mut c = ffi::PointCoordinate { x: 0, y: 0 };
+            let rc = unsafe {
+                (self.api.ghostty_terminal_point_from_grid_ref)(
+                    self.raw,
+                    r,
+                    ffi::POINT_SCREEN,
+                    &mut c,
+                )
+            };
+            (rc == ffi::SUCCESS)
+                .then_some(())
+                .and_then(|()| u64::from(c.y).checked_sub(hidden).map(|row| (c.x, row)))
+        };
+        selections
+            .iter()
+            .filter_map(|s| {
+                Some(SearchMatch {
+                    start: point(&s.start)?,
+                    end: point(&s.end)?,
+                })
+            })
+            .collect()
+    }
+
     /// 履歴座標の位置に、内容に付いて動く印を付ける。選択範囲の端に使う
     pub fn anchor(&self, col: u16, row: u64) -> Option<Anchor> {
         let hidden = self.hidden_rows(&self.scrollbar_raw());
@@ -749,6 +795,8 @@ impl Default for RangeOptions {
 
 impl Drop for Terminal {
     fn drop(&mut self) {
+        // 検索は解放するときに端末へ触るので、端末より先に捨てる
+        self.search = None;
         // 端末を先に解放する。解放中にコールバックが呼ばれても`shared`はまだ生きている
         unsafe { (self.api.ghostty_terminal_free)(self.raw) };
         self.shared.render.free();

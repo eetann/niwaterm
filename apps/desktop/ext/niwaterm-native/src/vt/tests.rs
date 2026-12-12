@@ -728,3 +728,40 @@ fn osc22_sets_mouse_shape() {
     t.write(b"\x1b]22;\x1b\\");
     assert_eq!(t.mouse_shape(), 8);
 }
+
+#[test]
+fn search_finds_matches_in_scrollback_newest_first() {
+    let (mut t, _) = term_with_scrollback(20, 5, 1000);
+    let lines: Vec<String> = (0..50)
+        .map(|i| if i % 10 == 3 { format!("x needle {i}") } else { i.to_string() })
+        .collect();
+    t.write(lines.join("\r\n").as_bytes());
+    let found = t.search("needle", SearchScope::All);
+    let rows: Vec<u64> = found.iter().map(|m| m.start.1).collect();
+    assert_eq!(rows, vec![43, 33, 23, 13, 3]);
+    assert_eq!(found[0].start, (2, 43));
+    assert_eq!(found[0].end, (7, 43));
+}
+
+#[test]
+fn search_viewport_only_returns_visible_matches() {
+    let (mut t, _) = term_with_scrollback(20, 5, 1000);
+    let lines: Vec<String> = (0..50).map(|i| format!("needle {i}")).collect();
+    t.write(lines.join("\r\n").as_bytes());
+    let found = t.search("needle", SearchScope::Viewport);
+    // ページ単位で集めるので画面の外の一致も混ざりうるが、見えている行の一致は必ず入る
+    for row in 45..50 {
+        assert!(found.iter().any(|m| m.start.1 == row), "{row}");
+    }
+}
+
+#[test]
+fn search_follows_new_needle_and_output() {
+    let (mut t, _) = term(20, 5);
+    t.write(b"foo bar");
+    assert_eq!(t.search("foo", SearchScope::All).len(), 1);
+    assert_eq!(t.search("baz", SearchScope::All).len(), 0);
+    t.write(b"\r\nbaz");
+    assert_eq!(t.search("baz", SearchScope::All).len(), 1);
+    assert!(t.search("", SearchScope::All).is_empty());
+}

@@ -384,6 +384,20 @@ pub struct RenderColors {
     pub palette: [ColorRgb; 256],
 }
 
+// 文字列検索（search.h）
+pub type Search = *mut c_void;
+pub const SEARCH_OPT_NEEDLE: c_int = 0;
+pub const SEARCH_DATA_MATCHES: c_int = 5;
+pub const SEARCH_DATA_VIEWPORT_MATCHES: c_int = 6;
+
+/// GhosttySelectionBuffer
+#[repr(C)]
+pub struct SelectionBuffer {
+    pub ptr: *mut Selection,
+    pub cap: usize,
+    pub len: usize,
+}
+
 /// GhosttyTrackedGridRef。端末の内容が押し出されても同じセルを指し続ける位置
 pub type TrackedGridRef = *mut c_void;
 
@@ -446,6 +460,13 @@ macro_rules! api {
 api! {
     fn ghostty_build_info(c_int, *mut c_void) -> GhosttyResult;
     fn ghostty_paste_encode(*mut u8, usize, bool, *mut u8, usize, *mut usize) -> GhosttyResult;
+    fn ghostty_search_new(*const c_void, *mut Search, Terminal) -> GhosttyResult;
+    fn ghostty_search_free(Search);
+    fn ghostty_search_feed(Search) -> GhosttyResult;
+    fn ghostty_search_run(Search) -> GhosttyResult;
+    fn ghostty_search_set(Search, c_int, *const c_void) -> GhosttyResult;
+    fn ghostty_search_get(Search, c_int, *mut c_void) -> GhosttyResult;
+    fn ghostty_terminal_point_from_grid_ref(Terminal, *const GridRef, c_int, *mut PointCoordinate) -> GhosttyResult;
     fn ghostty_terminal_grid_ref_track(Terminal, Point, *mut TrackedGridRef) -> GhosttyResult;
     fn ghostty_tracked_grid_ref_free(TrackedGridRef);
     fn ghostty_tracked_grid_ref_point(TrackedGridRef, c_int, *mut PointCoordinate) -> GhosttyResult;
