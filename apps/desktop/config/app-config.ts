@@ -15,6 +15,7 @@ import {
 import { buildConfigSummary, type ConfigSummary } from "../../../src/core/config-summary";
 import type { HostPlatform } from "../../../src/core/host-platform";
 import type { WorkspaceManager } from "../../../src/core/workspace-manager";
+import { runShellCommand } from "../terminal/shell-run";
 import { watchUserConfig } from "./user-config";
 
 const MIN_FONT_SIZE = 6;
@@ -87,8 +88,7 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
           read: () => Clipboard.readText(),
           write: (text) => void Clipboard.writeText(text),
         },
-        runShell: () =>
-          Promise.reject(new Error("niwa.shell.run is not available in this build yet")),
+        runShell: runShellCommand,
         now: () => Date.now(),
         getShellRunEnv: options.getShellRunEnv,
         sendNotification: (n) => console.log(`[notify] ${n.title ?? ""}: ${n.body ?? ""}`),

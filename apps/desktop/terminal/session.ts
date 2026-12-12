@@ -4,12 +4,15 @@
 
 import { TermSession } from "niwaterm-native";
 import { decodePwdReport } from "../../../src/core/pwd-report";
+import { appendCommandArgs, shellCommand } from "../../../src/core/shell-command";
 import type {
   TerminalRenderState,
   TerminalSession,
   TerminalSessionCallbacks,
   TerminalSessionOptions,
 } from "../../../src/core/terminal-session";
+import { applyWslCdArg } from "../../../src/core/wsl-cwd";
+import { hostPlatform } from "../host-platform";
 
 /**
  * runCommandWhenReadyで積んだコマンドを流すまでの、PTY出力が途切れてからの静穏時間。
@@ -68,11 +71,14 @@ export function createNshSession(
   opts: TerminalSessionOptions,
   host: NshSessionHost = {},
 ): TerminalSession {
+  const argv = shellCommand(opts.shell, hostPlatform());
+  const cwd = applyWslCdArg(argv, opts.cwd, hostPlatform());
+  appendCommandArgs(argv, opts.command, opts.captureStdoutTo);
   const native = new TermSession({
-    shell: opts.shell,
+    argv,
     cols: opts.cols,
     rows: opts.rows,
-    cwd: opts.cwd,
+    cwd,
     env: opts.env,
     maxScrollback: opts.maxScrollback,
   });

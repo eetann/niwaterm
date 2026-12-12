@@ -15,7 +15,7 @@ export async function runShellCommand(
   opts: ShellRunOptions,
 ): Promise<ShellRunResult> {
   const term = process.env["TERM"] ?? "xterm-256color";
-  const cmd = shellCommand(opts.shell);
+  const cmd = shellCommand(opts.shell, HOST_PLATFORM);
   const spawnCwd = applyWslCdArg(cmd, opts.cwd, HOST_PLATFORM);
   appendCommandArgs(cmd, command, undefined);
 

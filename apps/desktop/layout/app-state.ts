@@ -2,8 +2,6 @@
 // ここは端末セッションの作り方を渡し、描画に要る形（`LayoutView`）をsignalで配る。
 
 import { signal } from "nsh";
-import { platform as nshPlatform } from "process";
-import type { HostPlatform } from "../../../src/core/host-platform";
 import type { PersistedState } from "../../../src/core/persistence";
 import type { CreateTerminalSession } from "../../../src/core/terminal-session";
 import type { TabId, TileId, TileNode } from "../../../src/core/tile-layout";
@@ -14,6 +12,7 @@ import {
   type WorkspaceManager,
   type WorkspaceManagerOptions,
 } from "../../../src/core/workspace-manager";
+import { hostPlatform } from "../host-platform";
 import { createNshSession, type NshTerminalRenderState } from "../terminal/session";
 
 /** 描画に要る分だけを抜き出したもの。出力のたびには変わらないので、これが変わったときだけ描き直す */
@@ -26,13 +25,6 @@ export interface LayoutView {
   sessionIds: Record<TabId, number | null>;
   /** 表示していないBoardのうち、PTYの起動を待っているタブがあるもの。見えない所で大きさを測って起動させる */
   pending: PendingSpawnLayout[];
-}
-
-/** コアの`HostPlatform`はNodeの名前（nshの`process.platform`は"windows"・"macos"） */
-export function hostPlatform(): HostPlatform {
-  if (nshPlatform === "windows") return "win32";
-  if (nshPlatform === "macos") return "darwin";
-  return "linux";
 }
 
 function toView(state: AppRenderState): LayoutView {
@@ -55,6 +47,8 @@ function toView(state: AppRenderState): LayoutView {
 export interface AppState {
   manager: WorkspaceManager;
   view: () => LayoutView;
+  /** 描き直す（ウィンドウにフォーカスが戻ったときなど、モデルの外の変化を拾う） */
+  refresh(): void;
   dispose(): void;
 }
 
@@ -77,6 +71,8 @@ export interface AppStateOptions {
   restoreFrom?: PersistedState | null;
   /** 状態を保存する。省略時（前回の状態を読めなかったときなど）は保存しない */
   persist?: (state: PersistedState) => void;
+  /** ウィンドウにフォーカスがあるか。あるあいだは画面に出ているタブのベルの印を既読として消す */
+  isWindowFocused?: () => boolean;
 }
 
 export function createAppState(options: AppStateOptions): AppState {
@@ -100,6 +96,8 @@ export function createAppState(options: AppStateOptions): AppState {
     scheduled = true;
     queueMicrotask(() => {
       scheduled = false;
+      // 描き直すたびに拾うことで、タブ・Board・ワークスペースの切り替えのどれでも取りこぼさない
+      if (options.isWindowFocused?.()) manager.clearBellOnVisibleTabs();
       view.set(toView(manager.snapshot()));
     });
   }
@@ -135,6 +133,7 @@ export function createAppState(options: AppStateOptions): AppState {
   return {
     manager,
     view,
+    refresh: scheduleRefresh,
     dispose() {
       // 終了の直前の変更も残す
       if (options.persist) persistNow();

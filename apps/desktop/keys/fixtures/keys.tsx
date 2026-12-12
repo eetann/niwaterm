@@ -2,7 +2,8 @@
 import { mount, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { createAppConfig } from "../../config/app-config";
-import { createAppState, hostPlatform } from "../../layout/app-state";
+import { hostPlatform } from "../../host-platform";
+import { createAppState } from "../../layout/app-state";
 import { BoardView } from "../../layout/BoardView";
 import { fakeSession } from "../../layout/fixtures/fake-session";
 import { useKeybindings } from "../use-keybindings";

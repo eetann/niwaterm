@@ -30,3 +30,16 @@ test("prefixの後のtで新しいタブを開く", async () => {
   await app.keyboard.press("t");
   expect(await tabBars(app)).toBe(2);
 });
+
+test("prefixの後のzでフォーカス中のタイルだけを出し、もう一度で戻す", async () => {
+  const app = await open("./fixtures/keys.tsx", { width: 800, height: 600 });
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("d");
+  expect(await tabBars(app)).toBe(2);
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("z");
+  expect(await tabBars(app)).toBe(1);
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("z");
+  expect(await tabBars(app)).toBe(2);
+});

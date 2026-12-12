@@ -173,6 +173,8 @@ impl Session {
 #[derive(Debug, Default)]
 struct Options {
     shell: Option<String>,
+    /// 起動コマンドそのもの。あればshellより優先する（コマンドのワンショット実行・WSLの`--cd`はアプリ側が組む）
+    argv: Option<Vec<String>>,
     cols: u16,
     rows: u16,
     cwd: Option<String>,
@@ -206,6 +208,15 @@ impl Options {
             .unwrap_or_default();
         Ok(Self {
             shell: string("shell"),
+            argv: v
+                .get("argv")
+                .and_then(JsonValue::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|s| s.as_str().map(str::to_owned))
+                        .collect::<Vec<_>>()
+                })
+                .filter(|a| !a.is_empty()),
             cols: dim("cols")?,
             rows: dim("rows")?,
             cwd: string("cwd"),
@@ -263,7 +274,7 @@ impl Drop for TermSession {
 
 #[class]
 impl TermSession {
-    /// `{ shell?, cols, rows, cwd?, env?, maxScrollback? }`でシェルを起動する。
+    /// `{ shell?, argv?, cols, rows, cwd?, env?, maxScrollback? }`でシェルを起動する。
     pub fn new(options: JsonValue) -> Result<Self, String> {
         let opts = Options::parse(&options)?;
         let queue: EventQueue = Arc::default();
@@ -281,7 +292,9 @@ impl TermSession {
             },
         );
 
-        let argv = pty::shell_command(opts.shell.as_deref(), cfg!(windows));
+        let argv = opts
+            .argv
+            .unwrap_or_else(|| pty::shell_command(opts.shell.as_deref(), cfg!(windows)));
         let mut extra = crate::ipc_server::cli_connection_env();
         extra.extend(opts.env);
         let env = pty::build_env(

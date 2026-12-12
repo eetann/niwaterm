@@ -14,6 +14,8 @@ export interface Keybindings {
   awaiting: () => boolean;
   /** 2打目を待つ間に、表に無い文字・キーが打たれた */
   heldKey(): void;
+  /** 2打目の待ちとrepeatをやめる。ウィンドウのフォーカスが外れたときに呼ぶ（戻ったときの最初のキーを食わないため） */
+  reset(): void;
 }
 
 export function useKeybindings(app: AppState, config: AppConfig): Keybindings {
@@ -75,5 +77,6 @@ export function useKeybindings(app: AppState, config: AppConfig): Keybindings {
   return {
     awaiting,
     heldKey: () => current?.heldKey(),
+    reset: () => current?.reset(),
   };
 }

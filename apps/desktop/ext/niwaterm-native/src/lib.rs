@@ -6,6 +6,7 @@ mod ipc_server;
 mod paths;
 pub mod pty;
 mod session;
+mod shell_run;
 mod state_file;
 mod terminal_pane;
 pub mod vt;
@@ -20,6 +21,7 @@ fn native(registry: &mut Registry) {
         .class::<config_vm::ConfigWatcher>()
         .class::<ipc_server::IpcServer>()
         .class::<session::TermSession>()
+        .class::<shell_run::ShellRun>()
         .module::<AppInfo>();
 }
 
@@ -70,6 +72,11 @@ impl AppInfo {
     /// `path`がディレクトリとしてあるか（Boardに紐づけたワークツリーが消えていないかの確認）。
     pub fn dir_exists(path: String) -> bool {
         std::path::Path::new(&path).is_dir()
+    }
+
+    /// `path`がファイルとしてあるか（プロジェクトの`.niwaterm/config.ts`を読む前の確認）。
+    pub fn file_exists(path: String) -> bool {
+        std::path::Path::new(&path).is_file()
     }
 
     /// アプリのプロセスID（`niwa ping`が返す）。

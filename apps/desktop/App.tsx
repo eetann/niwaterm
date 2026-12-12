@@ -1,21 +1,30 @@
-import { cleanup, effect, mount, setTheme, View } from "nsh";
+import { cleanup, effect, mount, setTheme, signal, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { AppInfo } from "niwaterm-native";
 import { exit, platform } from "process";
 import { resolveBoardNewTabCwd } from "../../src/core/board-worktree";
+import { applyStartupLayouts } from "../../src/core/board-startup";
 import { resolveBoard, resolveTerminal } from "../../src/core/config-resolve";
 import { decideResumeCommand, isBoardResumeEnabled } from "../../src/core/resume-command";
 import { bellEventOf } from "../../src/core/tab-context";
 import { createAppConfig, type AppConfig } from "./config/app-config";
+import { createLayoutSource } from "./config/project-config";
 import { createAppIpcHandler } from "./ipc/app-ipc";
 import { serveIpc } from "./ipc/ipc-server";
 import { useKeybindings } from "./keys/use-keybindings";
-import { createAppState, hostPlatform, type AppState } from "./layout/app-state";
+import { hostPlatform } from "./host-platform";
+import { createAppState, type AppState } from "./layout/app-state";
 import { BoardView } from "./layout/BoardView";
 import { loadPersistedState, savePersistedState } from "./layout/persistence";
 import { themeFromAppearance } from "./theme/app-theme";
 
 const variant = AppInfo.variant();
+
+/** OSウィンドウのフォーカス。開いた直後は前面に出るのでフォーカスがある状態から始める */
+const windowFocus = {
+  focused: true,
+  listeners: new Set<(focused: boolean) => void>(),
+};
 
 /** UIの配色を設定の`appearance`へ追従させる */
 function useAppTheme(config: AppConfig): void {
@@ -50,6 +59,27 @@ function useIpcServer(app: AppState, config: AppConfig): void {
   }
 }
 
+/**
+ * 起動時レイアウト（restoreMode: "layout"）のBoardをプリセットで組み直す。返り値は済んだか。
+ * 済むまでBoardを描かない。描くとタブの大きさが分かってPTYが起動し、プリセットのcommandを取りこぼすため
+ */
+function useStartupLayouts(app: AppState, config: AppConfig): () => boolean {
+  const ready = signal(false);
+  const resolved = config.resolved();
+  applyStartupLayouts(
+    app.manager,
+    resolved.shellProfiles,
+    createLayoutSource(resolved.layouts),
+    resolved.resume.allow,
+    (error) => console.error(`[layout] ${error.title}: ${error.body}`),
+  )
+    .catch((err: unknown) =>
+      console.error(`[layout] 起動時レイアウトを適用できませんでした: ${String(err)}`),
+    )
+    .finally(() => ready.set(true));
+  return ready;
+}
+
 function App() {
   const persisted = loadPersistedState();
   if (persisted.kind === "unreadable") {
@@ -61,6 +91,7 @@ function App() {
   const app = createAppState({
     restoreFrom: persisted.kind === "restored" ? persisted.state : null,
     persist: persisted.kind === "unreadable" ? undefined : (state) => savePersistedState(state),
+    isWindowFocused: () => windowFocus.focused,
     configured: {
       getDefaultShell: () => resolved()?.defaultShell,
       getDefaultCwd: () => resolved()?.workspaceDefaultCwd,
@@ -115,22 +146,41 @@ function App() {
   useAppTheme(appConfig);
   useIpcServer(app, appConfig);
   const keys = useKeybindings(app, appConfig);
+  const onFocusChange = (focused: boolean) => {
+    // 戻ったら、見えているタブのベルの印を消すために描き直す
+    if (focused) app.refresh();
+    else keys.reset();
+  };
+  windowFocus.listeners.add(onFocusChange);
+  cleanup(() => windowFocus.listeners.delete(onFocusChange));
+  const ready = useStartupLayouts(app, appConfig);
   const appearance = appConfig.appearance;
   return (
     <View class="flex-1 bg-background">
-      <BoardView
-        app={app}
-        fontSize={() => appearance().fontSize}
-        lineHeight={() => appearance().lineHeight}
-        holdInput={keys.awaiting}
-        onHeldKey={keys.heldKey}
-      />
+      <If when={ready()}>
+        {() => (
+          <BoardView
+            app={app}
+            fontSize={() => appearance().fontSize}
+            lineHeight={() => appearance().lineHeight}
+            holdInput={keys.awaiting}
+            onHeldKey={keys.heldKey}
+          />
+        )}
+      </If>
     </View>
   );
 }
 
 mount(() => (
-  <Window id="main" title={variant}>
+  <Window
+    id="main"
+    title={variant}
+    onFocusChange={(e) => {
+      windowFocus.focused = e.focused;
+      for (const listener of windowFocus.listeners) listener(e.focused);
+    }}
+  >
     <App />
   </Window>
 ));

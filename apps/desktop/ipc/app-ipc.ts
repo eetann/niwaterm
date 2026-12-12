@@ -5,6 +5,7 @@ import { createIpcHandler, type IpcHandler } from "../../../src/core/ipc-handler
 import type { WindowOps } from "../../../src/core/window-manager";
 import type { WorkspaceManager } from "../../../src/core/workspace-manager";
 import type { AppConfig } from "../config/app-config";
+import { createLayoutSource } from "../config/project-config";
 
 const UNAVAILABLE = { ok: false as const, error: "not available in this build yet" };
 
@@ -38,12 +39,7 @@ export function createAppIpcHandler(options: AppIpcOptions): IpcHandler {
     },
     captureScreenshot: async () => UNAVAILABLE,
     getShellProfiles: () => config.resolved().shellProfiles,
-    // プロジェクトローカル設定（.niwaterm/config.ts）のプリセットはまだ読まない
-    getLayoutSource: () => ({
-      global: config.resolved().layouts,
-      resolveProjectRoot: async () => null,
-      loadProjectLayouts: async () => ({}),
-    }),
+    getLayoutSource: () => createLayoutSource(config.resolved().layouts),
     increaseFontSize: () => config.increaseFontSize(),
     decreaseFontSize: () => config.decreaseFontSize(),
     resetFontSize: () => config.resetFontSize(),
