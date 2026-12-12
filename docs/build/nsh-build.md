@@ -64,6 +64,14 @@ curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.9.0 sh
 - E2Eはビルドしない決まり（[E2Eテスト](./e2e-testing.md)）なので、先に`mise run nsh:package`でwipのパッケージを作っておく。E2Eのハーネスへは`NIWA_E2E_LAUNCHER`でパッケージの実行ファイルを渡している
 - 電力・起床回数を測るときはパッケージ版を使う。`nsh run`の開発用ホストはdebugビルドで、背面でもパッケージ版より多く起きる
 
+## WindowsのConPTY
+
+Electrobun版と同じく、Windowsでは新しいConPTY（`conpty.dll`＋`OpenConsole.exe`）を同梱して使う（[ADR 0009](../adr/0009-bundle-new-conpty-via-relay-process-on-windows.md)）。nsh版はRust拡張（`ext/niwaterm-native/src/pty/`）が`conpty.dll`を直接読み込むので、中継exe（`niwaterm-conpty.exe`）は使わない。
+
+- 探す場所は、実行ファイルと同じフォルダ → （debugビルドのみ）リポジトリの`vendor/libghostty/bin/`の順。`nsh run`と`cargo test`は後者を使うので、先に`mise run build:native`で取得しておく
+- `mise run nsh:package`は、パッケージの実行ファイルの隣へ2つをコピーする。インストーラ（`.iss`）はそのフォルダを丸ごと拾うが、nshが作る`.zip`には入らない
+- 見つからないときはOS標準のConPTYで動く。`cargo test`の`uses_bundled_conpty`が落ちたら、取得できていない
+
 ## wip/dailyの棲み分け
 
 Electrobun版と同じく、現在のブランチが`main`ならniwaterm-daily、それ以外ならniwaterm-wipとして扱う。

@@ -566,7 +566,16 @@ if grep -qi microsoft /proc/version 2>/dev/null; then
   STATUS=0
   powershell.exe -NoProfile -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); \$env:NIWATERM_APP_NAME='$APP_NAME'; cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME\apps\desktop; cmd /c 'nsh package --target windows $ARGS 2>&1'; exit \$LASTEXITCODE" || STATUS=$?
   mise run nsh:pull-lock
-  exit $STATUS
+  [ "$STATUS" = 0 ] || exit $STATUS
+  # 同梱するConPTY（ADR 0009）を実行ファイルの隣へ置く。Rust拡張はまず実行ファイルの隣を探す。
+  # nshが作るzipには入らないが、インストーラ（.iss）はこのフォルダを丸ごと拾う
+  OUT="$NIWATERM_WIN_WORKTREES_ROOT/$WORKTREE_NAME/apps/desktop/.nsh/out/$APP_NAME"
+  VENDOR="$NIWATERM_WIN_WORKTREES_ROOT/$WORKTREE_NAME/vendor/libghostty/bin"
+  if [ ! -f "$VENDOR/conpty.dll" ] || [ ! -f "$VENDOR/OpenConsole.exe" ]; then
+    echo "conpty.dll・OpenConsole.exeがありません。先に mise run build:native を実行してください" >&2
+    exit 1
+  fi
+  cp "$VENDOR/conpty.dll" "$VENDOR/OpenConsole.exe" "$OUT/"
 else
   cd apps/desktop
   NIWATERM_APP_NAME="$APP_NAME" nsh package --target macos $ARGS

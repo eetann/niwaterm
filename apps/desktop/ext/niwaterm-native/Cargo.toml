@@ -11,3 +11,18 @@ publish = false
 [dependencies]
 nsh-core = "=0.9.0"
 nsh-base = { version = "=0.9.0", default-features = false }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# nsh-*が既に使っている版に揃える（同じクレートを2版ビルドしない）
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_Console",
+  "Win32_System_JobObjects",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Pipes",
+  "Win32_System_Threading",
+] }

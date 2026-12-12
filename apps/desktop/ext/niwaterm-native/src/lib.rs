@@ -2,6 +2,7 @@
 //! TypeScriptの型定義は`.nsh/types/niwaterm-native.d.ts`へ生成される
 
 mod paths;
+pub mod pty;
 
 use nsh_core::prelude::*;
 
