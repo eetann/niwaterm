@@ -1,0 +1,91 @@
+---
+type: Runbook
+title: nsh版のビルド・実行手順（Windows・macOS）
+description: Native Shell（nsh）へ移行中のアプリ（apps/desktop/）を、WindowsとmacOSでビルド・起動・テストする手順と、nshのバージョンを上げる手順
+---
+
+# nsh版のビルド・実行手順（Windows・macOS）
+
+Electrobun版から[Native Shell（nsh）](https://github.com/longbridge/nsh)へ移行中のアプリを動かす手順。nshは似た名前のリポジトリが多いので、調べるときは`longbridge/nsh`を見る。
+
+## 置き場所
+
+```text
+apps/desktop/               nsh版のアプリ（nsh.jsonのあるディレクトリがアプリのルート）
+├── nsh.json
+├── App.tsx                 TSXのエントリ（QuickJSで動く）
+├── App.test.tsx            nsh testのテスト
+└── ext/niwaterm-native/    Rust拡張（nshm）。PTY・libghostty-vtなどネイティブの処理はここ
+packages/                   Bunで動くCLI・設定の型。nsh版のTSXからもworkspaceのパッケージとしてimportできる
+src/                        Electrobun版（切り替えるまでそのまま動かす）
+```
+
+- TSXから共有のロジックを使うときは、workspaceのパッケージ（`@niwaterm/config`など）として名前でimportする。nshのbundlerはimport元から上へ`node_modules`を探すので、ルートの`node_modules`にあるworkspaceのリンクを辿れる。`../../src/...`のようにアプリのルートの外を相対パスで指さない
+- `apps/desktop/`のテストは`nsh/test`をimportするので、`bun test`には拾わせない（`bunfig.toml`の`pathIgnorePatterns`）
+- `niwa` CLI（`packages/cli`）はnsh版でもBunで動かす。CLIはIPCソケット越しにアプリと話すだけなので、アプリの実装が変わっても影響しない
+
+## 必要なもの
+
+| | Windows | macOS |
+| --- | --- | --- |
+| nsh | 0.9.0（下の「入れる」） | 0.9.0（下の「入れる」） |
+| Rust | rustupのstable（`x86_64-pc-windows-msvc`）。nsh 0.9.0は1.97以上が要る | rustupのstable。Homebrewのrustは古いことがあるので使わない |
+| その他 | MSVC Build Tools（Rustのmsvcツールチェーンが使うリンカ） | Xcodeのコマンドラインツール |
+
+WSLではnsh版をビルドしない。Rust拡張はWindowsのexeへリンクする必要があり、`mise run nsh:*`はWindows側へ同期してWindowsのnsh・cargoで動かす（Electrobun版の`mise run start`と同じ流れ。同期先は`mise.local.toml`の`NIWATERM_WIN_WORKTREES_ROOT`、[Windowsの手順](./windows-build.md)）。
+
+### nshを入れる
+
+nshは毎週のようにRustのAPIへ破壊的変更が入るので、版を固定して入れる。
+
+```powershell
+# Windows（%LOCALAPPDATA%\nsh へ入る）
+$env:NSH_VERSION = "v0.9.0"; irm https://nsh.dev/install.ps1 | iex
+```
+
+```sh
+# macOS（~/.nsh へ入り、~/.local/bin/nsh にリンクされる）
+curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.9.0 sh
+```
+
+`nsh upgrade`は最新版へ上げてしまうので使わない。`nsh.json`の`"nsh": "=0.9.0"`により、別の版のnshでは全コマンドが止まる。
+
+## コマンド
+
+| コマンド | 内容 |
+| --- | --- |
+| `mise run nsh:start` | 開発モード（`nsh run`）で起動する。TSXの変更はホットリロード、Rustの変更は再ビルドして再起動 |
+| `mise run nsh:stop` | Windowsで起動中のnsh版を止める（このワークツリーのものだけ）。macOSは`nsh:start`をCtrl+Cで止める |
+| `mise run nsh:package` | リリースパッケージを作る。出力は`apps/desktop/.nsh/out/`（Windowsは`<アプリ名>\<アプリ名>.exe`） |
+| `mise run nsh:test [ファイル名の一部]` | `bun test`・`nsh test`・nsh版のパッケージへのE2Eをまとめて流す |
+| `mise run nsh:test --no-e2e` | E2Eを飛ばす |
+
+- `nsh test`は`App.test.tsx`などのTSXのテスト（ヘッドレス）に加えて、`ext/`のクレートの`cargo test`も流す。Rustだけ回したいときは`apps/desktop/ext/niwaterm-native/`で`cargo test`
+- E2Eはビルドしない決まり（[E2Eテスト](./e2e-testing.md)）なので、先に`mise run nsh:package`でwipのパッケージを作っておく。E2Eのハーネスへは`NIWA_E2E_LAUNCHER`でパッケージの実行ファイルを渡している
+- 電力・起床回数を測るときはパッケージ版を使う。`nsh run`の開発用ホストはdebugビルドで、背面でもパッケージ版より多く起きる
+
+## wip/dailyの棲み分け
+
+Electrobun版と同じく、現在のブランチが`main`ならniwaterm-daily、それ以外ならniwaterm-wipとして扱う。
+
+- **アプリ名はビルド時に決まる**。Rust拡張の`build.rs`が環境変数`NIWATERM_APP_NAME`（未指定ならniwaterm-wip）を焼き込む。パッケージ版はショートカットから環境変数なしで起動されるため、実行時には見分けられない。miseのタスクはビルド・起動の両方でこの変数を渡す
+- **設定・状態の置き場所はElectrobun版と同じ**（`ext/niwaterm-native/src/paths.rs`）。状態ディレクトリ（IPCソケットなど）はアプリ名別、設定ディレクトリは共通で、`NIWATERM_STATE_DIR`・`NIWATERM_CONFIG_DIR`で差し替えられる。CLI・Electrobun版の同じ解決と揃えておく
+- **パッケージのidもアプリ名別**（`dev.eetann.<アプリ名>`、`nsh package --id`）。nsh自身のデータ（ログ・`nsh/storage`）はidの名前のディレクトリに入る
+- **`nsh run`のポートを分ける**（wipは8790、dailyは8791）。同じポートで起動すると、nshは先に動いている側のセッションを止めて置き換える
+- `nsh run --name`（メニューバーのアプリ名）はmacOSのホストしか受け付けない。Windowsではウィンドウのタイトルを`App.tsx`で付けている
+
+## nshのバージョンを上げる
+
+1. [リリース](https://github.com/longbridge/nsh/releases)の変更点を読み、Rust APIの破壊的変更を確かめる
+2. 版を書いている箇所をすべて揃える
+   - `apps/desktop/nsh.json`の`"nsh"`
+   - `apps/desktop/ext/niwaterm-native/Cargo.toml`の`nsh-*`
+   - Rust拡張が`rquickjs`（`quickjs-jit`）・`oxc`に依存している場合はそれも。nshが使っている版に合わせないと、QuickJSのCライブラリが2つリンクされてシンボルが衝突する。nsh側の版はnshのリポジトリのルートの`Cargo.toml`（`[workspace.dependencies]`）で確かめる
+   - このページの「必要なもの」「nshを入れる」
+3. Windows・macOSの両方で、上の手順で新しい版のnshを入れ直す
+4. `mise run nsh:test`（E2E込み）をWindows・macOSの両方で流す
+
+## ハマりどころ
+
+- **Windowsでは起動中のexeがロックされる**。起動したままRustを直したり`nsh:package`したりすると書き込めずに失敗するので、先に`mise run nsh:stop`で止める
+- **`win:sync`は`target/`・`.nsh/`を同期から外している**。Windows側のビルド成果物なので、`rsync --delete`で消すと毎回nshとRustの全体を再ビルドすることになる（初回は数分かかる）

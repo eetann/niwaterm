@@ -1,7 +1,8 @@
 // niwatermアプリのIPCサーバーへの接続。
 // ソケットパスの解決ロジックはsrc/bun/app-paths.ts・ipc-server.tsと同じ内容だが、
 // このパッケージは別ワークスペースパッケージでsrc/bunをimportできないため、意図的に重複させている。
-// 片方だけ変更すると接続できなくなるため、変更時は必ず両方を揃えること。
+// nsh版のapps/desktop/ext/niwaterm-native/src/paths.rsにも同じ規則がある。
+// 片方だけ変更すると接続できなくなるため、変更時は必ず全部を揃えること。
 //
 // WSL(NixOS等)からは、Windows側アプリのUnix domain socketへ直接接続できない
 // （9p/drvfs越しにソケットファイルとして扱えず、Linux側から見るとただの空のregular fileに

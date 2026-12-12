@@ -179,8 +179,10 @@ if [ -z "$NIWATERM_WIN_WORKTREES_ROOT" ]; then
 fi
 WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
 TARGET="$NIWATERM_WIN_WORKTREES_ROOT/$WORKTREE_NAME"
+# nsh版（apps/desktop）のtarget/・.nsh/はWindows側のビルド成果物なので、--deleteで消さないよう除外する
 rsync -a --delete --exclude '.git' --exclude 'node_modules' --exclude 'build' --exclude 'vendor' \
   --exclude '.hutch' --exclude '.tailwind-build' --exclude '.config-types-build' \
+  --exclude 'target' --exclude '.nsh' \
   ./ "$TARGET/"
 echo "synced to $TARGET"
 # vendor/はghosttyソース全体(数百MB)を含むため丸ごとの同期対象からは除外しているが、
@@ -487,3 +489,91 @@ run = "bun install && bun run dev"
 description = "ドキュメントサイト（website/）を静的ビルドする（出力先はwebsite/dist/）"
 dir = "website"
 run = "bun install && bun run build"
+
+# ---- nsh版（apps/desktop、詳細: docs/build/nsh-build.md） ----
+# 移行中はElectrobun版のタスク（start・win:*）と並べて置き、nsh版のものは`nsh:`で始める。
+# wip/dailyの判定は他のタスクと同じく現在のブランチで行う。アプリ名はRust拡張のbuild.rsが
+# NIWATERM_APP_NAMEからビルド時に焼き込むので、ビルド・起動の両方で渡す。
+# `nsh run`の開発サーバーのポートはwip/dailyで分ける。同じポートで起動すると、nshが先に
+# 動いている側のセッションを止めて置き換えるため
+
+[tasks."nsh:start"]
+description = "nsh版を開発モード（nsh run）で起動する（mainはdaily扱い、それ以外はwip扱い。WSLならWindows実機へ同期してバックグラウンド起動）"
+run = '''
+if [ "$(git branch --show-current)" = "main" ]; then
+  APP_NAME=niwaterm-daily; PORT=8791
+else
+  APP_NAME=niwaterm-wip; PORT=8790
+fi
+CONFIG_DIR=""
+if [ "$APP_NAME" = "niwaterm-wip" ]; then
+  CONFIG_DIR="${NIWATERM_CONFIG_DIR:-$NIWATERM_WIP_CONFIG_DIR}"
+fi
+if grep -qi microsoft /proc/version 2>/dev/null; then
+  mise run win:sync
+  WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
+  LOG_FILE="/tmp/niwaterm-nsh-${APP_NAME#niwaterm-}.log"
+  nohup powershell.exe -NoProfile -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); \$env:NIWATERM_APP_NAME='$APP_NAME'; \$env:NIWATERM_CONFIG_DIR='$CONFIG_DIR'; cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME\apps\desktop; cmd /c 'nsh run --port $PORT 2>&1'" > "$LOG_FILE" 2>&1 &
+  disown
+  echo "起動しました（バックグラウンド、$APP_NAME、nsh版）。ログ: $LOG_FILE"
+  echo "停止するには: mise run nsh:stop"
+else
+  cd apps/desktop
+  # --nameはmacOSのホストだけが受け付ける（メニューバーのアプリ名）
+  NIWATERM_APP_NAME="$APP_NAME" NIWATERM_CONFIG_DIR="$CONFIG_DIR" nsh run --port "$PORT" --name "$APP_NAME"
+fi
+'''
+
+# 開発用ホストもパッケージ版もこのワークツリーのapps/desktop/配下の実行ファイルなので、実行パスで
+# 絞れば別のワークツリー（dailyなど）を巻き込まない。nsh.exe本体は実行パスが共通のため、
+# このワークツリーのポートを指定したコマンドラインで見分ける
+[tasks."nsh:stop"]
+description = "Windows実機で起動中のnsh版（現在のブランチ・ワークツリーのもの）を停止する。macOSはnsh:startをCtrl+Cで止める"
+run = '''
+if [ "$(git branch --show-current)" = "main" ]; then PORT=8791; else PORT=8790; fi
+WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
+powershell.exe -NoProfile -Command "\$root = \$env:USERPROFILE + '\niwaterm-worktrees\\$WORKTREE_NAME\apps\desktop\\'; \$procs = Get-CimInstance Win32_Process; \$ours = @(\$procs | Where-Object { \$_.ExecutablePath -and \$_.ExecutablePath.StartsWith(\$root, [StringComparison]::OrdinalIgnoreCase) }); \$nsh = @(\$procs | Where-Object { \$_.Name -eq 'nsh.exe' -and \$_.CommandLine -match '--port $PORT(\s|\$)' }); (\$ours + \$nsh) | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue; Write-Output ('stopped ' + \$_.ProcessId + ' ' + \$_.Name) }"
+'''
+
+# Windows実機で起動中のexeはロックされて上書きできないため、パッケージ前にnsh:stopで止めておく
+[tasks."nsh:package"]
+description = "nsh版のリリースパッケージを作る（mainはdaily、それ以外はwip。WSLならWindows実機へ同期してWindows向け、macOSならmacOS向け）。出力はapps/desktop/.nsh/out/"
+run = '''
+if [ "$(git branch --show-current)" = "main" ]; then APP_NAME=niwaterm-daily; else APP_NAME=niwaterm-wip; fi
+ARGS="--name $APP_NAME --id dev.eetann.$APP_NAME"
+if grep -qi microsoft /proc/version 2>/dev/null; then
+  mise run win:sync
+  WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
+  powershell.exe -NoProfile -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); \$env:NIWATERM_APP_NAME='$APP_NAME'; cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME\apps\desktop; cmd /c 'nsh package --target windows $ARGS 2>&1'; exit \$LASTEXITCODE"
+else
+  cd apps/desktop
+  NIWATERM_APP_NAME="$APP_NAME" nsh package --target macos $ARGS
+fi
+'''
+
+# nsh testはapps/desktopのTSXのテスト（ヘッドレス）に加えて、ext/のクレートのcargo testも流す。
+# E2Eはビルドしない決まり（docs/build/e2e-testing.md）なので、nsh:packageで作ったwipのパッケージを使う
+[tasks."nsh:test"]
+description = "nsh版の移行で確かめるテストをまとめて流す（bun test・nsh test〈cargo test込み〉・nsh版のパッケージへのE2E）"
+usage = '''
+flag "--no-e2e" help="E2Eを飛ばす（nsh版のパッケージを作っていないとき）"
+arg "[filter]" var=#true help="E2Eのテストファイル名の一部（省略時は全部）"
+'''
+run = '''
+set -e
+bun test
+if grep -qi microsoft /proc/version 2>/dev/null; then
+  mise run win:sync
+  WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
+  PS_PREFIX="[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME"
+  powershell.exe -NoProfile -Command "$PS_PREFIX\apps\desktop; \$env:NIWATERM_APP_NAME='niwaterm-wip'; cmd /c 'nsh test 2>&1'; exit \$LASTEXITCODE"
+  if [ "${usage_no_e2e:-false}" != "true" ]; then
+    powershell.exe -NoProfile -Command "$PS_PREFIX; \$env:NIWA_E2E_LAUNCHER=(Resolve-Path 'apps\desktop\.nsh\out\niwaterm-wip\niwaterm-wip.exe').Path; cmd /c 'bun e2e/run.ts ${usage_filter:-} 2>&1'; exit \$LASTEXITCODE"
+  fi
+else
+  (cd apps/desktop && NIWATERM_APP_NAME=niwaterm-wip nsh test)
+  if [ "${usage_no_e2e:-false}" != "true" ]; then
+    NIWA_E2E_LAUNCHER="$PWD/apps/desktop/.nsh/out/niwaterm-wip.app/Contents/MacOS/niwaterm-wip" bun e2e/run.ts ${usage_filter:-}
+  fi
+fi
+'''

@@ -1,4 +1,5 @@
 [test]
 # contrib/配下のClaude Codeのmodのテストは`claude plugin test`（mise run test:mods）で流す。
-# `claude-code/testing`はその実行環境にしか無いため、bun testには拾わせない
-pathIgnorePatterns = ["contrib/**"]
+# `claude-code/testing`はその実行環境にしか無いため、bun testには拾わせない。
+# apps/desktop/（nsh版）のテストは`nsh/test`をimportし、nsh testでしか動かない（mise run nsh:test）
+pathIgnorePatterns = ["contrib/**", "apps/desktop/**"]

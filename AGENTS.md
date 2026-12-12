@@ -35,6 +35,7 @@ Electrobun + libghostty-vt (bun:ffi) + 自前描画(webview) 構成。
 - `bun run lint` / `bun run lint:fix` — oxlintによる静的解析（チェックのみ / 自動修正あり）。tsrs（Rust製のTypeScript型チェッカー）による型チェックも兼ねる（`.oxlintrc.json`の`options.typeCheck`）。テストは型を見ないので、型エラーはここでしか検出されない
 - `bun run format` / `bun run format:check` — oxfmtによるフォーマット（書き込みあり / チェックのみ）
 - `mise run e2e [ファイル名の一部]` — ビルド済みのwipを使い捨ての設定・状態ディレクトリで起動し、`niwa` CLIだけで操作するE2Eテスト（e2e/）を流す。ビルドはしない。WSLならWindows側で実行する。起動中のwip・dailyには干渉しない（詳細: docs/build/e2e-testing.md）
+- `mise run nsh:start` / `nsh:stop` / `nsh:package` / `nsh:test` — 移行中のnsh版（apps/desktop/）の起動・停止・パッケージ・テスト一式。必要なツール・wip/dailyの棲み分け・nshの上げ方: docs/build/nsh-build.md
 - `mise run test:mods` — contrib/配下のClaude Codeのmod（`*/mod`）を`claude plugin validate`で検証し、`claude plugin test`でテストを流す。テストはmodの`tests/*.test.tsx`（`bun test`には拾わせない。bunfig.toml）
 - `bun run storybook` — src/mainview/react/のコンポーネントを状態別に確認するStorybookを起動する。ストーリーはコンポーネントの隣に`*.stories.tsx`で置く（詳細: docs/build/storybook.md）
 - `mise run docs:dev` / `mise run docs:build` — ユーザー向けドキュメントサイト（website/、Astro Starlight）の開発サーバー起動 / 静的ビルド。依存はwebsite/側で別に持つ。配色・書体はdocs/brand/brand-guide.mdに従う
@@ -52,7 +53,7 @@ PTY(Bun.Terminal) → libghostty-vt(bun:ffi) → formatter(HTML) → RPC → web
 - src/bun/pty.ts — Bun.Terminal（Bun 1.3.5+）ベースのPTY（createPtyファクトリ関数）
 - src/bun/terminal-session.ts — PTY+GhosttyTerminalを束ねる薄い層。index.tsはこれ経由でのみターミナルを扱う
 - src/bun/index.ts — メインプロセス。RPCスキーマ(NiwaRPC)もここ
-- src/bun/ipc-server.ts — CLI(`niwa`コマンド)からの接続を受け付けるunix socket IPCサーバー（`Bun.serve({unix, fetch})`、createIpcServerファクトリ関数）。リクエストの処理はsrc/core/ipc-handler.tsが持つ。ソケットパスはアプリ名(APP_VARIANT)別に分かれ、macOSが`~/Library/Application Support/<APP_VARIANT>/niwaterm.sock`、Windowsが`%APPDATA%\<APP_VARIANT>\niwaterm.sock`（src/bun/app-paths.tsで解決）。**APP_VARIANTはappフォルダ名(`niwaterm-wip-dev`)ではなくelectrobun.config.tsのapp.nameそのもの(`niwaterm-wip`/`niwaterm-daily`)で、"-dev"は付かない**。このパス解決はpackages/cli/src/ipc-client.tsに**意図的に重複**しているので、変更時は両方揃えること
+- src/bun/ipc-server.ts — CLI(`niwa`コマンド)からの接続を受け付けるunix socket IPCサーバー（`Bun.serve({unix, fetch})`、createIpcServerファクトリ関数）。リクエストの処理はsrc/core/ipc-handler.tsが持つ。ソケットパスはアプリ名(APP_VARIANT)別に分かれ、macOSが`~/Library/Application Support/<APP_VARIANT>/niwaterm.sock`、Windowsが`%APPDATA%\<APP_VARIANT>\niwaterm.sock`（src/bun/app-paths.tsで解決）。**APP_VARIANTはappフォルダ名(`niwaterm-wip-dev`)ではなくelectrobun.config.tsのapp.nameそのもの(`niwaterm-wip`/`niwaterm-daily`)で、"-dev"は付かない**。このパス解決はpackages/cli/src/ipc-client.tsとnsh版のapps/desktop/ext/niwaterm-native/src/paths.rsに**意図的に重複**しているので、変更時は全部揃えること
 - packages/cli（`@niwaterm/cli`） — `niwa` CLI本体。gunshiのsubCommands構成（詳細: website/src/content/docs/cli.md、CLIからも`niwa docs show cli`で参照可能。AIエージェント向け操作ガイドは.agents/skills/niwaterm-cli/SKILL.md、利用者へ配るスキルはskills/niwaterm/SKILL.md）。コマンドの命名規則は.agents/rules/cli-command-naming.md参照（コマンド追加・変更時は必読）
 - src/mainview/ — webview側（描画・キー入力・セル計測）
 - libghostty-vt APIリファレンス: https://libghostty.tip.ghostty.org/ （APIは未安定。ヘッダは vendor/libghostty/include/ghostty/vt/）

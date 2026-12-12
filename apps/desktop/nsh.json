@@ -1,0 +1,12 @@
+{
+  "name": "niwaterm-wip",
+  "id": "dev.eetann.niwaterm-wip",
+  "version": "0.0.1",
+  "build": 1,
+  "nsh": "=0.9.0",
+  "dependencies": {
+    "niwaterm-native": {
+      "path": "ext/niwaterm-native"
+    }
+  }
+}
