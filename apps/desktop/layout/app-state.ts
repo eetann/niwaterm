@@ -3,6 +3,7 @@
 
 import { signal } from "nsh";
 import type { PersistedState } from "../../../src/core/persistence";
+import type { PopupCaptureFiles, PopupRenderState } from "../../../src/core/popup";
 import type { CreateTerminalSession } from "../../../src/core/terminal-session";
 import type { TabId, TileId, TileNode } from "../../../src/core/tile-layout";
 import {
@@ -25,6 +26,8 @@ export interface LayoutView {
   bellTabIds: TabId[];
   /** フォーカスしたらズームするタブ */
   autoZoomTabIds: TabId[];
+  /** アクティブなワークスペースのポップアップ。開いていなければnull */
+  popup: PopupRenderState | null;
   /** 端末セッションの番号。PTYの起動を待っている（大きさがまだ分からない）タブはnull */
   sessionIds: Record<TabId, number | null>;
   /** 表示していないBoardのうち、PTYの起動を待っているタブがあるもの。見えない所で大きさを測って起動させる */
@@ -45,6 +48,7 @@ function toView(state: AppRenderState): LayoutView {
     tabNames: board?.tabNames ?? {},
     bellTabIds: board?.bellTabIds ?? [],
     autoZoomTabIds: board?.autoZoomTabIds ?? [],
+    popup: state.workspace.popup,
     sessionIds,
     pending: state.pendingSpawnLayouts,
   };
@@ -55,6 +59,8 @@ export interface AppState {
   view: () => LayoutView;
   /** 描き直す（ウィンドウにフォーカスが戻ったときなど、モデルの外の変化を拾う） */
   refresh(): void;
+  /** モデルが変わるたびに増える（描画に出ない変化、タブのcwdなども含む）。ステータスバーの評価し直しに使う */
+  revision: () => number;
   dispose(): void;
 }
 
@@ -70,6 +76,8 @@ export interface AppStateOptions {
     | "resolveResumeCommand"
     | "onBell"
   >;
+  /** `popup open --capture-stdout`の標準出力を受け渡すファイル。省略時は受け取れない */
+  popupCaptureFiles?: PopupCaptureFiles;
   /** 端末セッションの作り方。省略時はRust拡張のPTY（テストで差し替える） */
   createSession?: CreateTerminalSession;
   onAllWorkspacesClosed(): void;
@@ -83,6 +91,7 @@ export interface AppStateOptions {
 
 export function createAppState(options: AppStateOptions): AppState {
   let scheduled = false;
+  const revision = signal(0);
   let disposed = false;
   const view = signal<LayoutView>(
     {
@@ -92,6 +101,7 @@ export function createAppState(options: AppStateOptions): AppState {
       tabNames: {},
       bellTabIds: [],
       autoZoomTabIds: [],
+      popup: null,
       sessionIds: {},
       pending: [],
     },
@@ -111,6 +121,7 @@ export function createAppState(options: AppStateOptions): AppState {
       // 描き直すたびに拾うことで、タブ・Board・ワークスペースの切り替えのどれでも取りこぼさない
       if (options.isWindowFocused?.()) manager.clearBellOnVisibleTabs();
       view.set(toView(manager.snapshot()));
+      revision.update((n) => n + 1);
     });
   }
 
@@ -137,6 +148,7 @@ export function createAppState(options: AppStateOptions): AppState {
     restoreFrom: options.restoreFrom ?? null,
     onAllWorkspacesClosed: options.onAllWorkspacesClosed,
     ...options.configured,
+    popupCaptureFiles: options.popupCaptureFiles,
     createSession: options.createSession ?? ((opts) => createNshSession(opts)),
     platform: hostPlatform(),
   });
@@ -146,6 +158,7 @@ export function createAppState(options: AppStateOptions): AppState {
     manager,
     view,
     refresh: scheduleRefresh,
+    revision,
     dispose() {
       if (disposed) return;
       // 終了の直前の変更も残す

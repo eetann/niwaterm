@@ -54,3 +54,15 @@ test("prefixの後のrでタブの名前の入力欄を開く", async () => {
   await app.wait(50);
   expect(app.texts().some((t) => t.endsWith("-key"))).toBe(true);
 });
+
+test("prefixの後の`でポップアップを開き、閉じるボタンで閉じる", async () => {
+  const app = await open("./fixtures/keys.tsx", { width: 800, height: 600 });
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("`");
+  await app.wait(50);
+  await app.press("label:ポップアップを閉じる");
+  await app.wait(50);
+  await expect(app.press("label:ポップアップを閉じる")).rejects.toMatchObject({
+    code: "ERR_NSH_TEST_NOT_FOUND",
+  });
+});

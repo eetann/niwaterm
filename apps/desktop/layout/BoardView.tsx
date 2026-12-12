@@ -7,6 +7,7 @@ import { Dialog, Input } from "nsh/base";
 import { TerminalPane } from "niwaterm-native";
 import type { TabId, TileLeaf, TileNode } from "../../../src/core/tile-layout";
 import type { AppState } from "./app-state";
+import { PopupView } from "./PopupView";
 import { TabBar } from "./TabBar";
 
 interface BoardViewProps {
@@ -30,6 +31,8 @@ interface TileProps extends BoardViewProps {
   onRefocus(): void;
   /** 端末へ入力を戻している最中。いったんfalseにしてから戻すため */
   refocusing: () => boolean;
+  /** ポップアップを出している間。タイルの端末は入力を受けない */
+  popupVisible: () => boolean;
 }
 
 function findLeaf(node: TileNode, tileId: string): TileLeaf | null {
@@ -66,7 +69,7 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
             session={id() === 0 ? null : id()}
             fontSize={props.fontSize()}
             lineHeight={props.lineHeight()}
-            focus={focused() && !props.refocusing()}
+            focus={focused() && !props.refocusing() && !props.popupVisible()}
             holdInput={props.holdInput()}
             onHeldKey={() => props.onHeldKey()}
             onResize={(e) => resize(e.cols, e.rows, e.cellWidth, e.cellHeight)}
@@ -156,6 +159,7 @@ export function BoardView(props: BoardViewProps) {
     onRename: (tabId, current) => renaming.set({ tabId, name: current }),
     onRefocus: refocus,
     refocusing,
+    popupVisible: () => props.app.view().popup?.visible === true,
   };
   effect(() => {
     const tabId = props.renameRequest?.();
@@ -177,6 +181,14 @@ export function BoardView(props: BoardViewProps) {
       <Each of={[tree()]}>
         {(node) => <If when={node()}>{(n) => <NodeView {...tileProps} node={n()} />}</If>}
       </Each>
+      <PopupView
+        app={props.app}
+        fontSize={props.fontSize}
+        lineHeight={props.lineHeight}
+        holdInput={props.holdInput}
+        onHeldKey={props.onHeldKey}
+        refocusing={refocusing}
+      />
       <If when={renaming()}>
         {(target) => (
           <Dialog

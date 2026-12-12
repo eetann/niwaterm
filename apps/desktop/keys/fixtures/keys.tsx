@@ -23,6 +23,10 @@ function App() {
     config,
     () => {},
     (tabId) => renameRequest.set(tabId),
+    {
+      refresh: () => ({ ok: true }),
+      toggle: () => ({ ok: true, visible: true }),
+    },
   );
   return (
     <View class="flex-1">

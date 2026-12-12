@@ -1,9 +1,11 @@
-// nsh版のアプリがCLIへ答えるハンドラー。ウィンドウは1つだけで、ブラウザ・ステータスバーなど
+// nsh版のアプリがCLIへ答えるハンドラー。ウィンドウは1つだけで、ブラウザなど
 // まだ無い機能は「使えない」と答える。
 
 import { createIpcHandler, type IpcHandler } from "../../../src/core/ipc-handler";
 import type { WindowOps } from "../../../src/core/window-manager";
 import type { WorkspaceManager } from "../../../src/core/workspace-manager";
+import { hoverButtonContextOf } from "../../../src/core/tab-context";
+import type { StatusBarOps } from "../../../src/core/ipc-handler";
 import type { AppConfig } from "../config/app-config";
 import { createLayoutSource } from "../config/project-config";
 
@@ -14,6 +16,7 @@ export interface AppIpcOptions {
   pid: number;
   workspaceManager: WorkspaceManager;
   config: AppConfig;
+  statusBarOps: StatusBarOps;
 }
 
 export function createAppIpcHandler(options: AppIpcOptions): IpcHandler {
@@ -48,11 +51,23 @@ export function createAppIpcHandler(options: AppIpcOptions): IpcHandler {
     getConfigSummary: () => config.summary(),
     windowOps,
     setSidebarView: () => {},
-    listHoverButtons: async () => [],
-    revealHoverButton: () => {},
-    statusBarOps: {
-      refresh: () => UNAVAILABLE,
-      toggle: () => UNAVAILABLE,
+    listHoverButtons: async (tabId) => {
+      const { hoverButtons, hoverButtonsHandle } = config.resolved();
+      const ctx = hoverButtonContextOf(workspaceManager, tabId);
+      const activeIds = new Set(hoverButtonsHandle.activeIdsByTab([ctx])[tabId] ?? []);
+      const entries = [];
+      for (const button of hoverButtons) {
+        if (!activeIds.has(button.id)) continue;
+        entries.push({
+          id: button.id,
+          position: button.position,
+          items: await hoverButtonsHandle.build(ctx, button.id),
+        });
+      }
+      return entries;
     },
+    // ホバーボタンはまだ画面に出さないので、出す・しまうは受け付けるだけ
+    revealHoverButton: () => {},
+    statusBarOps: options.statusBarOps,
   });
 }

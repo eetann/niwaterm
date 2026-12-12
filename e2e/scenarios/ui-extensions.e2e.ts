@@ -18,18 +18,35 @@ const PROFILE_SHELL = isWindows
 let app: TestApp;
 let renderCountPath: string;
 
+/** renderが呼ばれた回数（`COUNT`）をrenderCountPathへ書くシェルのコマンド */
+let writeCount: { shell: string; command: string };
+
 function config(root: string): TestConfig {
   renderCountPath = join(root, "render-count.txt");
+  // PowerShellの`>`はUTF-16で書くため、Set-Contentで文字コードを決める
+  writeCount = isWindows
+    ? {
+        shell: "powershell.exe -NoLogo -NoProfile",
+        command: `Set-Content -LiteralPath '${renderCountPath.replaceAll("'", "''")}' -Value COUNT -Encoding ascii`,
+      }
+    : {
+        shell: "/bin/sh",
+        command: `printf COUNT > '${renderCountPath.replaceAll("'", `'\\''`)}'`,
+      };
   return {
     statusBar: {
       right: [
         {
           id: "counter",
-          // 呼ばれた回数をファイルへ書く。タブ変数へ書くとそれが次のrenderを呼び、止まらなくなる
-          render: js(`async () => {
+          // 呼ばれた回数をファイルへ書く。タブ変数へ書くとそれが次のrenderを呼び、止まらなくなる。
+          // 設定ファイルはBunの外で評価されるので、書き込みはniwa.shell.runに任せる
+          render: js(`async (_ctx, niwa) => {
             globalThis.__e2eRenders = (globalThis.__e2eRenders ?? 0) + 1;
-            await Bun.write(${JSON.stringify(renderCountPath)}, String(globalThis.__e2eRenders));
-            return "renders " + globalThis.__e2eRenders;
+            const count = globalThis.__e2eRenders;
+            await niwa.shell.run(${JSON.stringify(writeCount.command)}.replace("COUNT", String(count)), {
+              shell: ${JSON.stringify(writeCount.shell)},
+            });
+            return "renders " + count;
           }`),
         },
       ],

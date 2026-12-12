@@ -2,6 +2,7 @@
 // 対象はElectrobun版と同じく、フォーカス中のタイル・そのアクティブなタブ・アクティブなBoard・ワークスペース。
 
 import { DEFAULT_RESIZE_AMOUNT } from "../../../src/core/niwa-api";
+import type { StatusBarOps } from "../../../src/core/ipc-handler";
 import type { TileCommand } from "../../../src/core/tile-keybindings";
 import type { WorkspaceManager } from "../../../src/core/workspace-manager";
 
@@ -24,6 +25,8 @@ export interface CommandTarget {
   quit(): void;
   /** タブ`tabId`の名前を変える入力欄を開く */
   renameTab(tabId: string): void;
+  /** toggle-status-bar・refresh-status-bar */
+  statusBar: StatusBarOps;
   log(message: string): void;
 }
 
@@ -33,6 +36,11 @@ function cycled<T>(ids: readonly T[], current: T | null, delta: number): T | nul
   const index = ids.indexOf(current);
   if (index === -1) return null;
   return ids[(index + delta + ids.length) % ids.length] ?? null;
+}
+
+/** 失敗した操作をログに出す */
+function report(target: CommandTarget, result: { ok: true } | { ok: false; error: string }): void {
+  if (!result.ok) target.log(result.error);
 }
 
 /** 確かめてから`action`を行う */
@@ -135,13 +143,28 @@ export function runTileCommand(command: TileCommand, target: CommandTarget): voi
     case "focus":
       manager.focusDirection(command.direction);
       return;
+    case "togglePopup":
+      if (workspace.popup) manager.togglePopupVisibility();
+      else manager.openPopup();
+      return;
+    case "toggleStatusBar":
+      report(target, target.statusBar.toggle(undefined));
+      return;
+    case "refreshStatusBar":
+      report(target, target.statusBar.refresh(undefined));
+      return;
+    case "promotePopup":
+      manager.promotePopup();
+      return;
     default:
       break;
   }
 
   const tileId = manager.getFocusedTileId();
   if (tileId === null) return;
-  const tabId = manager.getActiveTabId(tileId);
+  // ポップアップを出している間は、コピー・貼り付け・スクロールの対象はポップアップのタブ
+  const popup = workspace.popup?.visible ? workspace.popup : null;
+  const tabId = popup?.tabId ?? manager.getActiveTabId(tileId);
 
   switch (command.type) {
     case "split":

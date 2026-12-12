@@ -79,6 +79,25 @@ impl AppInfo {
         std::path::Path::new(&path).is_file()
     }
 
+    /// ホームディレクトリ（ステータスバーのcwdを`~`へ縮める）。分からなければ空文字列。
+    pub fn home_dir() -> String {
+        std::env::home_dir()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+
+    /// 一時ファイルを置くディレクトリ（`popup open --capture-stdout`の受け渡し）。
+    pub fn temp_dir() -> String {
+        std::env::temp_dir().to_string_lossy().into_owned()
+    }
+
+    /// `path`の中身を読んで消す。無ければnull。
+    pub fn take_file(path: String) -> Option<Vec<u8>> {
+        let bytes = std::fs::read(&path).ok();
+        let _ = std::fs::remove_file(&path);
+        bytes
+    }
+
     /// アプリのプロセスID（`niwa ping`が返す）。
     pub fn pid() -> f64 {
         f64::from(std::process::id())

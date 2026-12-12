@@ -15,9 +15,12 @@ import { useKeybindings } from "./keys/use-keybindings";
 import { hostPlatform } from "./host-platform";
 import { createAppState, type AppState } from "./layout/app-state";
 import { BoardView } from "./layout/BoardView";
+import { popupCaptureFiles } from "./terminal/popup-capture-files";
 import { loadPersistedState, savePersistedState } from "./layout/persistence";
 import { themeFromAppearance } from "./theme/app-theme";
 import { themeRevision } from "./ui/icons";
+import { StatusBar, useStatusBar } from "./ui/status-bar";
+import type { StatusBarOps } from "../../src/core/ipc-handler";
 
 const variant = AppInfo.variant();
 
@@ -41,7 +44,7 @@ function useAppTheme(config: AppConfig): void {
 }
 
 /** CLI（niwa）からの接続を受ける。アプリを閉じるとソケットと`bridge-port`を消す */
-function useIpcServer(app: AppState, config: AppConfig): void {
+function useIpcServer(app: AppState, config: AppConfig, statusBarOps: StatusBarOps): void {
   const log = (message: string) => console.log(`[ipc] ${message}`);
   try {
     const serving = serveIpc({
@@ -52,6 +55,7 @@ function useIpcServer(app: AppState, config: AppConfig): void {
         pid: AppInfo.pid(),
         workspaceManager: app.manager,
         config,
+        statusBarOps,
       }),
       log,
     });
@@ -95,6 +99,7 @@ function App() {
     restoreFrom: persisted.kind === "restored" ? persisted.state : null,
     persist: persisted.kind === "unreadable" ? undefined : (state) => savePersistedState(state),
     isWindowFocused: () => windowFocus.focused,
+    popupCaptureFiles,
     configured: {
       getDefaultShell: () => resolved()?.defaultShell,
       getDefaultCwd: () => resolved()?.workspaceDefaultCwd,
@@ -147,7 +152,8 @@ function App() {
   config = appConfig;
   cleanup(appConfig.watch());
   useAppTheme(appConfig);
-  useIpcServer(app, appConfig);
+  const statusBar = useStatusBar(app, appConfig, () => AppInfo.homeDir());
+  useIpcServer(app, appConfig, statusBar.ops);
   const renameRequest = signal<string | null>(null);
   const keys = useKeybindings(
     app,
@@ -157,6 +163,7 @@ function App() {
       exit(0);
     },
     (tabId) => renameRequest.set(tabId),
+    statusBar.ops,
   );
   const onFocusChange = (focused: boolean) => {
     // 戻ったら、見えているタブのベルの印を消すために描き直す
@@ -169,19 +176,22 @@ function App() {
   const appearance = appConfig.appearance;
   return (
     <View class="flex-1 bg-background">
-      <If when={ready()}>
-        {() => (
-          <BoardView
-            app={app}
-            fontSize={() => appearance().fontSize}
-            lineHeight={() => appearance().lineHeight}
-            holdInput={keys.awaiting}
-            shellProfiles={() => appConfig.resolved().shellProfiles}
-            renameRequest={renameRequest}
-            onHeldKey={keys.heldKey}
-          />
-        )}
-      </If>
+      <View class="flex-1">
+        <If when={ready()}>
+          {() => (
+            <BoardView
+              app={app}
+              fontSize={() => appearance().fontSize}
+              lineHeight={() => appearance().lineHeight}
+              holdInput={keys.awaiting}
+              shellProfiles={() => appConfig.resolved().shellProfiles}
+              renameRequest={renameRequest}
+              onHeldKey={keys.heldKey}
+            />
+          )}
+        </If>
+      </View>
+      <StatusBar state={statusBar} mode={() => (keys.awaiting() ? "prefix" : "normal")} />
     </View>
   );
 }
