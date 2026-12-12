@@ -535,6 +535,25 @@ WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
 powershell.exe -NoProfile -Command "\$root = \$env:USERPROFILE + '\niwaterm-worktrees\\$WORKTREE_NAME\apps\desktop\\'; \$procs = Get-CimInstance Win32_Process; \$ours = @(\$procs | Where-Object { \$_.ExecutablePath -and \$_.ExecutablePath.StartsWith(\$root, [StringComparison]::OrdinalIgnoreCase) }); \$nsh = @(\$procs | Where-Object { \$_.Name -eq 'nsh.exe' -and \$_.CommandLine -match '--port $PORT(\s|\$)' }); (\$ours + \$nsh) | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue; Write-Output ('stopped ' + \$_.ProcessId + ' ' + \$_.Name) }"
 '''
 
+# ext/のCargo.lockはWindows側のcargoが作り直すが、win:syncはWSL→Windowsの一方向で、
+# 次の同期で古いlockに戻してしまう。cargoを走らせるタスクの後で取り戻す
+[tasks."nsh:pull-lock"]
+hide = true
+description = "Windows側で更新されたapps/desktop/ext/*/Cargo.lockをWSL側へ取り戻す"
+run = '''
+WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
+SRC="$NIWATERM_WIN_WORKTREES_ROOT/$WORKTREE_NAME/apps/desktop/ext"
+for lock in "$SRC"/*/Cargo.lock; do
+  [ -f "$lock" ] || continue
+  DEST="apps/desktop/ext/$(basename "$(dirname "$lock")")/Cargo.lock"
+  if ! cmp -s "$lock" "$DEST"; then
+    # DrvFs上のファイルは全て777に見えるため、権限は持ち帰らない
+    cp --no-preserve=mode "$lock" "$DEST"
+    echo "Cargo.lockを取り戻しました: $DEST"
+  fi
+done
+'''
+
 # Windows実機で起動中のexeはロックされて上書きできないため、パッケージ前にnsh:stopで止めておく
 [tasks."nsh:package"]
 description = "nsh版のリリースパッケージを作る（mainはdaily、それ以外はwip。WSLならWindows実機へ同期してWindows向け、macOSならmacOS向け）。出力はapps/desktop/.nsh/out/"
@@ -544,7 +563,10 @@ ARGS="--name $APP_NAME --id dev.eetann.$APP_NAME"
 if grep -qi microsoft /proc/version 2>/dev/null; then
   mise run win:sync
   WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
-  powershell.exe -NoProfile -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); \$env:NIWATERM_APP_NAME='$APP_NAME'; cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME\apps\desktop; cmd /c 'nsh package --target windows $ARGS 2>&1'; exit \$LASTEXITCODE"
+  STATUS=0
+  powershell.exe -NoProfile -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); \$env:NIWATERM_APP_NAME='$APP_NAME'; cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME\apps\desktop; cmd /c 'nsh package --target windows $ARGS 2>&1'; exit \$LASTEXITCODE" || STATUS=$?
+  mise run nsh:pull-lock
+  exit $STATUS
 else
   cd apps/desktop
   NIWATERM_APP_NAME="$APP_NAME" nsh package --target macos $ARGS
@@ -566,7 +588,10 @@ if grep -qi microsoft /proc/version 2>/dev/null; then
   mise run win:sync
   WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
   PS_PREFIX="[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME"
-  powershell.exe -NoProfile -Command "$PS_PREFIX\apps\desktop; \$env:NIWATERM_APP_NAME='niwaterm-wip'; cmd /c 'nsh test 2>&1'; exit \$LASTEXITCODE"
+  STATUS=0
+  powershell.exe -NoProfile -Command "$PS_PREFIX\apps\desktop; \$env:NIWATERM_APP_NAME='niwaterm-wip'; cmd /c 'nsh test 2>&1'; exit \$LASTEXITCODE" || STATUS=$?
+  mise run nsh:pull-lock
+  [ "$STATUS" = 0 ] || exit "$STATUS"
   if [ "${usage_no_e2e:-false}" != "true" ]; then
     powershell.exe -NoProfile -Command "$PS_PREFIX; \$env:NIWA_E2E_LAUNCHER=(Resolve-Path 'apps\desktop\.nsh\out\niwaterm-wip\niwaterm-wip.exe').Path; cmd /c 'bun e2e/run.ts ${usage_filter:-} 2>&1'; exit \$LASTEXITCODE"
   fi

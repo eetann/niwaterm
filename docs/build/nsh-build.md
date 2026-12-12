@@ -89,3 +89,4 @@ Electrobun版と同じく、現在のブランチが`main`ならniwaterm-daily�
 
 - **Windowsでは起動中のexeがロックされる**。起動したままRustを直したり`nsh:package`したりすると書き込めずに失敗するので、先に`mise run nsh:stop`で止める
 - **`win:sync`は`target/`・`.nsh/`を同期から外している**。Windows側のビルド成果物なので、`rsync --delete`で消すと毎回nshとRustの全体を再ビルドすることになる（初回は数分かかる）
+- **`ext/`の`Cargo.lock`はWindows側で書き換わる**。`win:sync`はWSL→Windowsの一方向なので、`nsh:test`・`nsh:package`の最後にWindows側のlockをWSL側へ取り戻している（`nsh:pull-lock`）。`nsh:start`だけで依存を変えたときは`mise run nsh:pull-lock`を手で叩く。なお、このlockが固定するのはクレート単体のビルド（`cargo test`）の依存で、アプリ本体はnshが`.nsh/rust/`に生成するワークスペースのlockで別に解決される
