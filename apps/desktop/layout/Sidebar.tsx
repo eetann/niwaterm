@@ -22,7 +22,7 @@ import type { AppState } from "./app-state";
 /** ワークスペース一覧のビューのid（customViewsのidとは重ならない。コアのWORKSPACES_VIEW_IDと同じ） */
 export const WORKSPACES_VIEW_ID = "workspaces";
 
-const MENU_CLASS = "min-w-40 rounded-md border border-border bg-popover p-1 shadow-md";
+const MENU_CLASS = "min-w-40 max-w-80 rounded-md border border-border bg-popover p-1 shadow-md";
 const MENU_ITEM_CLASS =
   "flex-row items-center gap-1.5 rounded-sm px-2 py-1 hover:bg-accent focus:bg-accent";
 const MENU_SEPARATOR_CLASS = "my-1 h-px bg-border";

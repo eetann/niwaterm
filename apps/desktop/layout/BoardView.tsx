@@ -20,6 +20,7 @@ import { type UiRequest, useBoardDialogs } from "./BoardDialogs";
 import { PopupView } from "./PopupView";
 import { Sidebar, type SidebarActions, WORKSPACES_VIEW_ID } from "./Sidebar";
 import { TabBar } from "./TabBar";
+import { TerminalMenu } from "./TerminalMenu";
 import { BrowserTab } from "../browser/BrowserTab";
 import type { AppConfig } from "../config/app-config";
 import { createLayoutSource } from "../config/project-config";
@@ -175,23 +176,33 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
       <View class="flex-1">
         <Each of={[sessionKey()]}>
           {(id) => (
-            <TerminalPane
-              session={id() === 0 ? null : id()}
-              fontSize={props.fontSize()}
-              lineHeight={props.lineHeight()}
-              fontFamily={props.fontFamily?.() ?? null}
-              // 背景画像はウィンドウの地に敷くので、端末の既定の地は塗らずに見せる
-              backgroundOpacity={
-                props.look().backgroundImage === "none" ? props.look().backgroundOpacity : 0
-              }
-              focus={focused() && !props.refocusing() && !props.popupVisible() && !browserActive()}
-              holdInput={props.holdInput()}
-              onHeldKey={() => props.onHeldKey()}
-              onResize={(e) => resize(e.cols, e.rows, e.cellWidth, e.cellHeight)}
-              onFocus={() => {
-                if (app.manager.getFocusedTileId() !== tile.id) app.manager.focusTile(tile.id);
-              }}
-            />
+            <TerminalMenu
+              app={app}
+              config={props.config}
+              tabId={() => tile.activeTabId}
+              sessionId={() => (id() === 0 ? null : id())}
+              onClose={() => props.onRefocus()}
+            >
+              <TerminalPane
+                session={id() === 0 ? null : id()}
+                fontSize={props.fontSize()}
+                lineHeight={props.lineHeight()}
+                fontFamily={props.fontFamily?.() ?? null}
+                // 背景画像はウィンドウの地に敷くので、端末の既定の地は塗らずに見せる
+                backgroundOpacity={
+                  props.look().backgroundImage === "none" ? props.look().backgroundOpacity : 0
+                }
+                focus={
+                  focused() && !props.refocusing() && !props.popupVisible() && !browserActive()
+                }
+                holdInput={props.holdInput()}
+                onHeldKey={() => props.onHeldKey()}
+                onResize={(e) => resize(e.cols, e.rows, e.cellWidth, e.cellHeight)}
+                onFocus={() => {
+                  if (app.manager.getFocusedTileId() !== tile.id) app.manager.focusTile(tile.id);
+                }}
+              />
+            </TerminalMenu>
           )}
         </Each>
         <If when={props.config}>

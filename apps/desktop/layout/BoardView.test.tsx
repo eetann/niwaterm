@@ -106,8 +106,9 @@ test("タブバーのボタンにポインタを載せると、何をするか�
 test("タブが1つのタイルのタブバーは隠れていて、上端へマウスを寄せると出る", async () => {
   const app = await open("./fixtures/board.tsx", { width: 800, height: 600, platform: "windows" });
   await app.wait(50);
-  await expect(app.press("label:新しいタブ >> nth=0")).rejects.toThrow();
+  expect(app.viewStyle("label:新しいタブ >> nth=0")?.effectiveOpacity).toBe(0);
   await revealTabBar(app);
+  expect(app.viewStyle("label:新しいタブ >> nth=0")?.effectiveOpacity).toBe(1);
   await app.press("label:新しいタブ >> nth=0");
   await app.wait(50);
   // タブが2つになったタイルはタブバーを常に出す
