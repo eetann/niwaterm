@@ -3,13 +3,16 @@
 
 import {
   defaultAppearance,
+  type KeybindAction,
   type ResolvedAppearanceConfig,
   type ShellProfile,
 } from "@niwaterm/config";
 import { computed, effect, signal, Text, untracked, View } from "nsh";
 import { AlertDialog, Dialog, Input } from "nsh/base";
 import { TerminalPane } from "niwaterm-native";
+import { resolveShellProfileCommand } from "../../../src/core/shell-profiles";
 import { shortcutLabelForAction } from "../../../src/core/shortcut-label";
+import { buildSidebarWorkspaceItems } from "../../../src/core/sidebar-props";
 import { tileContentInset } from "../../../src/core/tile-corner";
 import type { TabId, TileLeaf, TileNode } from "../../../src/core/tile-layout";
 import type { AppState } from "./app-state";
@@ -19,6 +22,8 @@ import { TabBar } from "./TabBar";
 import { BrowserTab } from "../browser/BrowserTab";
 import type { AppConfig } from "../config/app-config";
 import type { SidebarToolbarProps } from "../ui/sidebar-toolbar";
+import { CommandPalette } from "../ui/command-palette";
+import { buildPaletteItems, type PaletteItem } from "../ui/command-palette-items";
 
 interface BoardViewProps {
   app: AppState;
@@ -41,6 +46,14 @@ interface BoardViewProps {
   onSelectSidebarView?: (viewId: string) => void;
   /** サイドバー上端のツールバー。省略時は出さない */
   sidebarToolbar?: SidebarToolbarProps;
+  /** コマンドパレット。省略時は出さない */
+  commandPalette?: {
+    /** このウィンドウに出しているか */
+    open: () => boolean;
+    close(): void;
+    /** 選ばれたキーバインドのアクションを行う */
+    runAction(action: Exclude<KeybindAction, "command-palette">): void;
+  };
   /** 名前を変えるよう頼まれたタブ（キーバインドのrename-tab）。入力欄を開いたらnullへ戻す */
   renameRequest?: { (): TabId | null; set(value: TabId | null): void };
 }
@@ -363,6 +376,63 @@ export function BoardView(props: BoardViewProps) {
       props.renameRequest?.set(null);
     });
   });
+  const paletteItems = () => {
+    const config = props.config?.resolved();
+    const v = props.app.view();
+    const customViews = config?.customViews ?? [];
+    return buildPaletteItems({
+      shellProfiles: props.shellProfiles?.() ?? [],
+      sidebarViews:
+        customViews.length > 0
+          ? [{ id: WORKSPACES_VIEW_ID, name: "Workspaces" }, ...customViews]
+          : [],
+      boardPhases: config?.board.phases ?? [],
+      workspaces: buildSidebarWorkspaceItems(v.workspaces, v.activeWorkspaceId, [], []),
+      commandTemplates: config?.commandTemplates.resolved() ?? [],
+      shortcutLabelFor: (action) =>
+        config ? shortcutLabelForAction(config.keybindings, action) : undefined,
+    });
+  };
+  const closePalette = () => {
+    if (!props.commandPalette?.open()) return;
+    props.commandPalette.close();
+    refocus();
+  };
+  const runPaletteItem = (item: PaletteItem) => {
+    closePalette();
+    const m = props.app.manager;
+    const run = item.run;
+    // 端末へフォーカスを戻し終えてから行う。名前の入力欄のようにフォーカスを取る操作が、
+    // 戻ってきたフォーカスに奪われないようにする
+    setTimeout(() => {
+      switch (run.kind) {
+        case "action":
+          props.commandPalette?.runAction(run.action);
+          return;
+        case "shellProfile": {
+          const tileId = m.getFocusedTileId();
+          const resolved = resolveShellProfileCommand(
+            props.shellProfiles?.() ?? [],
+            run.shellProfileId,
+          );
+          if (tileId === null) return;
+          if (resolved.ok) m.newTab(tileId, resolved.command);
+          else console.error(`[layout] ${resolved.error}`);
+          return;
+        }
+        case "board":
+          m.switchWorkspace(run.workspaceId);
+          m.switchBoard(run.boardId);
+          return;
+        case "workspace":
+          m.switchWorkspace(run.workspaceId);
+          return;
+        case "template":
+          console.log(`[palette] コマンドテンプレートはまだ使えません: ${run.templateId}`);
+          return;
+      }
+    }, 0);
+  };
   const sidebarActions: SidebarActions = {
     renameBoard: (id, current) => renaming.set({ kind: "board", id, name: current }),
     renameWorkspace: (id, current) => renaming.set({ kind: "workspace", id, name: current }),
@@ -419,6 +489,11 @@ export function BoardView(props: BoardViewProps) {
           toolbarMode={() => tileProps.look().popupToolbar}
         />
       </View>
+      <If when={props.commandPalette?.open() ?? false}>
+        {() => (
+          <CommandPalette items={paletteItems} onSelect={runPaletteItem} onDismiss={closePalette} />
+        )}
+      </If>
       <If when={renaming()}>
         {(target) => (
           <Dialog

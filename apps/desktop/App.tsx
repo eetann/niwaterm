@@ -191,6 +191,8 @@ function App() {
     exit(0);
   };
   const renameRequest = signal<string | null>(null);
+  // コマンドパレットを出しているウィンドウ
+  const paletteWindow = signal<string | null>(null);
   const keys = useKeybindings(
     app,
     appConfig,
@@ -198,6 +200,7 @@ function App() {
     (tabId) => renameRequest.set(tabId),
     statusBar.ops,
     sidebar,
+    () => paletteWindow.set(app.manager.getFocusedWindowId()),
   );
   const onFocusChange = (windowId: string, focused: boolean) => {
     const key = windowId === app.manager.mainWindowId ? "main" : windowId;
@@ -295,6 +298,11 @@ function App() {
                           titleBarHidden() ? (windowRef()?.titleBar().left ?? 0) : 0,
                       }}
                       renameRequest={renameRequest}
+                      commandPalette={{
+                        open: () => paletteWindow() === windowId(),
+                        close: () => paletteWindow.set(null),
+                        runAction: (action) => keys.runAction(action),
+                      }}
                       onHeldKey={keys.heldKey}
                     />
                   )}

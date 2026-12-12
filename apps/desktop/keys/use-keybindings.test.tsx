@@ -96,3 +96,29 @@ test("ポップアップのタブへ昇格ボタンで、フォーカス中の�
   // タイルのタブが2つになり、タブバーに2つの名前が並ぶ
   expect(await tabBars(app)).toBe(2);
 });
+
+test("prefixの後の:でコマンドパレットを開き、絞り込んで選んだコマンドを行う", async () => {
+  const app = await open("./fixtures/keys.tsx", { width: 800, height: 600 });
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("shift+;");
+  await app.wait(50);
+  await app.type("label:コマンド", "split tile vertically");
+  await app.wait(50);
+  await app.keyboard.press("enter");
+  await app.wait(50);
+  expect(await tabBars(app)).toBe(2);
+  // 選んだら閉じる
+  expect(app.shows("label:コマンドパレット")).toBe(false);
+});
+
+test("コマンドパレットはEscapeで何もせずに閉じる", async () => {
+  const app = await open("./fixtures/keys.tsx", { width: 800, height: 600 });
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("shift+;");
+  await app.wait(50);
+  expect(app.shows("label:コマンドパレット")).toBe(true);
+  await app.keyboard.press("escape");
+  await app.wait(50);
+  expect(app.shows("label:コマンドパレット")).toBe(false);
+  expect(await tabBars(app)).toBe(1);
+});

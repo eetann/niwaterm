@@ -25,7 +25,10 @@ export interface Keybindings {
   runAction(action: KeybindAction): void;
 }
 
-/** `quit`はquit-app（状態を保存してアプリを終える）、`renameTab`はrename-tab（名前の入力欄を開く）で呼ぶ */
+/**
+ * `quit`はquit-app（状態を保存してアプリを終える）、`renameTab`はrename-tab（名前の入力欄を開く）、
+ * `openCommandPalette`はcommand-paletteで呼ぶ
+ */
 export function useKeybindings(
   app: AppState,
   config: AppConfig,
@@ -33,6 +36,7 @@ export function useKeybindings(
   renameTab: (tabId: string) => void,
   statusBar: StatusBarOps,
   sidebar: SidebarState,
+  openCommandPalette: () => void = () => {},
 ): Keybindings {
   const log = (message: string) => console.log(`[keys] ${message}`);
   const awaiting = signal(false);
@@ -67,6 +71,7 @@ export function useKeybindings(
     },
     quit,
     renameTab,
+    openCommandPalette,
     statusBar,
     sidebar,
     browserDefaultUrl: () => config.resolved().browser.defaultUrl,

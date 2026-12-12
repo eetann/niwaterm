@@ -26,6 +26,8 @@ export interface CommandTarget {
   quit(): void;
   /** タブ`tabId`の名前を変える入力欄を開く */
   renameTab(tabId: string): void;
+  /** フォーカス中のウィンドウにコマンドパレットを開く */
+  openCommandPalette(): void;
   /** new-browser-tabで開くURL（設定のbrowser.defaultUrl） */
   browserDefaultUrl(): string;
   /** new-custom-view-tabで開く、先頭のカスタムビューのURL。無ければnull */
@@ -171,6 +173,9 @@ export function runTileCommand(command: TileCommand, target: CommandTarget): voi
       return;
     case "promotePopup":
       manager.promotePopup();
+      return;
+    case "commandPalette":
+      target.openCommandPalette();
       return;
     default:
       break;

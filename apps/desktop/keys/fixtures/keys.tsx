@@ -19,6 +19,7 @@ function App() {
     getShellRunEnv: () => ({}),
   });
   const renameRequest = signal<string | null>(null);
+  const paletteOpen = signal(false);
   const keys = useKeybindings(
     app,
     config,
@@ -29,6 +30,7 @@ function App() {
       toggle: () => ({ ok: true, visible: true }),
     },
     createSidebarState(config),
+    () => paletteOpen.set(true),
   );
   return (
     <View class="flex-1">
@@ -39,6 +41,11 @@ function App() {
         holdInput={keys.awaiting}
         onHeldKey={keys.heldKey}
         renameRequest={renameRequest}
+        commandPalette={{
+          open: paletteOpen,
+          close: () => paletteOpen.set(false),
+          runAction: (action) => keys.runAction(action),
+        }}
       />
     </View>
   );
