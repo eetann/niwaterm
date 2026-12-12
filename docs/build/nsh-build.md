@@ -34,6 +34,8 @@ src/                        Electrobun版（切り替えるまでそのまま動
 
 WSLではnsh版をビルドしない。Rust拡張はWindowsのexeへリンクする必要があり、`mise run nsh:*`はWindows側へ同期してWindowsのnsh・cargoで動かす（Electrobun版の`mise run start`と同じ流れ。同期先は`mise.local.toml`の`NIWATERM_WIN_WORKTREES_ROOT`、[Windowsの手順](./windows-build.md)）。
 
+ただしWSLにもRust（stable、rustfmt・clippy付き）を`mise.toml`の`[tools]`で入れる（`mise install`）。編集した`.rs`をWSL側で整形するためで、ビルドには使わない。
+
 ### nshを入れる
 
 nshは毎週のようにRustのAPIへ破壊的変更が入るので、版を固定して入れる。
@@ -59,10 +61,18 @@ curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.9.0 sh
 | `mise run nsh:package` | リリースパッケージを作る。出力は`apps/desktop/.nsh/out/`（Windowsは`<アプリ名>\<アプリ名>.exe`） |
 | `mise run nsh:test [ファイル名の一部]` | `bun test`・`nsh test`・nsh版のパッケージへのE2Eをまとめて流す |
 | `mise run nsh:test --no-e2e` | E2Eを飛ばす |
+| `mise run nsh:lint` | Rust拡張を`cargo fmt --check`・`cargo clippy -D warnings`で検査する。clippyはWSLならWindows側のcargoで回す |
+| `mise run nsh:pull-types` | Windows側のnshが生成したTSXの型定義（`apps/desktop/.nsh/tsconfig.json`・`types/`）をWSL側へ取り戻す。`nsh:test`・`nsh:package`の最後でも呼ぶ |
 
 - `nsh test`は`App.test.tsx`などのTSXのテスト（ヘッドレス）に加えて、`ext/`のクレートの`cargo test`も流す。Rustだけ回したいときは`apps/desktop/ext/niwaterm-native/`で`cargo test`
 - E2Eはビルドしない決まり（[E2Eテスト](./e2e-testing.md)）なので、先に`mise run nsh:package`でwipのパッケージを作っておく。E2Eのハーネスへは`NIWA_E2E_LAUNCHER`でパッケージの実行ファイルを渡している
 - 電力・起床回数を測るときはパッケージ版を使う。`nsh run`の開発用ホストはdebugビルドで、背面でもパッケージ版より多く起きる
+
+### lint・format
+
+- TSX（`apps/`）は他と同じく`bun run lint`・`bun run format`の対象。型チェックはnshが生成する`apps/desktop/.nsh/tsconfig.json`と`.nsh/types/`を使うので、WSLでは先に`mise run nsh:pull-types`で取り戻しておく（無いと`apps/desktop/tsconfig.json`のtsconfigエラーで落ちる）。macOSは`nsh run`・`nsh test`がローカルに生成する
+- Rustは`mise run nsh:lint`。clippyを`cfg(windows)`のコードまで通すため、WSLからはWindows側で回す（macOSのcargoで回すと`cfg(unix)`側だけを見る）
+- Claude Codeでは、hookが編集のたびに`.ts`/`.tsx`をoxlint・oxfmtに、`.rs`をcargo fmtにかけ、`.rs`を編集した応答の終わりに`mise run nsh:lint`を回す（`.claude/hooks/`）
 
 ## WindowsのConPTY
 

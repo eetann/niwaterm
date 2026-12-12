@@ -31,6 +31,8 @@ use windows_sys::Win32::System::Threading::{
 type CreateFn = unsafe extern "system" fn(COORD, HANDLE, HANDLE, u32, *mut HPCON) -> i32;
 type ResizeFn = unsafe extern "system" fn(HPCON, COORD) -> i32;
 type CloseFn = unsafe extern "system" fn(HPCON);
+/// `GetProcAddress`が返す、シグネチャを持たない関数ポインタ
+type RawProc = unsafe extern "system" fn() -> isize;
 
 /// 使っているConPTYの出どころ
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -121,9 +123,9 @@ fn load_from(path: &Path, prefix: &str) -> Result<(CreateFn, ResizeFn, CloseFn),
     };
     unsafe {
         Ok((
-            std::mem::transmute::<_, CreateFn>(symbol("CreatePseudoConsole")?),
-            std::mem::transmute::<_, ResizeFn>(symbol("ResizePseudoConsole")?),
-            std::mem::transmute::<_, CloseFn>(symbol("ClosePseudoConsole")?),
+            std::mem::transmute::<RawProc, CreateFn>(symbol("CreatePseudoConsole")?),
+            std::mem::transmute::<RawProc, ResizeFn>(symbol("ResizePseudoConsole")?),
+            std::mem::transmute::<RawProc, CloseFn>(symbol("ClosePseudoConsole")?),
         ))
     }
 }

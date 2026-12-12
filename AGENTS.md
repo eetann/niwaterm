@@ -35,7 +35,7 @@ Electrobun + libghostty-vt (bun:ffi) + 自前描画(webview) 構成。
 - `bun run lint` / `bun run lint:fix` — oxlintによる静的解析（チェックのみ / 自動修正あり）。tsrs（Rust製のTypeScript型チェッカー）による型チェックも兼ねる（`.oxlintrc.json`の`options.typeCheck`）。テストは型を見ないので、型エラーはここでしか検出されない
 - `bun run format` / `bun run format:check` — oxfmtによるフォーマット（書き込みあり / チェックのみ）
 - `mise run e2e [ファイル名の一部]` — ビルド済みのwipを使い捨ての設定・状態ディレクトリで起動し、`niwa` CLIだけで操作するE2Eテスト（e2e/）を流す。ビルドはしない。WSLならWindows側で実行する。起動中のwip・dailyには干渉しない（詳細: docs/build/e2e-testing.md）
-- `mise run nsh:start` / `nsh:stop` / `nsh:package` / `nsh:test` — 移行中のnsh版（apps/desktop/）の起動・停止・パッケージ・テスト一式。必要なツール・wip/dailyの棲み分け・nshの上げ方: docs/build/nsh-build.md
+- `mise run nsh:start` / `nsh:stop` / `nsh:package` / `nsh:test` / `nsh:lint` — 移行中のnsh版（apps/desktop/）の起動・停止・パッケージ・テスト・Rustのclippy一式。Rustを編集したら`nsh:lint`も流す。WSLで`apps/`の型チェックが通らないときは`nsh:pull-types`。必要なツール・wip/dailyの棲み分け・nshの上げ方: docs/build/nsh-build.md
 - `mise run test:mods` — contrib/配下のClaude Codeのmod（`*/mod`）を`claude plugin validate`で検証し、`claude plugin test`でテストを流す。テストはmodの`tests/*.test.tsx`（`bun test`には拾わせない。bunfig.toml）
 - `bun run storybook` — src/mainview/react/のコンポーネントを状態別に確認するStorybookを起動する。ストーリーはコンポーネントの隣に`*.stories.tsx`で置く（詳細: docs/build/storybook.md）
 - `mise run docs:dev` / `mise run docs:build` — ユーザー向けドキュメントサイト（website/、Astro Starlight）の開発サーバー起動 / 静的ビルド。依存はwebsite/側で別に持つ。配色・書体はdocs/brand/brand-guide.mdに従う

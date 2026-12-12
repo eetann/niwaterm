@@ -107,10 +107,7 @@ mod tests {
     #[test]
     fn state_dir_falls_back_without_appdata() {
         let dir = resolve(&[], true, |e| state_dir(e, "niwaterm-wip"));
-        assert_eq!(
-            dir,
-            PathBuf::from("/home/u/AppData/Roaming/niwaterm-wip")
-        );
+        assert_eq!(dir, PathBuf::from("/home/u/AppData/Roaming/niwaterm-wip"));
     }
 
     #[test]
