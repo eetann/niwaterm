@@ -19,8 +19,13 @@ export interface Keybindings {
   reset(): void;
 }
 
-/** `quit`はquit-appで呼ぶ（状態を保存してアプリを終える） */
-export function useKeybindings(app: AppState, config: AppConfig, quit: () => void): Keybindings {
+/** `quit`はquit-app（状態を保存してアプリを終える）、`renameTab`はrename-tab（名前の入力欄を開く）で呼ぶ */
+export function useKeybindings(
+  app: AppState,
+  config: AppConfig,
+  quit: () => void,
+  renameTab: (tabId: string) => void,
+): Keybindings {
   const log = (message: string) => console.log(`[keys] ${message}`);
   const awaiting = signal(false);
   const sessionOf = (tabId: string): number | null => app.view().sessionIds[tabId] ?? null;
@@ -53,6 +58,7 @@ export function useKeybindings(app: AppState, config: AppConfig, quit: () => voi
       return result.action === "ok";
     },
     quit,
+    renameTab,
     log,
   };
 

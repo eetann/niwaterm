@@ -1,5 +1,5 @@
 // キーバインドのテスト用のアプリ。設定ファイルは読まず、既定のキーバインドを割り当てる
-import { mount, View } from "nsh";
+import { mount, signal, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { createAppConfig } from "../../config/app-config";
 import { hostPlatform } from "../../host-platform";
@@ -17,7 +17,13 @@ function App() {
     packageEntry: null,
     getShellRunEnv: () => ({}),
   });
-  const keys = useKeybindings(app, config, () => {});
+  const renameRequest = signal<string | null>(null);
+  const keys = useKeybindings(
+    app,
+    config,
+    () => {},
+    (tabId) => renameRequest.set(tabId),
+  );
   return (
     <View class="flex-1">
       <BoardView
@@ -26,6 +32,7 @@ function App() {
         lineHeight={() => null}
         holdInput={keys.awaiting}
         onHeldKey={keys.heldKey}
+        renameRequest={renameRequest}
       />
     </View>
   );

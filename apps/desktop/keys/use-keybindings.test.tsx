@@ -43,3 +43,14 @@ test("prefixの後のzでフォーカス中のタイルだけを出し、もう�
   await app.keyboard.press("z");
   expect(await tabBars(app)).toBe(2);
 });
+
+test("prefixの後のrでタブの名前の入力欄を開く", async () => {
+  const app = await open("./fixtures/keys.tsx", { width: 800, height: 600 });
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("r");
+  await app.wait(50);
+  await app.type("id:rename-tab-input", "-key");
+  await app.submit("id:rename-tab-input");
+  await app.wait(50);
+  expect(app.texts().some((t) => t.endsWith("-key"))).toBe(true);
+});

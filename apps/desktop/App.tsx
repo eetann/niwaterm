@@ -148,10 +148,16 @@ function App() {
   cleanup(appConfig.watch());
   useAppTheme(appConfig);
   useIpcServer(app, appConfig);
-  const keys = useKeybindings(app, appConfig, () => {
-    app.dispose();
-    exit(0);
-  });
+  const renameRequest = signal<string | null>(null);
+  const keys = useKeybindings(
+    app,
+    appConfig,
+    () => {
+      app.dispose();
+      exit(0);
+    },
+    (tabId) => renameRequest.set(tabId),
+  );
   const onFocusChange = (focused: boolean) => {
     // 戻ったら、見えているタブのベルの印を消すために描き直す
     if (focused) app.refresh();
@@ -171,6 +177,7 @@ function App() {
             lineHeight={() => appearance().lineHeight}
             holdInput={keys.awaiting}
             shellProfiles={() => appConfig.resolved().shellProfiles}
+            renameRequest={renameRequest}
             onHeldKey={keys.heldKey}
           />
         )}

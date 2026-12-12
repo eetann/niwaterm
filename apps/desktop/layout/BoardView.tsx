@@ -2,7 +2,7 @@
 // アクティブなタブの端末を置く。
 
 import type { ShellProfile } from "@niwaterm/config";
-import { computed, signal, Text, View } from "nsh";
+import { computed, effect, signal, Text, untracked, View } from "nsh";
 import { Dialog, Input } from "nsh/base";
 import { TerminalPane } from "niwaterm-native";
 import type { TabId, TileLeaf, TileNode } from "../../../src/core/tile-layout";
@@ -19,6 +19,8 @@ interface BoardViewProps {
   onHeldKey: () => void;
   /** 新しいタブのシェルの選択肢。省略時は既定のシェルだけ */
   shellProfiles?: () => ShellProfile[];
+  /** 名前を変えるよう頼まれたタブ（キーバインドのrename-tab）。入力欄を開いたらnullへ戻す */
+  renameRequest?: { (): TabId | null; set(value: TabId | null): void };
 }
 
 /** BoardViewの中の部品へ配るもの */
@@ -155,6 +157,14 @@ export function BoardView(props: BoardViewProps) {
     onRefocus: refocus,
     refocusing,
   };
+  effect(() => {
+    const tabId = props.renameRequest?.();
+    if (!tabId) return;
+    untracked(() => {
+      renaming.set({ tabId, name: props.app.view().tabNames[tabId] ?? tabId });
+      props.renameRequest?.set(null);
+    });
+  });
   return (
     <View class="flex-1">
       <Each of={pending()} key={(entry) => entry.boardId}>

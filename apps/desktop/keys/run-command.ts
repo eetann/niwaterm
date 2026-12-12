@@ -22,6 +22,8 @@ export interface CommandTarget {
   confirm(title: string, description: string): Promise<boolean>;
   /** アプリを終える（状態を保存してから） */
   quit(): void;
+  /** タブ`tabId`の名前を変える入力欄を開く */
+  renameTab(tabId: string): void;
   log(message: string): void;
 }
 
@@ -162,6 +164,9 @@ export function runTileCommand(command: TileCommand, target: CommandTarget): voi
       afterConfirm(target, "タブを再起動しますか？", "実行中のプロセスは強制終了されます。", () =>
         manager.respawnTab(tabId),
       );
+      return;
+    case "renameTab":
+      if (tabId !== null) target.renameTab(tabId);
       return;
     case "cycleTab":
       manager.cycleTab(tileId, command.delta);
