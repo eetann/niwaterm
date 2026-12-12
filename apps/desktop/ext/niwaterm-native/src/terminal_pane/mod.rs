@@ -230,6 +230,14 @@ impl Session {
         self.term.text_range(start, end, options)
     }
 
+    /// カーソルのビューポート上の位置（桁, 行）。スクロールして画面の外にあるときは負や画面の高さ以上になる
+    fn caret(&self) -> (u16, i64) {
+        let (x, y) = self.term.cursor_position();
+        let h = self.term.history();
+        let active_top = h.total.saturating_sub(u64::from(self.term.size().1));
+        (x, active_top as i64 + i64::from(y) - h.offset as i64)
+    }
+
     /// ビューポートの行ごとの、選ばれている桁の範囲
     fn selected_columns(&self) -> Vec<Option<(u16, u16)>> {
         let (cols, rows) = self.term.size();
@@ -273,6 +281,8 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
     let session: Rc<RefCell<Option<Session>>> = Rc::default();
     let rev = signal(0u64);
     let focused = signal(false);
+    // IMEで変換中の文字。確定するまで端末へは送らず、カーソルの位置に重ねて描く
+    let composing = signal(String::new());
     let error = signal(String::new());
     let sink = element_ref();
     let font = paint::font_css(false, false);
@@ -411,7 +421,16 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
             match session.borrow_mut().as_mut() {
                 Some(s) => {
                     let selected = s.selected_columns();
-                    paint::draw(s.term.frame(), &selected, cw, lh, focused, glyph_height)
+                    let composition = composing.get();
+                    paint::draw(
+                        s.term.frame(),
+                        &selected,
+                        &composition,
+                        cw,
+                        lh,
+                        focused,
+                        glyph_height,
+                    )
                 }
                 None => Painter::new(),
             }
@@ -606,6 +625,23 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
     };
 
     // 文字の入力はIMEのため隠したテキスト欄で受ける。確定した分だけ送り、欄は空に戻す
+    // 再描画（rev）のたびにカーソルの位置（ポイント）を読み直す
+    let caret = {
+        let session = session.clone();
+        move || {
+            rev.get();
+            let Ok(guard) = session.try_borrow() else {
+                return (0.0, 0.0);
+            };
+            guard.as_ref().map_or((0.0, 0.0), |s| {
+                let (x, y) = s.caret();
+                (f32::from(x) * cw, y as f32 * lh)
+            })
+        }
+    };
+    let caret = Rc::new(caret);
+    let caret_y = caret.clone();
+
     let on_change = {
         let session = session.clone();
         move |text: &str| {
@@ -651,6 +687,9 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
                         .absolute()
                         .left(px(0.0))
                         .top(px(0.0))
+                        // IMEの候補ウィンドウが変換中の文字の下に出るよう、カーソルの位置へ動かす
+                        .translate_x(move || DefiniteLength::from(px(caret().0)))
+                        .translate_y(move || DefiniteLength::from(px(caret_y().1)))
                         .w(px(1.0))
                         .h(px(lh))
                         .opacity(0.02)
@@ -658,6 +697,7 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
                         .auto_correct(false)
                         .value(String::new())
                         .on_change(on_change)
+                        .on_composition_change(move |c: &Composition| composing.set(c.text.clone()))
                         .paste_behavior(PasteBehavior::Report)
                         .on_paste(on_paste)
                         .on_focus(move || focused.set(true))

@@ -82,6 +82,7 @@ fn fill_snapped(p: Painter, x0: f32, y0: f32, x1: f32, y1: f32) -> Painter {
 pub(super) fn draw(
     frame: &Frame,
     selected: &[Option<(u16, u16)>],
+    composition: &str,
     cw: f32,
     lh: f32,
     focused: bool,
@@ -292,6 +293,34 @@ pub(super) fn draw(
                 p = p.fill_rect(x as f32 * cw, top + mid, cw, 1.0);
             }
         }
+    }
+    draw_composition(p, frame, composition, cw, lh)
+}
+
+/// IMEで変換中の文字。カーソルの位置から、地の色で塗った上に下線付きで重ねる。
+/// 全角はセル2つ、それ以外は1つに置き、端末の文字と桁を揃える
+fn draw_composition(mut p: Painter, frame: &Frame, text: &str, cw: f32, lh: f32) -> Painter {
+    let Some((x, y)) = frame.cursor.position else {
+        return p;
+    };
+    if text.is_empty() {
+        return p;
+    }
+    let font = font_css(false, false);
+    let top = y as f32 * lh;
+    let mut left = x as f32 * cw;
+    p = p.font(&font).text_align(CanvasTextAlign::Center);
+    for ch in text.chars() {
+        let s = ch.to_string();
+        let cells = unicode_width::UnicodeWidthChar::width(ch).unwrap_or(1).clamp(1, 2) as f32;
+        let w = cells * cw;
+        p = p
+            .fill_color(hsla(frame.background))
+            .fill_rect(left, top, w, lh)
+            .fill_color(hsla(frame.foreground))
+            .fill_text(&s, left + w / 2.0, top + lh / 2.0)
+            .fill_rect(left, top + lh - 2.0, w, 1.0);
+        left += w;
     }
     p
 }
