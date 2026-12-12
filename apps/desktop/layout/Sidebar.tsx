@@ -1,8 +1,10 @@
 // ウィンドウ左のサイドバー。ワークスペースとBoardの一覧（ブランチ・エージェント状態・フェーズ・ベル）と、
 // 設定のcustomViewsを切り替えて出す。並べる中身の組み立てはコアのbuildSidebarWorkspaceItems。
 
-import { computed, Text, View } from "nsh";
-import { ContextMenu, MenuItem } from "nsh/base";
+import { computed, signal, Text, View } from "nsh";
+import { ContextMenu, MenuItem, MenuSeparator, Submenu } from "nsh/base";
+import type { JSX } from "nsh/jsx-runtime";
+import { type LayoutListEntry, listResolvedLayouts } from "../../../src/core/layout-presets";
 import {
   agentStatusBadgeLabel,
   buildSidebarWorkspaceItems,
@@ -12,7 +14,8 @@ import {
 } from "../../../src/core/sidebar-props";
 import { BrowserTab } from "../browser/BrowserTab";
 import type { AppConfig } from "../config/app-config";
-import { Bell, Icon } from "../ui/icons";
+import { createLayoutSource } from "../config/project-config";
+import { Bell, Check, ChevronRight, Icon } from "../ui/icons";
 import { SidebarToolbar, type SidebarToolbarProps } from "../ui/sidebar-toolbar";
 import type { AppState } from "./app-state";
 
@@ -20,7 +23,9 @@ import type { AppState } from "./app-state";
 export const WORKSPACES_VIEW_ID = "workspaces";
 
 const MENU_CLASS = "min-w-40 rounded-md border border-border bg-popover p-1 shadow-md";
-const MENU_ITEM_CLASS = "rounded-sm px-2 py-1 hover:bg-accent";
+const MENU_ITEM_CLASS =
+  "flex-row items-center gap-1.5 rounded-sm px-2 py-1 hover:bg-accent focus:bg-accent";
+const MENU_SEPARATOR_CLASS = "my-1 h-px bg-border";
 
 /** サイドバーから頼む、入力欄・確認が要る操作 */
 export interface SidebarActions {
@@ -28,6 +33,9 @@ export interface SidebarActions {
   renameWorkspace(workspaceId: string, current: string): void;
   closeBoard(boardId: string, label: string): void;
   closeWorkspace(workspaceId: string, label: string): void;
+  setBoardWorktree(boardId: string): void;
+  /** 選んだプリセットを今すぐ適用し、起動時レイアウトにも紐づける（確認は呼ぶ側が取る） */
+  applyBoardLayout(boardId: string, label: string, entry: LayoutListEntry): void;
 }
 
 export interface SidebarProps {
@@ -44,6 +52,42 @@ export interface SidebarProps {
 function MenuText(props: { children: string }) {
   return <Text class="text-xs text-popover-foreground">{props.children}</Text>;
 }
+
+/** 選べない説明の行 */
+function MenuNote(props: { children: string }) {
+  return (
+    <MenuItem class="px-2 py-1" disabled>
+      <Text class="text-xs text-muted-foreground">{props.children}</Text>
+    </MenuItem>
+  );
+}
+
+/** チェックの付く項目。チェックの無い行も同じ幅だけ空けて、ラベルの頭を揃える */
+function CheckItem(props: { checked: boolean; onSelect: () => void; children: JSX.Element }) {
+  return (
+    <MenuItem class={MENU_ITEM_CLASS} checked={props.checked} onSelect={props.onSelect}>
+      <View class="size-3">
+        <If when={props.checked}>{() => <Icon icon={Check} size={12} />}</If>
+      </View>
+      {props.children}
+    </MenuItem>
+  );
+}
+
+function SubmenuTrigger(props: { children: string }) {
+  return (
+    <View class={MENU_ITEM_CLASS}>
+      <Text class="flex-1 text-xs text-popover-foreground">{props.children}</Text>
+      <Icon icon={ChevronRight} color="muted-foreground" size={12} />
+    </View>
+  );
+}
+
+const RESUME_CHOICES: { value: boolean | null; label: string }[] = [
+  { value: null, label: "設定に従う" },
+  { value: true, label: "再実行する" },
+  { value: false, label: "再実行しない" },
+];
 
 /** 設定（board.phases・sidebar.boardStatus）で利用者が決めた文字色。未指定はundefined */
 function lineColor(line: SidebarBoardStatusLine): string | undefined {
@@ -102,6 +146,28 @@ function BoardRow(
       </Each>
     </View>
   );
+  const phases = () => props.config.resolved().board.phases;
+  // 候補に無い文字列（CLIで直接付けたもの）が付いていても、今の状態が読み取れるよう末尾に足す
+  const customPhase = () => {
+    const current = board().phase;
+    return current !== null && !phases().some((p) => p.id === current.value) ? current : null;
+  };
+  // プロジェクトローカルのプリセットはBoardのフォーカス中タブのcwdから引くので、開くたびに読む
+  const layouts = signal<LayoutListEntry[] | null>(null);
+  const loadLayouts = () => {
+    layouts.set(null);
+    const boardId = board().boardId;
+    listResolvedLayouts(
+      app.manager.getBoardFocusedCwd(boardId),
+      createLayoutSource(props.config.resolved().layouts),
+    ).then(
+      (entries) => layouts.set(entries),
+      (err: unknown) => {
+        console.error(`[sidebar] レイアウトの一覧を読めませんでした: ${String(err)}`);
+        layouts.set([]);
+      },
+    );
+  };
   return (
     <ContextMenu trigger={row} popupClass={MENU_CLASS}>
       <MenuItem
@@ -110,6 +176,119 @@ function BoardRow(
       >
         <MenuText>名前を変更</MenuText>
       </MenuItem>
+      <MenuItem
+        class={MENU_ITEM_CLASS}
+        onSelect={() => props.actions.setBoardWorktree(board().boardId)}
+      >
+        <MenuText>ワークツリーを設定</MenuText>
+      </MenuItem>
+      <Submenu trigger={<SubmenuTrigger>フェーズ</SubmenuTrigger>}>
+        <If when={phases().length === 0 && customPhase() === null}>
+          {() => <MenuNote>設定のboard.phasesで候補を定義できます</MenuNote>}
+        </If>
+        <Each of={phases()} key={(p) => p.id}>
+          {(phase) => (
+            <CheckItem
+              checked={board().phase?.value === phase().id}
+              onSelect={() => app.manager.setBoardPhase(board().boardId, phase().id)}
+            >
+              <View
+                class="size-2 rounded-full bg-accent"
+                style={phase().color ? { backgroundColor: phase().color ?? undefined } : undefined}
+              />
+              <MenuText>{phase().label}</MenuText>
+            </CheckItem>
+          )}
+        </Each>
+        <If when={customPhase()}>
+          {(current) => (
+            <CheckItem
+              checked
+              onSelect={() => app.manager.setBoardPhase(board().boardId, current().value)}
+            >
+              <MenuText>{current().label}</MenuText>
+            </CheckItem>
+          )}
+        </If>
+        <If when={board().phase !== null}>
+          {() => (
+            <>
+              <MenuSeparator class={MENU_SEPARATOR_CLASS} />
+              <MenuItem
+                class={MENU_ITEM_CLASS}
+                onSelect={() => app.manager.setBoardPhase(board().boardId, null)}
+              >
+                <MenuText>フェーズを解除</MenuText>
+              </MenuItem>
+            </>
+          )}
+        </If>
+      </Submenu>
+      <Submenu
+        trigger={<SubmenuTrigger>起動時レイアウト</SubmenuTrigger>}
+        onOpenChange={(e) => {
+          if (e.open) loadLayouts();
+        }}
+      >
+        <MenuNote>選ぶと今すぐ適用し、次回の起動時も同じ構成にする</MenuNote>
+        <If when={layouts() === null}>{() => <MenuNote>読み込み中</MenuNote>}</If>
+        <If when={layouts()?.length === 0}>{() => <MenuNote>プリセットがありません</MenuNote>}</If>
+        <Each of={layouts() ?? []} key={(e) => `${e.projectRoot ?? ""}\u0000${e.name}`}>
+          {(entry) => (
+            <CheckItem
+              checked={board().startup?.preset === entry().name}
+              onSelect={() =>
+                props.actions.applyBoardLayout(board().boardId, board().label, entry())
+              }
+            >
+              <View class="flex-1">
+                <View class="flex-row items-center gap-2">
+                  <Text class="flex-1 text-xs text-popover-foreground">{entry().name}</Text>
+                  <If when={entry().projectRoot !== null}>
+                    {() => <Text class="text-xs text-muted-foreground">project</Text>}
+                  </If>
+                </View>
+                <If when={entry().description}>
+                  {(description) => (
+                    <Text class="text-xs text-muted-foreground">{description()}</Text>
+                  )}
+                </If>
+                <If when={entry().projectRoot}>
+                  {(root) => (
+                    <Text class="text-xs text-muted-foreground">{`${root()}/.niwaterm/config.ts`}</Text>
+                  )}
+                </If>
+              </View>
+            </CheckItem>
+          )}
+        </Each>
+        <If when={board().startup !== null}>
+          {() => (
+            <>
+              <MenuSeparator class={MENU_SEPARATOR_CLASS} />
+              <MenuItem
+                class={MENU_ITEM_CLASS}
+                onSelect={() => app.manager.setBoardStartup(board().boardId, null)}
+              >
+                <MenuText>紐づけを解除</MenuText>
+              </MenuItem>
+            </>
+          )}
+        </If>
+      </Submenu>
+      <Submenu trigger={<SubmenuTrigger>起動時にコマンドを再実行</SubmenuTrigger>}>
+        <Each of={RESUME_CHOICES}>
+          {(choice) => (
+            <CheckItem
+              checked={board().resume === choice().value}
+              onSelect={() => app.manager.setBoardResume(board().boardId, choice().value)}
+            >
+              <MenuText>{choice().label}</MenuText>
+            </CheckItem>
+          )}
+        </Each>
+      </Submenu>
+      <MenuSeparator class={MENU_SEPARATOR_CLASS} />
       <MenuItem
         class={MENU_ITEM_CLASS}
         destructive

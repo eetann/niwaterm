@@ -21,9 +21,12 @@ function App() {
   const toolbar = useSidebarToolbar(app, config, () => "");
   // ツールバーのボタンが頼んだアクション
   const lastAction = signal("none");
+  const firstBoard = () => app.view().workspaces[0]?.boards[0];
   return (
     <View class="flex-1">
       <Text>{`action:${lastAction()}`}</Text>
+      <Text>{`startup:${firstBoard()?.startup?.preset ?? "none"}`}</Text>
+      <Text>{`resume:${String(firstBoard()?.resume ?? "default")}`}</Text>
       <BoardView
         app={app}
         config={config}

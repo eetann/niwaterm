@@ -10,6 +10,8 @@ import {
 import { computed, effect, signal, untracked, View } from "nsh";
 import { AlertDialog } from "nsh/base";
 import { TerminalPane } from "niwaterm-native";
+import { applyAndBindStartupLayout } from "../../../src/core/board-startup";
+import type { LayoutListEntry } from "../../../src/core/layout-presets";
 import { shortcutLabelForAction } from "../../../src/core/shortcut-label";
 import { tileContentInset } from "../../../src/core/tile-corner";
 import type { TabId, TileLeaf, TileNode } from "../../../src/core/tile-layout";
@@ -20,6 +22,7 @@ import { Sidebar, type SidebarActions, WORKSPACES_VIEW_ID } from "./Sidebar";
 import { TabBar } from "./TabBar";
 import { BrowserTab } from "../browser/BrowserTab";
 import type { AppConfig } from "../config/app-config";
+import { createLayoutSource } from "../config/project-config";
 import type { SidebarToolbarProps } from "../ui/sidebar-toolbar";
 
 interface BoardViewProps {
@@ -51,13 +54,18 @@ interface BoardViewProps {
 }
 
 /** OSの確認ダイアログで確かめてから`action`を行う */
-async function confirmThen(title: string, description: string, action: () => void): Promise<void> {
+async function confirmThen(
+  title: string,
+  description: string,
+  action: () => void,
+  okLabel = "削除",
+): Promise<void> {
   const result = await AlertDialog.show({
     title,
     description,
     actions: [
       { id: "cancel", label: "キャンセル", role: "cancel" },
-      { id: "ok", label: "削除", role: "destructive" },
+      { id: "ok", label: okLabel, role: "destructive" },
     ],
     closeOnEscape: true,
   });
@@ -343,6 +351,42 @@ export function BoardView(props: BoardViewProps) {
       props.onUiRequestTaken?.();
     });
   });
+  // プロジェクトローカルのプリセットは、起動時レイアウトへ紐づけると以後の起動のたびにそのリポジトリの
+  // .niwaterm/config.tsが評価され、commandが実行される。CLIはtrustと破壊的操作を2回に分けて聞くが、
+  // GUIでモーダルを2枚続けるより1枚へまとめた方が読み飛ばされにくい
+  const confirmApplyLayout = async (boardId: string, label: string, entry: LayoutListEntry) => {
+    const destructive = `${label}の既存タブ・プロセスはすべて閉じられます。次回の起動時もこのプリセットで組み直します。`;
+    const description = entry.projectRoot
+      ? `${destructive}このプリセットは ${entry.projectRoot}/.niwaterm/config.ts で定義されているため、起動のたびにこのファイルが評価され、プリセットのcommandが実行されます。信頼できるリポジトリでのみ許可してください。`
+      : destructive;
+    await confirmThen(
+      `レイアウト「${entry.name}」を適用しますか？`,
+      description,
+      () => {
+        const m = props.app.manager;
+        const cwd = m.getBoardFocusedCwd(boardId);
+        // trustは同意を取ったときだけ付ける。一覧ではグローバル由来だったのに適用時にプロジェクト
+        // ローカルと解決された食い違いを、コア側のゲートで弾かせるため
+        applyAndBindStartupLayout(
+          m,
+          props.shellProfiles?.() ?? [],
+          createLayoutSource(props.config?.resolved().layouts ?? {}),
+          {
+            boardId,
+            preset: entry.name,
+            ...(cwd !== undefined ? { cwd } : {}),
+            ...(entry.projectRoot ? { trust: true } : {}),
+          },
+        ).then(
+          (result) => {
+            if (!result.ok) console.error(`[layout] レイアウトを適用できません: ${result.error}`);
+          },
+          (err: unknown) => console.error(`[layout] レイアウトを適用できません: ${String(err)}`),
+        );
+      },
+      entry.projectRoot ? "信頼して適用" : "適用",
+    );
+  };
   const sidebarActions: SidebarActions = {
     renameBoard: (id) => dialogs.open({ kind: "rename", target: "board", id }),
     renameWorkspace: (id) => dialogs.open({ kind: "rename", target: "workspace", id }),
@@ -358,6 +402,8 @@ export function BoardView(props: BoardViewProps) {
         "中のBoardごと閉じられ、実行中のプロセスは強制終了されます。",
         () => props.app.manager.closeWorkspace(id),
       ),
+    setBoardWorktree: (boardId) => dialogs.open({ kind: "setBoardWorktree", boardId }),
+    applyBoardLayout: (boardId, label, entry) => void confirmApplyLayout(boardId, label, entry),
   };
   return (
     <View class="flex-1 flex-row">

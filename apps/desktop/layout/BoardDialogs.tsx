@@ -4,6 +4,7 @@
 import { type KeybindAction, resolveBoardPhase, type ShellProfile } from "@niwaterm/config";
 import { Clipboard, signal, Text } from "nsh";
 import { Command, Dialog, Input } from "nsh/base";
+import type { JSX } from "nsh/jsx-runtime";
 import { resolveWorktreeInputPath } from "../../../src/core/board-worktree";
 import type {
   CommandTemplateAction,
@@ -82,7 +83,7 @@ export interface BoardDialogs {
   /** 頼まれたダイアログを開く */
   open(request: UiRequest): void;
   /** ダイアログを描く部品。ウィンドウの中身の最後に置く */
-  View: () => ReturnType<typeof Text>;
+  View: () => JSX.Element;
 }
 
 export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
