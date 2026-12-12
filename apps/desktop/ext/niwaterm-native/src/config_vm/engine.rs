@@ -307,8 +307,16 @@ impl Engine {
     }
 
     /// 設定ファイルを新しいRuntimeで評価し直す。失敗したら前に読めた設定をそのまま残す。
-    /// 成功すると前の設定の関数は呼べなくなる
+    /// 成功すると前の設定の関数は呼べなくなる。
+    /// 設定ファイルが無いのは誤りではなく「設定なし」（`null`）で、前の設定も捨てる
     pub fn load(&mut self, entry: &Path) -> Result<Loaded, String> {
+        if !entry.exists() {
+            self.vm = None;
+            return Ok(Loaded {
+                config: Json::Null,
+                files: Vec::new(),
+            });
+        }
         let files = Rc::default();
         let vm = self.new_vm(&files)?;
         self.shared.begin(self.limits.load);

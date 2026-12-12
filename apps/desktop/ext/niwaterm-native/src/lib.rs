@@ -51,4 +51,9 @@ impl AppInfo {
         .to_string_lossy()
         .into_owned()
     }
+
+    /// 設定ファイルの`@niwaterm/config`として読ませるファイル（アプリが持つ版）。見つからなければnull。
+    pub fn config_package_entry() -> Option<String> {
+        config_vm::config_package_entry().map(|p| p.to_string_lossy().into_owned())
+    }
 }

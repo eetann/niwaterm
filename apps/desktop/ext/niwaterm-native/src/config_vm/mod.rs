@@ -22,6 +22,31 @@ use serde_json::json;
 pub use engine::{Engine, HostReply, Limits, Loaded, Outcome};
 pub use watcher::ConfigWatcher;
 
+/// パッケージ版で`@niwaterm/config`のソースを置くディレクトリ名
+const PACKAGE_DIR: &str = "niwaterm-config";
+
+/// 設定ファイルの`@niwaterm/config`として読ませるファイル。設定が受け取るAPIを、動いているアプリと
+/// 同じ版に揃えるため、ユーザーのnode_modulesではなくアプリが持つソースを読ませる。
+/// パッケージ版は実行ファイルの隣（macOSは.appのResources）、開発中はリポジトリのpackages/configを見る
+pub fn config_package_entry() -> Option<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf))
+    {
+        #[cfg(target_os = "macos")]
+        dirs.push(dir.join("../Resources").join(PACKAGE_DIR));
+        dirs.push(dir.join(PACKAGE_DIR));
+    }
+    #[cfg(debug_assertions)]
+    dirs.push(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packages/config/src"),
+    );
+    dirs.into_iter()
+        .map(|dir| dir.join("index.ts"))
+        .find(|p| p.is_file())
+}
+
 /// アプリ側の`host`の答えを読む
 fn host_reply(answer: Result<JsonValue, String>) -> HostReply {
     let answer = match answer {

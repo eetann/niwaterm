@@ -464,3 +464,39 @@ fn promises_settled_on_the_spot_stay_promises() {
         matches!(engine.call(fn_id(&config["sync"]), &json!([])), Outcome::Failed(e) if e.contains("sync"))
     );
 }
+
+#[test]
+fn the_package_entry_is_found_while_developing() {
+    let entry = super::config_package_entry().expect("packages/config/src/index.ts");
+    assert!(entry.ends_with("index.ts"));
+    assert!(entry.parent().unwrap().join("define-config.ts").is_file());
+}
+
+#[test]
+fn a_missing_config_is_no_config() {
+    let dir = Dir::new("missing");
+    let entry = dir.write("niwaterm.config.ts", "export default { f: () => 1 };\n");
+    let (mut engine, _) = engine();
+    let first = engine.load(&entry).unwrap().config;
+    std::fs::remove_file(&entry).unwrap();
+    let loaded = engine.load(&entry).unwrap();
+    assert_eq!(loaded.config, Json::Null);
+    assert!(loaded.files.is_empty());
+    assert!(matches!(
+        engine.call(fn_id(&first["f"]), &json!([])),
+        Outcome::Failed(_)
+    ));
+}
+
+#[test]
+fn syntax_errors_say_where() {
+    let dir = Dir::new("syntax");
+    let entry = dir.write(
+        "niwaterm.config.ts",
+        "export default {\n  a: 1,\n  b: ,\n};\n",
+    );
+    let (mut engine, _) = engine();
+    let err = engine.load(&entry).unwrap_err();
+    assert!(err.contains("niwaterm.config.ts"), "{err}");
+    assert!(err.contains("3行目6桁目"), "{err}");
+}

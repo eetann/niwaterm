@@ -14,6 +14,7 @@ use std::{
 };
 
 use nsh_core::prelude::*;
+use tokio::sync::mpsc::UnboundedReceiver;
 
 /// 見比べる間隔
 const INTERVAL: Duration = Duration::from_millis(300);
@@ -41,6 +42,8 @@ impl Snapshot {
 #[class]
 pub struct ConfigWatcher {
     stop: Arc<AtomicBool>,
+    /// 待っている`changed`が持ち出している間はNone
+    changes: Option<UnboundedReceiver<()>>,
 }
 
 impl Drop for ConfigWatcher {
@@ -51,11 +54,11 @@ impl Drop for ConfigWatcher {
 
 #[class]
 impl ConfigWatcher {
-    /// `paths`（`ConfigVm.load`の`files`）のどれかが変わる・消える・現れるたびに`onChange`を呼ぶ。
-    pub fn new(paths: Vec<String>, on_change: Callback) -> Self {
+    /// `paths`（`ConfigVm.load`の`files`）のどれかが変わる・消える・現れるのを見張る。
+    pub fn new(paths: Vec<String>) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<()>();
         let flag = stop.clone();
         std::thread::spawn(move || {
             let mut last = Snapshot::take(&paths);
@@ -70,14 +73,24 @@ impl ConfigWatcher {
                 }
             }
         });
-        spawn(async move {
-            while rx.recv().await.is_some() {
-                // 立て続けの書き込み（複数ファイルの保存）は1回の読み直しにまとめる
-                while rx.try_recv().is_ok() {}
-                on_change.post(());
-            }
-        });
-        Self { stop }
+        Self {
+            stop,
+            changes: Some(rx),
+        }
+    }
+
+    /// 次に変わるまで待つ。見張りをやめた（`close`した）らfalse。
+    pub async fn changed(this: Instance<Self>) -> bool {
+        let Some(mut rx) = this.with_mut(|w| w.changes.take()) else {
+            return false;
+        };
+        let changed = rx.recv().await.is_some();
+        // 立て続けの書き込み（複数ファイルの保存）は1回の読み直しにまとめる
+        while rx.try_recv().is_ok() {}
+        if !this.is_disposed() {
+            this.with_mut(|w| w.changes = Some(rx));
+        }
+        changed
     }
 
     /// 見張りをやめる。

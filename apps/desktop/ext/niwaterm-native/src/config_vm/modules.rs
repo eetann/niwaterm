@@ -34,7 +34,7 @@ pub(super) fn transpile(path: &Path, source: &str) -> Result<String, String> {
         .with_module(true);
     let parsed = Parser::new(&allocator, source, source_type).parse();
     if let Some(err) = parsed.diagnostics.into_iter().next() {
-        return Err(format!("{}: {err}", path.display()));
+        return Err(describe(source, &err));
     }
     let mut program = parsed.program;
     // const enumの値を埋め込むため、変換前に意味解析しておく
@@ -46,11 +46,25 @@ pub(super) fn transpile(path: &Path, source: &str) -> Result<String, String> {
     let ret = Transformer::new(&allocator, path, &TransformOptions::default())
         .build_with_scoping(scoping, &mut program);
     if let Some(err) = ret.diagnostics.into_iter().next() {
-        return Err(format!("{}: {err}", path.display()));
+        return Err(describe(source, &err));
     }
     Ok(Codegen::new().build(&program).code)
 }
 
+/// 変換時の誤りを`3行目12桁目: Unexpected token`の形にする。ファイル名はQuickJSの読み込みエラーが前に付ける
+fn describe(source: &str, err: &oxc::diagnostics::OxcDiagnostic) -> String {
+    let Some(offset) = err
+        .labels
+        .first()
+        .map(|l| (l.offset() as usize).min(source.len()))
+    else {
+        return err.message.to_string();
+    };
+    let before = source.get(..offset).unwrap_or(source);
+    let line = before.matches('\n').count() + 1;
+    let column = before.rsplit('\n').next().map_or(0, |l| l.chars().count()) + 1;
+    format!("{line}行目{column}桁目: {}", err.message)
+}
 /// `p`そのもの、拡張子を足したもの、ディレクトリなら`index.*`の順に、あるファイルを探す
 fn find_file(p: &Path) -> Option<PathBuf> {
     if p.is_file() {

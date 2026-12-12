@@ -91,6 +91,15 @@ Electrobun版と同じく、Windowsでは新しいConPTY（`conpty.dll`＋`OpenC
 - **ReleaseFastでビルドしたものしか使えない**。Debugビルドはスクロールが極端に遅い（[known-issues](../known-issues/libghostty-vt-debug-build-makes-scrolling-slow.md)）。`cargo test`の`vendor_library_is_release_fast`が確かめる
 - `vendor/libghostty/lib/`にLinux向けの`libghostty-vt.so`があれば、WSLでも`cargo test vt::`が回る。Windows側へ同期するより速いので、書いている途中の確認に使える。仕上げの確認はWindows・macOSで行う
 
+## 設定ファイルの評価
+
+アプリのVMはrelease版で`eval`・`Function`が使えないため、設定ファイル（`niwaterm.config.ts`）はRust拡張の中の設定専用のQuickJS（`ext/niwaterm-native/src/config_vm/`）で評価する。TypeScriptはoxcで型を剥がしてから読む。アプリ側（`config/config-vm.ts`）とはJSONでやりとりし、関数は`{ $fn: id }`の目印で行き来する。
+
+- 設定の`@niwaterm/config`は、ユーザーのnode_modulesではなくアプリが持つ`packages/config/src/`を読ませる。探す場所は、実行ファイルの隣の`niwaterm-config/`（macOSは`.app`の`Contents/Resources/niwaterm-config/`も） → （debugビルドのみ）リポジトリの`packages/config/src/`の順。`mise run nsh:package`がテスト以外の`.ts`をそこへコピーする
+- 設定ファイルはBun・Node.jsでは動かないため、`Bun.spawn`・`node:*`は使えない。`process.platform`・`process.env`・`console`・`setTimeout`は設定VMが用意する。`niwa.*`・`console.*`・タイマーはアプリ側へ問い合わせる
+- 読み込み3秒・関数の呼び出し1秒・メモリ64MiBを超えると止める。読み直しに失敗したら前の設定を使い続ける
+- ホットリロードは`ConfigWatcher`が、読み込んだファイルの更新時刻と大きさを300msごとに見比べる（nshにファイル監視が無いため。シンボリックリンク先・atomic saveもこれで拾える）
+
 ## wip/dailyの棲み分け
 
 Electrobun版と同じく、現在のブランチが`main`ならniwaterm-daily、それ以外ならniwaterm-wipとして扱う。

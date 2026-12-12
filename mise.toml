@@ -635,13 +635,20 @@ if grep -qi microsoft /proc/version 2>/dev/null; then
     exit 1
   fi
   cp "$VENDOR/ghostty-vt.dll" "$VENDOR/conpty.dll" "$VENDOR/OpenConsole.exe" "$OUT/"
+  CONFIG_PACKAGE="$OUT/niwaterm-config"
 else
   (cd apps/desktop && NIWATERM_APP_NAME="$APP_NAME" nsh package --target macos $ARGS)
   # Rust拡張は.appのContents/Frameworks/からlibghostty-vtを読み込む
   FRAMEWORKS="apps/desktop/.nsh/out/$APP_NAME.app/Contents/Frameworks"
   mkdir -p "$FRAMEWORKS"
   cp -L vendor/libghostty/lib/libghostty-vt.dylib "$FRAMEWORKS/"
+  CONFIG_PACKAGE="apps/desktop/.nsh/out/$APP_NAME.app/Contents/Resources/niwaterm-config"
 fi
+# 設定ファイルの@niwaterm/configは、アプリが持つこのソースを設定VMが読む（版をアプリと揃えるため）
+mkdir -p "$CONFIG_PACKAGE"
+for f in packages/config/src/*.ts; do
+  case "$f" in *.test.ts) ;; *) cp "$f" "$CONFIG_PACKAGE/" ;; esac
+done
 '''
 
 # nsh testはapps/desktopのTSXのテスト（ヘッドレス）に加えて、ext/のクレートのcargo testも流す。
