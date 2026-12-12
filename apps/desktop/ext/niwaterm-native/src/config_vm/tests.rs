@@ -1,0 +1,423 @@
+use std::{
+    cell::RefCell,
+    path::{Path, PathBuf},
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+use serde_json::{Value as Json, json};
+
+use super::engine::{Engine, HostReply, Limits, Outcome};
+
+/// 本物の`@niwaterm/config`（リポジトリのpackages/config）
+fn package_entry() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packages/config/src/index.ts")
+}
+
+/// テストごとの設定ディレクトリ。捨てるときに消す
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new(name: &str) -> Self {
+        let dir =
+            std::env::temp_dir().join(format!("niwaterm-config-vm-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+
+    fn write(&self, name: &str, source: &str) -> PathBuf {
+        let path = self.0.join(name);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::write(&path, source).unwrap();
+        path
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+type Calls = Rc<RefCell<Vec<(u64, String, Json)>>>;
+
+/// 問い合わせを記録し、`answer`で答えるエンジン
+fn engine_with(
+    limits: Limits,
+    answer: impl Fn(&str, &Json) -> HostReply + 'static,
+) -> (Engine, Calls) {
+    let mut engine = Engine::new(package_entry(), limits);
+    let calls: Calls = Rc::default();
+    let log = calls.clone();
+    engine.set_host(Some(Box::new(move |id, method, args| {
+        log.borrow_mut().push((id, method.to_owned(), args.clone()));
+        answer(method, &args)
+    })));
+    (engine, calls)
+}
+
+fn engine() -> (Engine, Calls) {
+    engine_with(Limits::default(), |_, _| HostReply::Value(Json::Null))
+}
+
+fn fn_id(v: &Json) -> u64 {
+    v["$fn"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("not a function: {v}"))
+}
+
+#[test]
+fn loads_a_typescript_config_with_the_package_and_relative_imports() {
+    let dir = Dir::new("load");
+    dir.write("colors.ts", "export enum Size { Small = 12, Large = 16 }\n");
+    dir.write("extra.json", r#"{ "name": "extra" }"#);
+    let entry = dir.write(
+        "niwaterm.config.ts",
+        r#"
+import { defaultAppearance, defineConfig } from "@niwaterm/config";
+import { Size } from "./colors";
+import extra from "./extra.json";
+const scale = (n: number): number => n;
+export default defineConfig({
+  appearance: { ...defaultAppearance, fontSize: scale(Size.Large) },
+  sidebar: { title: extra.name, platform: process.platform } as any,
+});
+"#,
+    );
+    let (mut engine, _) = engine();
+    let loaded = engine.load(&entry).unwrap();
+    assert_eq!(loaded.config["appearance"]["fontSize"], json!(16));
+    assert_eq!(loaded.config["sidebar"]["title"], json!("extra"));
+    let platform = if cfg!(windows) {
+        "win32"
+    } else if cfg!(target_os = "macos") {
+        "darwin"
+    } else {
+        "linux"
+    };
+    assert_eq!(loaded.config["sidebar"]["platform"], json!(platform));
+    let names: Vec<String> = loaded
+        .files
+        .iter()
+        .filter_map(|f| f.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .collect();
+    for want in [
+        "niwaterm.config.ts",
+        "colors.ts",
+        "extra.json",
+        "index.ts",
+        "define-config.ts",
+    ] {
+        assert!(names.iter().any(|n| n == want), "{want} not in {names:?}");
+    }
+}
+
+#[test]
+fn functions_become_handles_that_can_be_called_with_niwa() {
+    let dir = Dir::new("call");
+    let entry = dir.write(
+        "niwaterm.config.ts",
+        r#"
+export default {
+  keybindings: (niwa) => { niwa.keybind("d", "split-horizontal"); return niwa.tab.create({ cwd: "/tmp" }); },
+  add: (a: number, b: number) => a + b,
+  menu: (text: string) => [{ label: `open ${text}`, run: () => text.length }],
+};
+"#,
+    );
+    let (mut engine, calls) = engine_with(Limits::default(), |method, _| match method {
+        "niwa.tab.create" => HostReply::Value(json!({ "tabId": "t1" })),
+        _ => HostReply::Value(Json::Null),
+    });
+    let config = engine.load(&entry).unwrap().config;
+    assert_eq!(
+        engine.call(fn_id(&config["add"]), &json!([2, 3])),
+        Outcome::Done(json!(5))
+    );
+    assert_eq!(
+        engine.call(fn_id(&config["keybindings"]), &json!([{ "$niwa": true }])),
+        Outcome::Done(json!({ "tabId": "t1" }))
+    );
+    let calls: Vec<(String, Json)> = calls
+        .borrow()
+        .iter()
+        .map(|(_, m, a)| (m.clone(), a.clone()))
+        .collect();
+    assert_eq!(
+        calls,
+        vec![
+            ("niwa.keybind".to_owned(), json!(["d", "split-horizontal"])),
+            ("niwa.tab.create".to_owned(), json!([{ "cwd": "/tmp" }])),
+        ]
+    );
+    // 結果に含まれる関数も呼べる
+    let Outcome::Done(items) = engine.call(fn_id(&config["menu"]), &json!("abc")) else {
+        panic!("menu failed");
+    };
+    assert_eq!(items[0]["label"], json!("open abc"));
+    let run = fn_id(&items[0]["run"]);
+    assert_eq!(engine.call(run, &json!([])), Outcome::Done(json!(3)));
+    engine.release(run);
+    assert!(matches!(engine.call(run, &json!([])), Outcome::Failed(_)));
+}
+
+#[test]
+fn async_calls_wait_for_the_host_to_settle() {
+    let dir = Dir::new("async");
+    let entry = dir.write(
+        "niwaterm.config.ts",
+        r#"
+export default {
+  run: async (niwa) => {
+    const r = await niwa.shell.run("git branch --show-current");
+    const t = await niwa.shell.run("whoami");
+    return `${r.stdout}/${t.stdout}`;
+  },
+  fail: async (niwa) => { await niwa.shell.run("x"); },
+};
+"#,
+    );
+    let (mut engine, calls) = engine_with(Limits::default(), |_, _| HostReply::Pending);
+    let config = engine.load(&entry).unwrap().config;
+    let Outcome::Pending(task) = engine.call(fn_id(&config["run"]), &json!([{ "$niwa": true }]))
+    else {
+        panic!("not pending");
+    };
+    let first = calls.borrow()[0].0;
+    assert!(
+        engine
+            .settle(first, Ok(json!({ "stdout": "main" })))
+            .is_empty()
+    );
+    let second = calls.borrow()[1].0;
+    assert_eq!(
+        engine.settle(second, Ok(json!({ "stdout": "me" }))),
+        vec![(task, Outcome::Done(json!("main/me")))]
+    );
+
+    let Outcome::Pending(task) = engine.call(fn_id(&config["fail"]), &json!([{ "$niwa": true }]))
+    else {
+        panic!("not pending");
+    };
+    let request = calls.borrow()[2].0;
+    let finished = engine.settle(request, Err("command failed".to_owned()));
+    assert_eq!(finished.len(), 1);
+    assert_eq!(finished[0].0, task);
+    assert!(
+        matches!(&finished[0].1, Outcome::Failed(e) if e.contains("command failed")),
+        "{finished:?}"
+    );
+}
+
+#[test]
+fn timers_wait_on_the_host() {
+    let dir = Dir::new("timer");
+    let entry = dir.write(
+        "niwaterm.config.ts",
+        r#"
+export default {
+  later: () => new Promise((resolve) => setTimeout(() => resolve("done"), 50)),
+  cancelled: () => { let hit = false; const id = setTimeout(() => { hit = true; }, 10); clearTimeout(id); return new Promise((r) => setTimeout(() => r(hit), 20)); },
+};
+"#,
+    );
+    let (mut engine, calls) = engine_with(Limits::default(), |method, _| match method {
+        "timer.sleep" => HostReply::Pending,
+        _ => HostReply::Value(Json::Null),
+    });
+    let config = engine.load(&entry).unwrap().config;
+    let Outcome::Pending(task) = engine.call(fn_id(&config["later"]), &json!([])) else {
+        panic!("not pending");
+    };
+    let (request, method, args) = calls.borrow()[0].clone();
+    assert_eq!((method.as_str(), args), ("timer.sleep", json!([50])));
+    assert_eq!(
+        engine.settle(request, Ok(Json::Null)),
+        vec![(task, Outcome::Done(json!("done")))]
+    );
+
+    let Outcome::Pending(task) = engine.call(fn_id(&config["cancelled"]), &json!([])) else {
+        panic!("not pending");
+    };
+    let requests: Vec<u64> = calls.borrow()[1..].iter().map(|c| c.0).collect();
+    assert_eq!(requests.len(), 2);
+    assert!(engine.settle(requests[0], Ok(Json::Null)).is_empty());
+    assert_eq!(
+        engine.settle(requests[1], Ok(Json::Null)),
+        vec![(task, Outcome::Done(json!(false)))]
+    );
+}
+
+#[test]
+fn console_goes_to_the_host() {
+    let dir = Dir::new("console");
+    let entry = dir.write(
+        "niwaterm.config.ts",
+        "console.log('hello', { a: 1 }); console.error(new Error('boom')); export default {};\n",
+    );
+    let (mut engine, calls) = engine();
+    engine.load(&entry).unwrap();
+    let calls = calls.borrow();
+    assert_eq!(calls[0].1, "console");
+    assert_eq!(calls[0].2, json!(["log", r#"hello {"a":1}"#]));
+    assert_eq!(calls[1].2[0], json!("error"));
+    assert!(calls[1].2[1].as_str().unwrap().contains("boom"));
+}
+
+#[test]
+fn a_failed_reload_keeps_the_last_good_config() {
+    let dir = Dir::new("reload");
+    let entry = dir.write("niwaterm.config.ts", "export default { f: () => 1 };\n");
+    let (mut engine, _) = engine();
+    let first = engine.load(&entry).unwrap().config;
+    dir.write("niwaterm.config.ts", "export default { f: () => ;\n");
+    let err = engine.load(&entry).unwrap_err();
+    assert!(err.contains("niwaterm.config.ts"), "{err}");
+    assert_eq!(
+        engine.call(fn_id(&first["f"]), &json!([])),
+        Outcome::Done(json!(1))
+    );
+
+    dir.write("niwaterm.config.ts", "throw new Error('broken config');\n");
+    let err = engine.load(&entry).unwrap_err();
+    assert!(err.contains("broken config"), "{err}");
+    assert_eq!(
+        engine.call(fn_id(&first["f"]), &json!([])),
+        Outcome::Done(json!(1))
+    );
+
+    // 読み込めたら、前の設定の関数はもう呼べない
+    dir.write("niwaterm.config.ts", "export default { f: () => 2 };\n");
+    let second = engine.load(&entry).unwrap().config;
+    assert!(matches!(
+        engine.call(fn_id(&first["f"]), &json!([])),
+        Outcome::Failed(_)
+    ));
+    assert_eq!(
+        engine.call(fn_id(&second["f"]), &json!([])),
+        Outcome::Done(json!(2))
+    );
+}
+
+#[test]
+fn relative_imports_are_read_fresh_on_reload() {
+    let dir = Dir::new("fresh");
+    dir.write("parts/value.ts", "export const value = 1;\n");
+    let entry = dir.write(
+        "niwaterm.config.ts",
+        "import { value } from './parts/value';\nexport default { value };\n",
+    );
+    let (mut engine, _) = engine();
+    assert_eq!(engine.load(&entry).unwrap().config["value"], json!(1));
+    dir.write("parts/value.ts", "export const value = 2;\n");
+    assert_eq!(engine.load(&entry).unwrap().config["value"], json!(2));
+}
+
+#[test]
+fn runaway_code_is_stopped() {
+    let limits = Limits {
+        load: Duration::from_millis(200),
+        call: Duration::from_millis(200),
+        ..Limits::default()
+    };
+    let dir = Dir::new("runaway");
+    let entry = dir.write(
+        "niwaterm.config.ts",
+        "while (true) {}\nexport default {};\n",
+    );
+    let (mut engine, _) = engine_with(limits, |_, _| HostReply::Value(Json::Null));
+    let started = Instant::now();
+    assert!(engine.load(&entry).is_err());
+    assert!(started.elapsed() < Duration::from_secs(2));
+
+    let entry = dir.write(
+        "niwaterm.config.ts",
+        r#"
+export default {
+  spin: () => { for (;;) {} },
+  spinLater: async () => { await null; for (;;) {} },
+  recurse: () => { const f = (n) => f(n + 1) + 1; return f(0); },
+  hog: () => { const a = []; for (;;) a.push(new Array(100000).fill(1)); },
+  ok: () => "alive",
+};
+"#,
+    );
+    let config = engine.load(&entry).unwrap().config;
+    for name in ["spin", "spinLater", "recurse", "hog"] {
+        let started = Instant::now();
+        let out = engine.call(fn_id(&config[name]), &json!([]));
+        assert!(matches!(out, Outcome::Failed(_)), "{name}: {out:?}");
+        assert!(started.elapsed() < Duration::from_secs(2), "{name}");
+    }
+    // 止めたあとも同じ設定を使い続けられる
+    assert_eq!(
+        engine.call(fn_id(&config["ok"]), &json!([])),
+        Outcome::Done(json!("alive"))
+    );
+}
+
+#[test]
+fn node_builtins_are_reported() {
+    let dir = Dir::new("node");
+    let entry = dir.write(
+        "niwaterm.config.ts",
+        "import { homedir } from 'node:os';\nexport default { home: homedir() };\n",
+    );
+    let (mut engine, _) = engine();
+    let err = engine.load(&entry).unwrap_err();
+    assert!(err.contains("node:os"), "{err}");
+}
+
+#[test]
+fn node_modules_packages_are_resolved() {
+    let dir = Dir::new("node-modules");
+    dir.write(
+        "node_modules/greet/package.json",
+        r#"{ "name": "greet", "exports": { ".": { "import": "./esm/index.js" } } }"#,
+    );
+    dir.write(
+        "node_modules/greet/esm/index.js",
+        "export const greet = (n) => `hi ${n}`;\n",
+    );
+    let entry = dir.write(
+        "niwaterm.config.ts",
+        "import { greet } from 'greet';\nexport default { text: greet('niwa') };\n",
+    );
+    let (mut engine, _) = engine();
+    assert_eq!(
+        engine.load(&entry).unwrap().config["text"],
+        json!("hi niwa")
+    );
+}
+
+#[test]
+fn cyclic_values_are_rejected() {
+    let dir = Dir::new("cycle");
+    let entry = dir.write(
+        "niwaterm.config.ts",
+        "const a: any = {}; a.self = a;\nexport default { a, f: () => a };\n",
+    );
+    let (mut engine, _) = engine();
+    assert!(engine.load(&entry).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_entry_imports_relative_to_the_link() {
+    let dir = Dir::new("symlink");
+    let real = dir.write(
+        "dotfiles/niwaterm.config.ts",
+        "import { v } from './local';\nexport default { v };\n",
+    );
+    dir.write("config/local.ts", "export const v = 'beside the link';\n");
+    let link = dir.0.join("config/niwaterm.config.ts");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let (mut engine, _) = engine();
+    assert_eq!(
+        engine.load(&link).unwrap().config["v"],
+        json!("beside the link")
+    );
+}

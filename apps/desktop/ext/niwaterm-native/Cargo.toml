@@ -13,6 +13,13 @@ nsh-core = "=0.9.0"
 unicode-width = "0.2"
 base64 = "0.23"
 png = "0.18"
+serde_json = "1"
+# nshと同じ版に固定する。QuickJSのCライブラリが2つリンクされるとシンボルが衝突する（docs/build/nsh-build.md）
+rquickjs = { package = "quickjs-jit", version = "=0.14.2", default-features = false, features = [
+  "std",
+  "loader",
+] }
+oxc = { version = "=0.153.0", features = ["transformer", "codegen", "semantic"] }
 tokio = { version = "1", default-features = false, features = ["sync"] }
 
 [target.'cfg(unix)'.dependencies]

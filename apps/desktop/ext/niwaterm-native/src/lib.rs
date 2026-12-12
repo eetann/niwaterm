@@ -1,6 +1,7 @@
 //! niwatermのRust拡張。`App.tsx`が`niwaterm-native`からimportするものを登録する。
 //! TypeScriptの型定義は`.nsh/types/niwaterm-native.d.ts`へ生成される
 
+mod config_vm;
 mod paths;
 pub mod pty;
 mod terminal_pane;
@@ -12,6 +13,7 @@ use nsh_core::prelude::*;
 fn native(registry: &mut Registry) {
     registry
         .register::<terminal_pane::TerminalPane>()
+        .class::<config_vm::ConfigVm>()
         .module::<AppInfo>();
 }
 
