@@ -1,0 +1,32 @@
+import { expect, open, test } from "nsh/test";
+
+async function tabBars(app: Awaited<ReturnType<typeof open>>): Promise<number> {
+  await app.wait(50);
+  return app.texts().filter((t) => t.startsWith("tab-")).length;
+}
+
+test("prefixの後の2打目でタイルを分割する", async () => {
+  const app = await open("./fixtures/keys.tsx", { width: 800, height: 600 });
+  expect(await tabBars(app)).toBe(1);
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("d");
+  expect(await tabBars(app)).toBe(2);
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("shift+d");
+  expect(await tabBars(app)).toBe(3);
+});
+
+test("prefixの後にEscapeを押すと、2打目のキーは効かない", async () => {
+  const app = await open("./fixtures/keys.tsx", { width: 800, height: 600 });
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("escape");
+  await app.keyboard.press("d");
+  expect(await tabBars(app)).toBe(1);
+});
+
+test("prefixの後のtで新しいタブを開く", async () => {
+  const app = await open("./fixtures/keys.tsx", { width: 800, height: 600 });
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("t");
+  expect(await tabBars(app)).toBe(2);
+});

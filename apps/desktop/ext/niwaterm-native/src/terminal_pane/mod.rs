@@ -35,6 +35,8 @@ pub struct TerminalPaneProps {
     pub line_height: Prop<Option<f32>>,
     /// trueのあいだ入力を受け取る（フォーカス中のタイル）。trueになったら入力欄へフォーカスを移す
     pub focus: Prop<bool>,
+    /// trueのあいだ打った文字・キーを端末へ送らず、`HeldKey`で知らせる（prefixキーの後の2打目を待つ間）
+    pub hold_input: Prop<bool>,
 }
 
 /// The events of a [`TerminalPane`].
@@ -46,6 +48,8 @@ pub enum TerminalPaneEvent {
     Resize(f64, f64, f64, f64),
     /// 入力を受け取るようになった（クリック・フォーカスの移動）
     Focus,
+    /// `holdInput`のあいだに文字・キーが打たれた（端末へは送っていない）
+    HeldKey,
 }
 
 #[cfg(windows)]
@@ -181,7 +185,7 @@ impl Session {
         Some(((start, end), s.rectangle))
     }
 
-    fn selected_text(&self) -> Option<String> {
+    pub(crate) fn selected_text(&self) -> Option<String> {
         let ((start, end), rectangle) = self.selection_span()?;
         let options = vt::RangeOptions {
             rectangle,
@@ -242,6 +246,7 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
         .and_then(|id| crate::session::get(id as u64))
         .unwrap_or_default();
     let rev = signal(0u64);
+    let hold = props.hold_input;
     let focused = signal(false);
     // IMEで変換中の文字。確定するまで端末へは送らず、カーソルの位置に重ねて描く
     let composing = signal(String::new());
@@ -312,16 +317,12 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
             if !focused.get() {
                 return;
             }
-            // 選択範囲のコピー。設定のキーバインドへ移すまでの仮の割り当て
-            let copy_key = if apple_keys() {
-                "cmd+c"
-            } else {
-                "ctrl+shift+c"
-            };
-            {
+            // macOSのCmd+Cは選択範囲のコピー（他のOSのCtrl+Shift+C・Ctrl+Shift+Vは設定のキーバインドが持つ）。
+            // Cmd+Vは隠したテキスト欄の貼り付け（on_paste）として届く
+            if apple_keys() {
                 let session = session.clone();
                 on_key_with(
-                    copy_key,
+                    "cmd+c",
                     KeyOptions {
                         when: When::Always,
                         for_focus: true,
@@ -336,31 +337,6 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                     },
                 );
             }
-            // macOSのCmd+Vは隠したテキスト欄の貼り付け（on_paste）として届く
-            if !apple_keys() {
-                let session = session.clone();
-                on_key_with(
-                    "ctrl+shift+v",
-                    KeyOptions {
-                        when: When::Always,
-                        for_focus: true,
-                        ..Default::default()
-                    },
-                    move |_| {
-                        let session = session.clone();
-                        spawn(async move {
-                            let text = clipboard_text().await;
-                            let scrolled = session.borrow_mut().as_mut().is_some_and(|s| {
-                                let bytes = s.term.encode_paste(&text);
-                                s.type_in(&bytes)
-                            });
-                            if scrolled {
-                                rev.update(|r| *r += 1);
-                            }
-                        });
-                    },
-                );
-            }
             for (key, bytes) in keys::bindings(apple_keys()) {
                 let session = session.clone();
                 on_key_with(
@@ -372,6 +348,10 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                         ..Default::default()
                     },
                     move |_| {
+                        if hold.get_untracked() {
+                            cx.emit(TerminalPaneEvent::HeldKey);
+                            return;
+                        }
                         let scrolled = session.borrow_mut().as_mut().is_some_and(|s| {
                             let data = bytes.encode(s.term.dec_mode(1));
                             s.type_in(data.as_bytes())
@@ -713,6 +693,12 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
         let session = session.clone();
         move |text: &str| {
             if text.is_empty() {
+                return;
+            }
+            if hold.get_untracked() {
+                sink.set_selection(0, text.encode_utf16().count() as u32);
+                sink.insert_text("");
+                cx.emit(TerminalPaneEvent::HeldKey);
                 return;
             }
             let scrolled = session

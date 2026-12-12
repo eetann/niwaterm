@@ -46,6 +46,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+/** 動いているセッション。描画部品の外（キーバインドのコピー）から選択範囲を引くため */
+const liveSessions = new Map<number, TermSession>();
+
+/** セッション`sessionId`で選択中の文字。選択が無い・セッションが無ければnull */
+export function selectedTextOf(sessionId: number): string | null {
+  return liveSessions.get(sessionId)?.selectedText() ?? null;
+}
+
+/** セッション`sessionId`の行数。セッションが無ければnull */
+export function rowsOf(sessionId: number): number | null {
+  return liveSessions.get(sessionId)?.size()[1] ?? null;
+}
+
 export interface NshSessionHost {
   /** OSC 52でアプリが書いたクリップボード */
   writeClipboard?(text: string): void;
@@ -64,6 +77,7 @@ export function createNshSession(
     maxScrollback: opts.maxScrollback,
   });
   const sessionId = native.id();
+  liveSessions.set(sessionId, native);
   let callbacks: TerminalSessionCallbacks = {
     onOutput: opts.onOutput,
     onExit: opts.onExit,
@@ -253,6 +267,7 @@ export function createNshSession(
       if (disposed) return;
       disposed = true;
       clearInitialCommandTimers();
+      liveSessions.delete(sessionId);
       native.close();
     },
   };

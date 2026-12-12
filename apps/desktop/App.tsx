@@ -9,6 +9,7 @@ import { bellEventOf } from "../../src/core/tab-context";
 import { createAppConfig, type AppConfig } from "./config/app-config";
 import { createAppIpcHandler } from "./ipc/app-ipc";
 import { serveIpc } from "./ipc/ipc-server";
+import { useKeybindings } from "./keys/use-keybindings";
 import { createAppState, hostPlatform, type AppState } from "./layout/app-state";
 import { BoardView } from "./layout/BoardView";
 import { loadPersistedState, savePersistedState } from "./layout/persistence";
@@ -113,6 +114,7 @@ function App() {
   cleanup(appConfig.watch());
   useAppTheme(appConfig);
   useIpcServer(app, appConfig);
+  const keys = useKeybindings(app, appConfig);
   const appearance = appConfig.appearance;
   return (
     <View class="flex-1 bg-background">
@@ -120,6 +122,8 @@ function App() {
         app={app}
         fontSize={() => appearance().fontSize}
         lineHeight={() => appearance().lineHeight}
+        holdInput={keys.awaiting}
+        onHeldKey={keys.heldKey}
       />
     </View>
   );

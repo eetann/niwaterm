@@ -1,0 +1,37 @@
+// キーバインドのテスト用のアプリ。設定ファイルは読まず、既定のキーバインドを割り当てる
+import { mount, View } from "nsh";
+import { Window } from "nsh/desktop";
+import { createAppConfig } from "../../config/app-config";
+import { createAppState, hostPlatform } from "../../layout/app-state";
+import { BoardView } from "../../layout/BoardView";
+import { fakeSession } from "../../layout/fixtures/fake-session";
+import { useKeybindings } from "../use-keybindings";
+
+function App() {
+  const app = createAppState({ createSession: fakeSession, onAllWorkspacesClosed() {} });
+  const config = createAppConfig({
+    manager: app.manager,
+    platform: hostPlatform(),
+    configDir: "",
+    packageEntry: null,
+    getShellRunEnv: () => ({}),
+  });
+  const keys = useKeybindings(app, config);
+  return (
+    <View class="flex-1">
+      <BoardView
+        app={app}
+        fontSize={() => null}
+        lineHeight={() => null}
+        holdInput={keys.awaiting}
+        onHeldKey={keys.heldKey}
+      />
+    </View>
+  );
+}
+
+mount(() => (
+  <Window id="main" title="keys">
+    <App />
+  </Window>
+));

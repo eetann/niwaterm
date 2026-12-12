@@ -482,6 +482,11 @@ impl TermSession {
             .unwrap_or_default()
     }
 
+    /// 選択中の文字。選択が無ければnull。
+    pub fn selected_text(&self) -> Option<String> {
+        self.with(|s| s.selected_text()).flatten()
+    }
+
     /// PTYを経由せず画面へ直接書く（終わったタブへの案内）。
     pub fn show_notice(&mut self, text: String) {
         self.with(|s| {

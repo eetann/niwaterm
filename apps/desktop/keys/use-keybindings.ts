@@ -1,0 +1,79 @@
+// 設定のキーバインドをアプリへ割り当てる。設定を読み直したら割り当て直す。
+
+import { Clipboard, effect, keymap, signal } from "nsh";
+import { compileKeybindings } from "../../../packages/config/src/keybindings";
+import { keyToBytes } from "../../../src/core/key-to-bytes";
+import type { AppConfig } from "../config/app-config";
+import type { AppState } from "../layout/app-state";
+import { rowsOf, selectedTextOf } from "../terminal/session";
+import { createPrefixKeys, type PrefixKeys } from "./prefix-keys";
+import { runTileCommand, type CommandTarget } from "./run-command";
+
+export interface Keybindings {
+  /** prefixキーの後の2打目を待っているか */
+  awaiting: () => boolean;
+  /** 2打目を待つ間に、表に無い文字・キーが打たれた */
+  heldKey(): void;
+}
+
+export function useKeybindings(app: AppState, config: AppConfig): Keybindings {
+  const log = (message: string) => console.log(`[keys] ${message}`);
+  const awaiting = signal(false);
+  const sessionOf = (tabId: string): number | null => app.view().sessionIds[tabId] ?? null;
+  const target: CommandTarget = {
+    manager: app.manager,
+    increaseFontSize: () => void config.increaseFontSize(),
+    decreaseFontSize: () => void config.decreaseFontSize(),
+    resetFontSize: () => void config.resetFontSize(),
+    runKeybindHandler: (id) => config.resolved().runKeybindHandler(id),
+    selectedText: (tabId) => {
+      const id = sessionOf(tabId);
+      return id === null ? null : selectedTextOf(id);
+    },
+    visibleRows: (tabId) => {
+      const id = sessionOf(tabId);
+      return id === null ? null : rowsOf(id);
+    },
+    readClipboard: () => Clipboard.readText(),
+    writeClipboard: (text) => void Clipboard.writeText(text),
+    log,
+  };
+
+  let current: PrefixKeys | null = null;
+  effect(() => {
+    const compiled = compileKeybindings(config.resolved().keybindings);
+    const keys = createPrefixKeys({
+      compiled,
+      // 端末の入力欄が自分で割り当てたキー（矢印・Ctrl+文字）より先に取る
+      bind: (keystroke, handler) =>
+        keymap.bind(keystroke, () => handler(), { when: "always", overFocused: true }),
+      run: (command) => runTileCommand(command, target),
+      sendPrefix: () => {
+        const prefix = compiled.prefix;
+        const tileId = app.manager.getFocusedTileId();
+        const tabId = tileId === null ? null : app.manager.getActiveTabId(tileId);
+        if (prefix === null || tabId === null) return;
+        const bytes = keyToBytes({
+          key: prefix.key,
+          metaKey: prefix.cmd,
+          ctrlKey: prefix.ctrl,
+          altKey: prefix.alt,
+          shiftKey: prefix.shift,
+        });
+        if (bytes !== null) app.manager.handleInput(tabId, bytes);
+      },
+      onAwaitingChange: (value) => awaiting.set(value),
+      log,
+    });
+    current = keys;
+    return () => {
+      keys.dispose();
+      if (current === keys) current = null;
+    };
+  });
+
+  return {
+    awaiting,
+    heldKey: () => current?.heldKey(),
+  };
+}

@@ -10,6 +10,10 @@ interface BoardViewProps {
   app: AppState;
   fontSize: () => number | null;
   lineHeight: () => number | null;
+  /** prefixキーの後の2打目を待つ間。フォーカス中の端末は打った文字を送らない */
+  holdInput: () => boolean;
+  /** `holdInput`のあいだに文字・キーが打たれた */
+  onHeldKey: () => void;
 }
 
 function findLeaf(node: TileNode, tileId: string): TileLeaf | null {
@@ -68,6 +72,8 @@ function TileView(props: BoardViewProps & { tile: TileLeaf }) {
             fontSize={props.fontSize()}
             lineHeight={props.lineHeight()}
             focus={focused()}
+            holdInput={props.holdInput()}
+            onHeldKey={() => props.onHeldKey()}
             onResize={(e) => resize(e.cols, e.rows, e.cellWidth, e.cellHeight)}
             onFocus={() => {
               if (app.manager.getFocusedTileId() !== tile.id) app.manager.focusTile(tile.id);
@@ -91,6 +97,7 @@ function MeasureTile(props: BoardViewProps & { tile: TileLeaf; pending: TabId[] 
         fontSize={props.fontSize()}
         lineHeight={props.lineHeight()}
         focus={false}
+        holdInput={false}
         onResize={(e) => {
           for (const id of targets) {
             app.manager.handleResize(id, e.cols, e.rows, e.cellWidth, e.cellHeight);
