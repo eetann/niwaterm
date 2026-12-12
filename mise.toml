@@ -637,7 +637,7 @@ if grep -qi microsoft /proc/version 2>/dev/null; then
   cp "$VENDOR/ghostty-vt.dll" "$VENDOR/conpty.dll" "$VENDOR/OpenConsole.exe" "$OUT/"
   CONFIG_PACKAGE="$OUT/niwaterm-config"
 else
-  (cd apps/desktop && NIWATERM_APP_NAME="$APP_NAME" nsh package --target macos $ARGS)
+  (cd apps/desktop && NIWATERM_APP_NAME="$APP_NAME" nsh package --target macos $ARGS) || exit $?
   # Rust拡張は.appのContents/Frameworks/からlibghostty-vtを読み込む
   FRAMEWORKS="apps/desktop/.nsh/out/$APP_NAME.app/Contents/Frameworks"
   mkdir -p "$FRAMEWORKS"
@@ -649,6 +649,11 @@ mkdir -p "$CONFIG_PACKAGE"
 for f in packages/config/src/*.ts; do
   case "$f" in *.test.ts) ;; *) cp "$f" "$CONFIG_PACKAGE/" ;; esac
 done
+# nshは署名まで済ませた.appを出すので、後からファイルを足すと署名の封印が崩れる
+# （codesign --verifyが落ちる）。nshと同じアドホック署名で掛け直す
+if [ "$(uname)" = "Darwin" ]; then
+  codesign --force --sign - --preserve-metadata=entitlements,requirements,flags,runtime "apps/desktop/.nsh/out/$APP_NAME.app"
+fi
 '''
 
 # nsh testはapps/desktopのTSXのテスト（ヘッドレス）に加えて、ext/のクレートのcargo testも流す。
@@ -677,7 +682,10 @@ if grep -qi microsoft /proc/version 2>/dev/null; then
 else
   (cd apps/desktop && NIWATERM_APP_NAME=niwaterm-wip nsh test)
   if [ "${usage_no_e2e:-false}" != "true" ]; then
-    NIWA_E2E_LAUNCHER="$PWD/apps/desktop/.nsh/out/niwaterm-wip.app/Contents/MacOS/niwaterm-wip" bun e2e/run.ts ${usage_filter:-}
+    # nshは実行ファイル名からアプリ名の記号を落とす（niwaterm-wip → niwatermwip）ので、Info.plistから引く
+    APP="$PWD/apps/desktop/.nsh/out/niwaterm-wip.app"
+    EXE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")
+    NIWA_E2E_LAUNCHER="$APP/Contents/MacOS/$EXE" bun e2e/run.ts ${usage_filter:-}
   fi
 fi
 '''

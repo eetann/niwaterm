@@ -58,13 +58,15 @@ curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.9.0 sh
 | --- | --- |
 | `mise run nsh:start` | 開発モード（`nsh run`）で起動する。TSXの変更はホットリロード、Rustの変更は再ビルドして再起動 |
 | `mise run nsh:stop` | Windowsで起動中のnsh版を止める（このワークツリーのものだけ）。macOSは`nsh:start`をCtrl+Cで止める |
-| `mise run nsh:package` | リリースパッケージを作る。出力は`apps/desktop/.nsh/out/`（Windowsは`<アプリ名>\<アプリ名>.exe`） |
+| `mise run nsh:package` | リリースパッケージを作る。出力は`apps/desktop/.nsh/out/`（Windowsは`<アプリ名>\<アプリ名>.exe`、macOSは`<アプリ名>.app`） |
 | `mise run nsh:test [ファイル名の一部]` | `bun test`・`nsh test`・nsh版のパッケージへのE2Eをまとめて流す |
 | `mise run nsh:test --no-e2e` | E2Eを飛ばす |
 | `mise run nsh:lint` | Rust拡張を`cargo fmt --check`・`cargo clippy -D warnings`で検査する。clippyはWSLならWindows側のcargoで回す |
 | `mise run nsh:pull-types` | Windows側のnshが生成したTSXの型定義（`apps/desktop/.nsh/tsconfig.json`・`types/`）をWSL側へ取り戻す。`nsh:test`・`nsh:package`の最後でも呼ぶ |
 
 - `nsh test`は`App.test.tsx`などのTSXのテスト（ヘッドレス）に加えて、`ext/`のクレートの`cargo test`も流す。Rustだけ回したいときは`apps/desktop/ext/niwaterm-native/`で`cargo test`
+- macOSの`.app`の実行ファイル名は、nshがアプリ名から記号を落としたもの（`niwaterm-wip.app/Contents/MacOS/niwatermwip`）。`nsh:test`はInfo.plistの`CFBundleExecutable`から引く
+- macOSの`nsh:package`は、nshが署名した後の`.app`へlibghostty-vtと`niwaterm-config/`を足すので、最後にアドホック署名を掛け直す（掛け直さないと`codesign --verify`が落ちる）
 - E2Eはビルドしない決まり（[E2Eテスト](./e2e-testing.md)）なので、先に`mise run nsh:package`でwipのパッケージを作っておく。E2Eのハーネスへは`NIWA_E2E_LAUNCHER`でパッケージの実行ファイルを渡している
 - 電力・起床回数を測るときはパッケージ版を使う。`nsh run`の開発用ホストはdebugビルドで、背面でもパッケージ版より多く起きる
 
@@ -134,6 +136,7 @@ Electrobun版と同じく、現在のブランチが`main`ならniwaterm-daily�
 
 ## ハマりどころ
 
+- **一時ウィンドウ（`window new`）の中身は、OSのウィンドウが出てから描く**。nshは開く途中で中身をメインウィンドウの大きさで一度並べるので、先に描くとターミナルがその大きさでPTYを起動・リサイズしてしまう（macOSで起きる）。`App.tsx`は`WindowRef.state()`が埋まるまで`BoardView`を出さない
 - **Windowsでは起動中のexeがロックされる**。起動したままRustを直したり`nsh:package`したりすると書き込めずに失敗するので、先に`mise run nsh:stop`で止める
 - **`win:sync`は`target/`・`.nsh/`を同期から外している**。Windows側のビルド成果物なので、`rsync --delete`で消すと毎回nshとRustの全体を再ビルドすることになる（初回は数分かかる）
 - **`ext/`の`Cargo.lock`はWindows側で書き換わる**。`win:sync`はWSL→Windowsの一方向なので、`nsh:test`・`nsh:package`の最後にWindows側のlockをWSL側へ取り戻している（`nsh:pull-lock`）。`nsh:start`だけで依存を変えたときは`mise run nsh:pull-lock`を手で叩く。なお、このlockが固定するのはクレート単体のビルド（`cargo test`）の依存で、アプリ本体はnshが`.nsh/rust/`に生成するワークスペースのlockで別に解決される

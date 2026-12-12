@@ -1,11 +1,12 @@
 import { cleanup, effect, mount, setTheme, signal, untracked, View } from "nsh";
-import { Window } from "nsh/desktop";
+import { displays, Window, type WindowRef } from "nsh/desktop";
 import { AppInfo } from "niwaterm-native";
 import { exit, platform } from "process";
 import { resolveBoardNewTabCwd } from "../../src/core/board-worktree";
 import { applyStartupLayouts } from "../../src/core/board-startup";
 import { resolveBoard, resolveTerminal } from "../../src/core/config-resolve";
 import { decideResumeCommand, isBoardResumeEnabled } from "../../src/core/resume-command";
+import { defaultWindowFrame } from "../../src/core/window-frame";
 import { bellEventOf } from "../../src/core/tab-context";
 import { createAppConfig, type AppConfig } from "./config/app-config";
 import { createLayoutSource } from "./config/project-config";
@@ -39,6 +40,23 @@ function useAppTheme(config: AppConfig): void {
       console.error(`[theme] 配色を反映できませんでした: ${String(err)}`);
     }
   });
+}
+
+/**
+ * 一時ウィンドウを開く大きさ。Electrobun版と同じく、主ディスプレイの作業領域に対する割合で決める。
+ * 指定しないとnshの既定の大きさ（macOSでは480x360）で開き、ターミナルとしては狭すぎる
+ */
+function newWindowSize(): { width: number; height: number } {
+  const workAreas = [...untracked(displays)]
+    .sort((a, b) => Number(b.primary) - Number(a.primary))
+    .map(({ visibleBounds: { origin, size } }) => ({
+      x: origin.x,
+      y: origin.y,
+      width: size.width,
+      height: size.height,
+    }));
+  const { width, height } = defaultWindowFrame(workAreas);
+  return { width, height };
 }
 
 /** CLI（niwa）からの接続を受ける。アプリを閉じるとソケットと`bridge-port`を消す */
@@ -188,43 +206,52 @@ function App() {
   const appearance = appConfig.appearance;
   return (
     <Each of={app.windows()}>
-      {(windowId) => (
-        <Window
-          // メインウィンドウのidは固定にし、nshが覚える位置と大きさを次の起動へ引き継ぐ
-          id={windowId() === app.manager.mainWindowId ? "main" : windowId()}
-          title={variant}
-          onFocusChange={(e) => onFocusChange(windowId(), e.focused)}
-          onOpenChange={(e) => {
-            if (e.open) return;
-            // メインウィンドウを閉じたら、状態を保存して終える。一時ウィンドウは中身ごと捨てる
-            if (windowId() === app.manager.mainWindowId) quit();
-            else app.manager.closeWindow(windowId());
-          }}
-        >
-          <View class="flex-1 bg-background">
-            <View class="flex-1">
-              <If when={ready()}>
-                {() => (
-                  <BoardView
-                    app={app.forWindow(windowId())}
-                    fontSize={() => appearance().fontSize}
-                    lineHeight={() => appearance().lineHeight}
-                    holdInput={keys.awaiting}
-                    shellProfiles={() => appConfig.resolved().shellProfiles}
-                    config={appConfig}
-                    sidebarVisible={sidebar.visible}
-                    sidebarView={sidebar.view}
-                    onSelectSidebarView={(id) => sidebar.show(id)}
-                    renameRequest={renameRequest}
-                    onHeldKey={keys.heldKey}
-                  />
-                )}
-              </If>
+      {(windowId) => {
+        const isMain = () => windowId() === app.manager.mainWindowId;
+        const windowRef = signal<WindowRef | null>(null);
+        // 一時ウィンドウの中身は、OSのウィンドウが出てから描く。nshは開く途中で中身をメインウィンドウの
+        // 大きさで一度並べるため、先に描くとターミナルがその大きさでPTYを起動・リサイズしてしまう
+        const shown = () => isMain() || windowRef()?.state() != null;
+        return (
+          <Window
+            // メインウィンドウのidは固定にし、nshが覚える位置と大きさを次の起動へ引き継ぐ
+            id={isMain() ? "main" : windowId()}
+            defaultSize={isMain() ? undefined : newWindowSize()}
+            title={variant}
+            ref={(ref) => windowRef.set(ref)}
+            onFocusChange={(e) => onFocusChange(windowId(), e.focused)}
+            onOpenChange={(e) => {
+              if (e.open) return;
+              // メインウィンドウを閉じたら、状態を保存して終える。一時ウィンドウは中身ごと捨てる
+              if (windowId() === app.manager.mainWindowId) quit();
+              else app.manager.closeWindow(windowId());
+            }}
+          >
+            <View class="flex-1 bg-background">
+              <View class="flex-1">
+                <If when={ready() && shown()}>
+                  {() => (
+                    <BoardView
+                      app={app.forWindow(windowId())}
+                      fontSize={() => appearance().fontSize}
+                      lineHeight={() => appearance().lineHeight}
+                      holdInput={keys.awaiting}
+                      shellProfiles={() => appConfig.resolved().shellProfiles}
+                      config={appConfig}
+                      sidebarVisible={sidebar.visible}
+                      sidebarView={sidebar.view}
+                      onSelectSidebarView={(id) => sidebar.show(id)}
+                      renameRequest={renameRequest}
+                      onHeldKey={keys.heldKey}
+                    />
+                  )}
+                </If>
+              </View>
+              <StatusBar state={statusBar} mode={() => (keys.awaiting() ? "prefix" : "normal")} />
             </View>
-            <StatusBar state={statusBar} mode={() => (keys.awaiting() ? "prefix" : "normal")} />
-          </View>
-        </Window>
-      )}
+          </Window>
+        );
+      }}
     </Each>
   );
 }
