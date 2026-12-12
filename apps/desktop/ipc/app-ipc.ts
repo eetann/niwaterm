@@ -1,4 +1,4 @@
-// nsh版のアプリがCLIへ答えるハンドラー。ウィンドウは1つだけで、ブラウザなど
+// nsh版のアプリがCLIへ答えるハンドラー。ウィンドウは1つだけで、スクリーンショットなど
 // まだ無い機能は「使えない」と答える。
 
 import { createIpcHandler, type IpcHandler } from "../../../src/core/ipc-handler";
@@ -8,6 +8,7 @@ import { hoverButtonContextOf } from "../../../src/core/tab-context";
 import type { StatusBarOps } from "../../../src/core/ipc-handler";
 import type { AppConfig } from "../config/app-config";
 import { createLayoutSource } from "../config/project-config";
+import { createNshBrowserBridge } from "../browser/browser-bridge";
 
 const UNAVAILABLE = { ok: false as const, error: "not available in this build yet" };
 
@@ -32,14 +33,9 @@ export function createAppIpcHandler(options: AppIpcOptions): IpcHandler {
     appVariant: options.appVariant,
     pid: options.pid,
     workspaceManager,
-    getCustomViews: () => [],
+    getCustomViews: () => config.resolved().customViews,
     activateWindow: () => {},
-    browserBridge: {
-      navigate: async () => UNAVAILABLE,
-      getText: async () => UNAVAILABLE,
-      getHtml: async () => UNAVAILABLE,
-      getUrl: async () => UNAVAILABLE,
-    },
+    browserBridge: createNshBrowserBridge(),
     captureScreenshot: async () => UNAVAILABLE,
     getShellProfiles: () => config.resolved().shellProfiles,
     getLayoutSource: () => createLayoutSource(config.resolved().layouts),

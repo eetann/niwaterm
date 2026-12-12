@@ -91,6 +91,11 @@ impl AppInfo {
         std::env::temp_dir().to_string_lossy().into_owned()
     }
 
+    /// `path`の中身を文字列で読む（カスタムビューのHTML）。読めなければnull。
+    pub fn read_text_file(path: String) -> Option<String> {
+        std::fs::read_to_string(path).ok()
+    }
+
     /// `path`の中身を読んで消す。無ければnull。
     pub fn take_file(path: String) -> Option<Vec<u8>> {
         let bytes = std::fs::read(&path).ok();

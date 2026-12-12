@@ -1,0 +1,134 @@
+// ブラウザタブ1つ。URLのページをWebViewで出す。設定のcustomViewのURLなら、HTMLを読んで出し（HTMLからの相対パスの画像などは読めない）、
+// ページへ`window.niwaterm`（`call(name, payload)`で設定のhandlersを呼ぶ）を入れる。
+
+import type { ResolvedCustomViewConfig } from "@niwaterm/config";
+import { cleanup, token, View, WebView } from "nsh";
+import { AppInfo } from "niwaterm-native";
+import type { TabId } from "../../../src/core/tile-layout";
+import type { AppConfig } from "../config/app-config";
+import type { AppState } from "../layout/app-state";
+import { webViewSlot } from "./browser-bridge";
+
+/** JSONを式としてスクリプトへ埋め込む。U+2028/U+2029はJSでは行終端扱いなので逃がす */
+function jsLiteral(value: unknown): string {
+  return JSON.stringify(value ?? null)
+    .replaceAll("\u2028", "\\u2028")
+    .replaceAll("\u2029", "\\u2029");
+}
+
+/**
+ * ページの`window.niwaterm`。呼び出しは`window.nsh.postMessage`でアプリへ送り、結果は
+ * `__niwatermResolveCall`で返る。定義し終えた合図に`niwaterm:ready`を投げる（Electrobun版と同じ約束）
+ */
+function bootstrapScript(handlerNames: string[]): string {
+  const theme = {
+    background: token("background"),
+    foreground: token("foreground"),
+    backgroundImage: "none",
+  };
+  return `(() => {
+    if (window.niwaterm) return;
+    const pending = new Map();
+    let seq = 0;
+    window.__niwatermResolveCall = (callId, res) => {
+      const entry = pending.get(callId);
+      if (!entry) return;
+      pending.delete(callId);
+      if (res && res.ok) entry.resolve(res.result);
+      else entry.reject(new Error((res && res.error) || "customView call failed"));
+    };
+    window.niwaterm = {
+      handlers: ${jsLiteral(handlerNames)},
+      theme: ${jsLiteral(theme)},
+      call(name, payload) {
+        return new Promise((resolve, reject) => {
+          const callId = "cv-" + ++seq;
+          pending.set(callId, { resolve, reject });
+          window.nsh.postMessage(JSON.stringify({
+            niwatermCall: { callId, name, payload: payload === undefined ? null : payload },
+          }));
+        });
+      },
+    };
+    window.dispatchEvent(new Event("niwaterm:ready"));
+  })();`;
+}
+
+/** `file:`のURLをファイルのパスにする（Windowsは`file:///C:/...`） */
+function filePathOf(url: string): string {
+  const path = decodeURIComponent(url.replace(/^file:\/\//u, ""));
+  return /^\/[A-Za-z]:/u.test(path) ? path.slice(1) : path;
+}
+
+function parseCall(data: string): { callId: string; name: string; payload: unknown } | null {
+  try {
+    const message = JSON.parse(data) as { niwatermCall?: unknown };
+    const call = message.niwatermCall as Record<string, unknown> | undefined;
+    if (!call || typeof call["callId"] !== "string" || typeof call["name"] !== "string") {
+      return null;
+    }
+    return { callId: call["callId"], name: call["name"], payload: call["payload"] };
+  } catch {
+    return null;
+  }
+}
+
+export interface BrowserTabProps {
+  app: AppState;
+  config: AppConfig;
+  tabId: TabId;
+  /** 開いたときのURL。部品を作ったときの値を使い、以降の移動はWebViewに任せる */
+  url: string;
+  visible: boolean;
+}
+
+export function BrowserTab(props: BrowserTabProps) {
+  const { app, config, tabId, url } = props;
+  const view: ResolvedCustomViewConfig | undefined = config
+    .resolved()
+    .customViews.find((v) => v.url === url);
+  const html = view ? AppInfo.readTextFile(filePathOf(url)) : null;
+  const slot = webViewSlot(tabId);
+  cleanup(() => slot.dispose());
+
+  const onMessage = (data: string) => {
+    if (!view) return;
+    const call = parseCall(data);
+    if (!call) return;
+    void config
+      .resolved()
+      .customViewHandlers.run(view.id, call.name, call.payload)
+      .then((result) => {
+        slot
+          .get()
+          ?.injectJavaScript(
+            `window.__niwatermResolveCall && window.__niwatermResolveCall(${jsLiteral(call.callId)}, ${jsLiteral(result)});`,
+          );
+      });
+  };
+
+  return (
+    <View
+      class="absolute inset-0"
+      style={props.visible ? undefined : { opacity: 0, pointerEvents: "none" }}
+    >
+      <WebView
+        class="flex-1"
+        ref={(node) => slot.attach(node)}
+        {...(html !== null
+          ? {
+              // file:のbaseUrlは渡さない。インラインのHTMLはbaseUrlの生まれ（origin）で動き、
+              // nshはWebViewにhttp・httpsしか許さないため、file:を渡すとページごと拒まれる
+              html,
+              injectedJavaScriptBeforeContentLoaded: bootstrapScript(view?.handlerNames ?? []),
+            }
+          : { src: url })}
+        onMessage={(e) => onMessage(e.data)}
+        onNavigationStateChange={(e) => {
+          // カスタムビューはHTMLを渡して出すので、URLは設定のものから動かさない
+          if (!view && e.url && !e.loading) app.manager.setBrowserTabUrl(tabId, e.url);
+        }}
+      />
+    </View>
+  );
+}

@@ -62,6 +62,8 @@ export function useKeybindings(
     quit,
     renameTab,
     statusBar,
+    browserDefaultUrl: () => config.resolved().browser.defaultUrl,
+    firstCustomViewUrl: () => config.resolved().customViews[0]?.url ?? null,
     log,
   };
 

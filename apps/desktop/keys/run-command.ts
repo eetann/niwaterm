@@ -25,6 +25,10 @@ export interface CommandTarget {
   quit(): void;
   /** タブ`tabId`の名前を変える入力欄を開く */
   renameTab(tabId: string): void;
+  /** new-browser-tabで開くURL（設定のbrowser.defaultUrl） */
+  browserDefaultUrl(): string;
+  /** new-custom-view-tabで開く、先頭のカスタムビューのURL。無ければnull */
+  firstCustomViewUrl(): string | null;
   /** toggle-status-bar・refresh-status-bar */
   statusBar: StatusBarOps;
   log(message: string): void;
@@ -191,6 +195,15 @@ export function runTileCommand(command: TileCommand, target: CommandTarget): voi
     case "renameTab":
       if (tabId !== null) target.renameTab(tabId);
       return;
+    case "newBrowserTab":
+      manager.newBrowserTab(tileId, target.browserDefaultUrl());
+      return;
+    case "newCustomViewTab": {
+      const url = target.firstCustomViewUrl();
+      if (url === null) target.log("customViewsが設定されていません");
+      else manager.newBrowserTab(tileId, url);
+      return;
+    }
     case "cycleTab":
       manager.cycleTab(tileId, command.delta);
       return;

@@ -9,6 +9,8 @@ import type { TabId, TileLeaf, TileNode } from "../../../src/core/tile-layout";
 import type { AppState } from "./app-state";
 import { PopupView } from "./PopupView";
 import { TabBar } from "./TabBar";
+import { BrowserTab } from "../browser/BrowserTab";
+import type { AppConfig } from "../config/app-config";
 
 interface BoardViewProps {
   app: AppState;
@@ -18,6 +20,8 @@ interface BoardViewProps {
   holdInput: () => boolean;
   /** `holdInput`のあいだに文字・キーが打たれた */
   onHeldKey: () => void;
+  /** 設定。ブラウザタブ（カスタムビュー）を描くのに使う。省略時はブラウザタブを描かない */
+  config?: AppConfig;
   /** 新しいタブのシェルの選択肢。省略時は既定のシェルだけ */
   shellProfiles?: () => ShellProfile[];
   /** 名前を変えるよう頼まれたタブ（キーバインドのrename-tab）。入力欄を開いたらnullへ戻す */
@@ -46,6 +50,12 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
   const focused = computed(() => app.view().focusedTileId === tile.id);
   // セッションが起動したら（番号が変わったら）端末の部品を作り直す
   const sessionKey = computed(() => app.view().sessionIds[tabId] ?? 0);
+  // タイルのブラウザタブ。CLIから中身を読めるよう、前面でないものも隠して描いておく
+  const browserTabIds = computed(
+    () => tile.tabIds.filter((id) => app.view().browserUrls[id] !== undefined),
+    { equals: (a, b) => a.join() === b.join() },
+  );
+  const browserActive = () => app.view().browserUrls[tabId] !== undefined;
   // 背面のタブは描かないが、PTYの起動を待っているものには前面のタブと同じ大きさを配って起動させる
   const resize = (cols: number, rows: number, cellWidth: number, cellHeight: number) => {
     app.manager.handleResize(tabId, cols, rows, cellWidth, cellHeight);
@@ -60,25 +70,47 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
         app={app}
         tile={tile}
         shellProfiles={() => props.shellProfiles?.() ?? []}
+        browserUrl={
+          props.config
+            ? () => props.config?.resolved().browser.defaultUrl ?? "about:blank"
+            : undefined
+        }
         onRename={(tabId, current) => props.onRename(tabId, current)}
         onRefocus={() => props.onRefocus()}
       />
-      <Each of={[sessionKey()]}>
-        {(id) => (
-          <TerminalPane
-            session={id() === 0 ? null : id()}
-            fontSize={props.fontSize()}
-            lineHeight={props.lineHeight()}
-            focus={focused() && !props.refocusing() && !props.popupVisible()}
-            holdInput={props.holdInput()}
-            onHeldKey={() => props.onHeldKey()}
-            onResize={(e) => resize(e.cols, e.rows, e.cellWidth, e.cellHeight)}
-            onFocus={() => {
-              if (app.manager.getFocusedTileId() !== tile.id) app.manager.focusTile(tile.id);
-            }}
-          />
-        )}
-      </Each>
+      <View class="flex-1">
+        <Each of={[sessionKey()]}>
+          {(id) => (
+            <TerminalPane
+              session={id() === 0 ? null : id()}
+              fontSize={props.fontSize()}
+              lineHeight={props.lineHeight()}
+              focus={focused() && !props.refocusing() && !props.popupVisible() && !browserActive()}
+              holdInput={props.holdInput()}
+              onHeldKey={() => props.onHeldKey()}
+              onResize={(e) => resize(e.cols, e.rows, e.cellWidth, e.cellHeight)}
+              onFocus={() => {
+                if (app.manager.getFocusedTileId() !== tile.id) app.manager.focusTile(tile.id);
+              }}
+            />
+          )}
+        </Each>
+        <If when={props.config}>
+          {(config) => (
+            <Each of={browserTabIds()}>
+              {(id) => (
+                <BrowserTab
+                  app={app}
+                  config={config()}
+                  tabId={id()}
+                  url={untracked(() => app.view().browserUrls[id()] ?? "")}
+                  visible={id() === tabId}
+                />
+              )}
+            </Each>
+          )}
+        </If>
+      </View>
     </View>
   );
 }

@@ -185,6 +185,7 @@ function App() {
               lineHeight={() => appearance().lineHeight}
               holdInput={keys.awaiting}
               shellProfiles={() => appConfig.resolved().shellProfiles}
+              config={appConfig}
               renameRequest={renameRequest}
               onHeldKey={keys.heldKey}
             />

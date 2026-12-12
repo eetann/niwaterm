@@ -26,6 +26,8 @@ export interface LayoutView {
   bellTabIds: TabId[];
   /** フォーカスしたらズームするタブ */
   autoZoomTabIds: TabId[];
+  /** ブラウザタブ（カスタムビューを含む）の、開いたときのURL */
+  browserUrls: Record<TabId, string>;
   /** アクティブなワークスペースのポップアップ。開いていなければnull */
   popup: PopupRenderState | null;
   /** 端末セッションの番号。PTYの起動を待っている（大きさがまだ分からない）タブはnull */
@@ -36,8 +38,13 @@ export interface LayoutView {
 
 function toView(state: AppRenderState): LayoutView {
   const board = state.workspace.board;
+  const browserUrls: Record<TabId, string> = {};
   const sessionIds: Record<TabId, number | null> = {};
   for (const [tabId, tab] of Object.entries(board?.tabs ?? {})) {
+    if ((tab as { kind?: string }).kind === "browser") {
+      browserUrls[tabId] = (tab as { url: string }).url;
+      continue;
+    }
     const id = (tab as Partial<NshTerminalRenderState>).sessionId;
     sessionIds[tabId] = typeof id === "number" ? id : null;
   }
@@ -49,6 +56,7 @@ function toView(state: AppRenderState): LayoutView {
     bellTabIds: board?.bellTabIds ?? [],
     autoZoomTabIds: board?.autoZoomTabIds ?? [],
     popup: state.workspace.popup,
+    browserUrls,
     sessionIds,
     pending: state.pendingSpawnLayouts,
   };
@@ -102,6 +110,7 @@ export function createAppState(options: AppStateOptions): AppState {
       bellTabIds: [],
       autoZoomTabIds: [],
       popup: null,
+      browserUrls: {},
       sessionIds: {},
       pending: [],
     },

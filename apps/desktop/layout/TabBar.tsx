@@ -13,6 +13,8 @@ export interface TabBarProps {
   app: AppState;
   tile: TileLeaf;
   shellProfiles: () => ShellProfile[];
+  /** ブラウザタブで最初に開くURL。省略時はブラウザタブを選べない */
+  browserUrl?: () => string;
   /** タブの名前を変える入力欄を開く */
   onRename(tabId: TabId, current: string): void;
   /** メニューを閉じた後などに、フォーカス中のタイルの端末へ入力を戻す */
@@ -25,6 +27,8 @@ const ICON_BUTTON_CLASS = "size-5 items-center justify-center rounded-sm hover:b
 
 /** シェルの選択メニューの「既定のシェル」の項目 */
 const DEFAULT_SHELL_ID = "";
+/** シェルの選択メニューの「ブラウザ」の項目。シェルプロファイルのidと重ならない */
+const BROWSER_ID = " browser";
 
 function TabItem(props: TabBarProps & { tabId: TabId }) {
   const { app, tile, tabId } = props;
@@ -108,8 +112,15 @@ export function TabBar(props: TabBarProps) {
         items={[
           { id: DEFAULT_SHELL_ID, label: "デフォルト" },
           ...props.shellProfiles().map((p) => ({ id: p.id, label: p.name })),
+          ...(props.browserUrl ? [{ id: BROWSER_ID, label: "ブラウザ" }] : []),
         ]}
-        onSelect={(e) => newTab(e.id === DEFAULT_SHELL_ID ? undefined : e.id)}
+        onSelect={(e) => {
+          if (e.id === BROWSER_ID) {
+            if (props.browserUrl) app.manager.newBrowserTab(tile.id, props.browserUrl());
+            return;
+          }
+          newTab(e.id === DEFAULT_SHELL_ID ? undefined : e.id);
+        }}
       >
         <Icon icon={ChevronDown} color="muted-foreground" />
       </MenuButton>
