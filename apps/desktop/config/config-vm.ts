@@ -70,10 +70,14 @@ export function createConfigVm(
 ): ConfigVmClient {
   const tasks = new Map<number, Waiter>();
   const ids = new WeakMap<object, number>();
-  // 設定VMの関数を、使われなくなったら手放す（選択メニューの項目のように、呼ぶたびに増えるものがあるため）
+  let disposed = false;
+  // 設定VMの関数を、使われなくなったら手放す（選択メニューの項目のように、呼ぶたびに増えるものがあるため）。
+  // 閉じた後に回収された関数は、VMごと捨てたので手放すものが無い
   const registry =
     typeof FinalizationRegistry === "function"
-      ? new FinalizationRegistry<number>((id) => vm.release(id))
+      ? new FinalizationRegistry<number>((id) => {
+          if (!disposed) vm.release(id);
+        })
       : undefined;
 
   function toWire(value: unknown, seen = new Set<object>()): Wire {
@@ -187,6 +191,7 @@ export function createConfigVm(
     dispose() {
       for (const waiter of tasks.values()) waiter.reject(new Error("設定VMを閉じました"));
       tasks.clear();
+      disposed = true;
       vm.dispose();
     },
   };

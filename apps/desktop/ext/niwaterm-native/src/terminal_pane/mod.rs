@@ -107,7 +107,7 @@ fn spawn_pty(
         std::env::vars_os(),
         &argv,
         "xterm-256color",
-        &[],
+        &crate::ipc_server::cli_connection_env(),
         &pty::process_env_context(),
     );
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();

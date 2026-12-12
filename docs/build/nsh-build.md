@@ -100,6 +100,17 @@ Electrobun版と同じく、Windowsでは新しいConPTY（`conpty.dll`＋`OpenC
 - 読み込み3秒・関数の呼び出し1秒・メモリ64MiBを超えると止める。読み直しに失敗したら前の設定を使い続ける
 - ホットリロードは`ConfigWatcher`が、読み込んだファイルの更新時刻と大きさを300msごとに見比べる（nshにファイル監視が無いため。シンボリックリンク先・atomic saveもこれで拾える）
 
+## CLIとのIPC
+
+`niwa` CLIからの接続は、Rust拡張の`IpcServer`（`ext/niwaterm-native/src/ipc_server/`）が受ける。nshの`net`は接続する側しか無いため、待ち受けはRust側で持つ。HTTPを読んだら`ipc/ipc-server.ts`がElectrobun版と同じ`src/core/ipc-handler.ts`へ渡し、その答えを書き戻す。
+
+- 待ち受けるのはElectrobun版と同じソケット（`paths.rs`の`socket_path`）。Windowsでは加えて、WSLから繋ぐためのTCPブリッジ（ループバックとWSL用アダプタのIPv4、OSが割り当てたポート）を立て、実ポートを状態ディレクトリの`bridge-port`へ書く
+- WindowsのAF_UNIXはRustの標準ライブラリに無いため、Winsockを直接呼ぶ
+- 待ち時間の上限は無い。`popup open --wait`はポップアップが閉じるまで答えないため
+- Electrobun版のwipとnsh版のwipは同じソケットを使うので、同時には動かせない。後から起動した側はCLIからの接続を受けられない（ログに`[ipc]`のエラーが出る）
+- タブのシェルには`NIWATERM_SOCKET`・`NIWATERM_BRIDGE_PORT`・`NIWATERM_APP_VARIANT`を渡し、CLIの接続先をこのインスタンスへ固定する
+- バンドルするソースに生のNULバイトがあるとnshのビルドが落ちる（`String contained internal null bytes`）。文字列の中では`\0`と書く
+
 ## wip/dailyの棲み分け
 
 Electrobun版と同じく、現在のブランチが`main`ならniwaterm-daily、それ以外ならniwaterm-wipとして扱う。

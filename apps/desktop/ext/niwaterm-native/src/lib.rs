@@ -2,6 +2,7 @@
 //! TypeScriptの型定義は`.nsh/types/niwaterm-native.d.ts`へ生成される
 
 mod config_vm;
+mod ipc_server;
 mod paths;
 pub mod pty;
 mod terminal_pane;
@@ -15,6 +16,7 @@ fn native(registry: &mut Registry) {
         .register::<terminal_pane::TerminalPane>()
         .class::<config_vm::ConfigVm>()
         .class::<config_vm::ConfigWatcher>()
+        .class::<ipc_server::IpcServer>()
         .module::<AppInfo>();
 }
 
@@ -50,6 +52,11 @@ impl AppInfo {
         })
         .to_string_lossy()
         .into_owned()
+    }
+
+    /// アプリのプロセスID（`niwa ping`が返す）。
+    pub fn pid() -> f64 {
+        f64::from(std::process::id())
     }
 
     /// 設定ファイルの`@niwaterm/config`として読ませるファイル（アプリが持つ版）。見つからなければnull。

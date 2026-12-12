@@ -1,7 +1,10 @@
 import { cleanup, computed, mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { AppInfo, TerminalPane } from "niwaterm-native";
+import { platform } from "process";
 import { watchUserConfig } from "./config/user-config";
+import { createAppIpcHandler } from "./ipc/app-ipc";
+import { serveIpc } from "./ipc/ipc-server";
 
 const variant = AppInfo.variant();
 
@@ -39,8 +42,26 @@ const fontSize = computed(() => {
   return typeof size === "number" && size > 0 ? size : null;
 });
 
+/** CLI（niwa）からの接続を受ける。アプリを閉じるとソケットと`bridge-port`を消す */
+function useIpcServer(): void {
+  const log = (message: string) => console.log(`[ipc] ${message}`);
+  try {
+    const serving = serveIpc({
+      socketPath: AppInfo.socketPath(),
+      bridge: platform === "windows",
+      handler: createAppIpcHandler({ appVariant: variant, pid: AppInfo.pid() }),
+      log,
+    });
+    cleanup(() => serving.close());
+  } catch (err) {
+    // 同じアプリ名のインスタンスが既に動いているなど。CLIが使えないだけで、ターミナルは使える
+    console.error(`[ipc] CLIからの接続を受けられません: ${String(err)}`);
+  }
+}
+
 function App() {
   useUserConfig();
+  useIpcServer();
   return (
     <View class="flex-1 gap-2 p-2 bg-background">
       <Text class="text-foreground text-sm">{variant}</Text>
