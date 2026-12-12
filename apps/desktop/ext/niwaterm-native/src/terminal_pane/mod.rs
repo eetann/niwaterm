@@ -7,6 +7,7 @@
 mod keys;
 mod mouse;
 mod paint;
+mod scrollbar;
 mod selection;
 
 use std::{
@@ -265,6 +266,17 @@ impl Session {
         self.send_bytes(data.as_bytes());
     }
 
+    /// 利用者の入力（キー・確定した文字・貼り付け）を送る。遡って見ている間なら最新の行へ戻し、
+    /// 戻したかを返す（呼び出し側が再描画する）
+    fn type_in(&mut self, data: &[u8]) -> bool {
+        self.send_bytes(data);
+        if data.is_empty() || self.term.viewport_pinned() {
+            return false;
+        }
+        self.term.scroll(Scroll::Bottom);
+        true
+    }
+
     fn send_bytes(&self, data: &[u8]) {
         if let Some(p) = &self.pty
             && !data.is_empty()
@@ -283,6 +295,10 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
     let focused = signal(false);
     // IMEで変換中の文字。確定するまで端末へは送らず、カーソルの位置に重ねて描く
     let composing = signal(String::new());
+    // 部品の大きさ（ポイント）。スクロールバーの位置に使う
+    let view_size: Rc<Cell<(f32, f32)>> = Rc::default();
+    // スクロールバーのつまみを掴んだ位置（つまみの上端からの距離）
+    let bar_grab: Rc<Cell<Option<f32>>> = Rc::default();
     let error = signal(String::new());
     let sink = element_ref();
     let font = paint::font_css(false, false);
@@ -336,10 +352,12 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
                         let session = session.clone();
                         spawn(async move {
                             let text = clipboard_text().await;
-                            if let Some(s) = session.borrow().as_ref()
-                                && !text.is_empty()
-                            {
-                                s.send_bytes(&s.term.encode_paste(&text));
+                            let scrolled = session.borrow_mut().as_mut().is_some_and(|s| {
+                                let bytes = s.term.encode_paste(&text);
+                                s.type_in(&bytes)
+                            });
+                            if scrolled {
+                                rev.update(|r| *r += 1);
                             }
                         });
                     },
@@ -356,8 +374,12 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
                         ..Default::default()
                     },
                     move |_| {
-                        if let Some(s) = session.borrow().as_ref() {
-                            s.send(&bytes.encode(s.term.dec_mode(1)));
+                        let scrolled = session.borrow_mut().as_mut().is_some_and(|s| {
+                            let data = bytes.encode(s.term.dec_mode(1));
+                            s.type_in(data.as_bytes())
+                        });
+                        if scrolled {
+                            rev.update(|r| *r += 1);
                         }
                     },
                 );
@@ -367,8 +389,11 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
 
     let on_layout = {
         let session = session.clone();
+        let view_size = view_size.clone();
         move |bounds: &Bounds<Points>| {
-            let cols = ((bounds.size.width.0 / cw).floor() as u16).max(1);
+            view_size.set((bounds.size.width.0, bounds.size.height.0));
+            // 右端はスクロールバーに空けておく
+            let cols = (((bounds.size.width.0 - scrollbar::WIDTH) / cw).floor() as u16).max(1);
             let rows = ((bounds.size.height.0 / lh).floor() as u16).max(1);
             // ピクセル単位の報告（SGR-Pixels・XTWINOPS）はポイントで答える
             let cell = vt::CellSize {
@@ -415,6 +440,7 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
 
     let painter = {
         let session = session.clone();
+        let view_size = view_size.clone();
         move || {
             rev.get();
             let focused = focused.get();
@@ -422,15 +448,29 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
                 Some(s) => {
                     let selected = s.selected_columns();
                     let composition = composing.get();
-                    paint::draw(
-                        s.term.frame(),
-                        &selected,
-                        &composition,
+                    let (w, h) = view_size.get();
+                    let metrics = paint::Metrics {
                         cw,
                         lh,
-                        focused,
                         glyph_height,
-                    )
+                        width: w,
+                        height: h,
+                    };
+                    let p = paint::draw(s.term.frame(), &selected, &composition, focused, &metrics);
+                    match scrollbar::thumb(s.term.history(), h) {
+                        Some((top, height)) => {
+                            let fg = s.term.frame().foreground;
+                            paint::scrollbar(
+                                p,
+                                fg,
+                                w - scrollbar::WIDTH,
+                                top,
+                                scrollbar::WIDTH,
+                                height,
+                            )
+                        }
+                        None => p,
+                    }
                 }
                 None => Painter::new(),
             }
@@ -462,12 +502,32 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
     let on_press_down = {
         let session = session.clone();
         let dragging = dragging.clone();
+        let view_size = view_size.clone();
+        let bar_grab = bar_grab.clone();
         move |e: &PressEvent| {
             sink.focus();
             let mut guard = session.borrow_mut();
             let Some(s) = guard.as_mut() else {
                 return;
             };
+            // スクロールバー。つまみの外を押したら、つまみの中央をそこへ動かしてから掴む
+            let (w, h) = view_size.get();
+            if e.position.x.0 >= w - scrollbar::WIDTH
+                && let Some((top, height)) = scrollbar::thumb(s.term.history(), h)
+            {
+                let y = e.position.y.0;
+                let grab = if (top..top + height).contains(&y) {
+                    y - top
+                } else {
+                    height / 2.0
+                };
+                bar_grab.set(Some(grab));
+                let row = scrollbar::row_at(s.term.history(), h, y - grab);
+                s.term.scroll(Scroll::Row(row));
+                drop(guard);
+                rev.update(|r| *r += 1);
+                return;
+            }
             if !e.modifiers.shift && s.term.mouse_tracking() {
                 let left = vt::MouseButton::Left;
                 dragging.set(Some(left));
@@ -492,11 +552,23 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
     let on_mouse_move = {
         let session = session.clone();
         let dragging = dragging.clone();
+        let bar_grab = bar_grab.clone();
         move |e: &MouseEvent| {
             let mut guard = session.borrow_mut();
             let Some(s) = guard.as_mut() else {
                 return;
             };
+            if let Some(grab) = bar_grab.get() {
+                if e.pressed_button == Some(MouseButton::Left) {
+                    let (_, h) = view_size.get();
+                    let row = scrollbar::row_at(s.term.history(), h, e.position.y.0 - grab);
+                    s.term.scroll(Scroll::Row(row));
+                    drop(guard);
+                    rev.update(|r| *r += 1);
+                    return;
+                }
+                bar_grab.set(None);
+            }
             let mods = mouse::mods(&e.modifiers);
             let motion = vt::MouseAction::Motion;
             let left_held = e.pressed_button == Some(MouseButton::Left);
@@ -540,6 +612,7 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
             };
             let mods = mouse::mods(&e.modifiers);
             if button == vt::MouseButton::Left {
+                bar_grab.set(None);
                 s.drag = None;
                 if let Some(b) = dragging.take() {
                     report(
@@ -648,8 +721,12 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
             if text.is_empty() {
                 return;
             }
-            if let Some(s) = session.borrow().as_ref() {
-                s.send(text);
+            let scrolled = session
+                .borrow_mut()
+                .as_mut()
+                .is_some_and(|s| s.type_in(text.as_bytes()));
+            if scrolled {
+                rev.update(|r| *r += 1);
             }
             sink.set_selection(0, text.encode_utf16().count() as u32);
             sink.insert_text("");
@@ -660,10 +737,15 @@ pub fn TerminalPane(props: TerminalPaneProps) -> impl IntoElement {
     let on_paste = {
         let session = session.clone();
         move |e: &PasteEvent| {
-            if let Some(s) = session.borrow().as_ref()
-                && !e.text.is_empty()
-            {
-                s.send_bytes(&s.term.encode_paste(&e.text));
+            if e.text.is_empty() {
+                return;
+            }
+            let scrolled = session.borrow_mut().as_mut().is_some_and(|s| {
+                let bytes = s.term.encode_paste(&e.text);
+                s.type_in(&bytes)
+            });
+            if scrolled {
+                rev.update(|r| *r += 1);
             }
         }
     };

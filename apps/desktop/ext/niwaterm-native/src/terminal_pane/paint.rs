@@ -79,18 +79,30 @@ fn fill_snapped(p: Painter, x0: f32, y0: f32, x1: f32, y1: f32) -> Painter {
     p.fill_rect(x0, y0, x1 - x0, y1 - y0)
 }
 
+/// 描画に使う寸法（ポイント）
+pub(super) struct Metrics {
+    /// セルの幅
+    pub cw: f32,
+    /// 行の高さ
+    pub lh: f32,
+    /// 罫線のグリフの高さ。行の高さへ伸ばす倍率に使う
+    pub glyph_height: f32,
+    /// キャンバス全体の大きさ。グリッドの外（右端のスクロールバー・下の余り）も地の色で塗る
+    pub width: f32,
+    pub height: f32,
+}
+
 pub(super) fn draw(
     frame: &Frame,
     selected: &[Option<(u16, u16)>],
     composition: &str,
-    cw: f32,
-    lh: f32,
     focused: bool,
-    glyph_height: f32,
+    m: &Metrics,
 ) -> Painter {
+    let (cw, lh, glyph_height) = (m.cw, m.lh, m.glyph_height);
     let mut p = Painter::new()
         .fill_color(hsla(frame.background))
-        .fill_rect(0.0, 0.0, cw * frame.cols as f32, lh * frame.rows as f32)
+        .fill_rect(0.0, 0.0, m.width, m.height)
         .text_baseline(CanvasTextBaseline::Middle);
 
     // 背景（同じ色の続くセルはまとめて塗る）
@@ -312,7 +324,9 @@ fn draw_composition(mut p: Painter, frame: &Frame, text: &str, cw: f32, lh: f32)
     p = p.font(&font).text_align(CanvasTextAlign::Center);
     for ch in text.chars() {
         let s = ch.to_string();
-        let cells = unicode_width::UnicodeWidthChar::width(ch).unwrap_or(1).clamp(1, 2) as f32;
+        let cells = unicode_width::UnicodeWidthChar::width(ch)
+            .unwrap_or(1)
+            .clamp(1, 2) as f32;
         let w = cells * cw;
         p = p
             .fill_color(hsla(frame.background))
@@ -323,4 +337,19 @@ fn draw_composition(mut p: Painter, frame: &Frame, text: &str, cw: f32, lh: f32)
         left += w;
     }
     p
+}
+
+/// 右端のスクロールバーのつまみ。前景色を薄くして塗る
+pub(super) fn scrollbar(
+    p: Painter,
+    fg: Rgb,
+    left: f32,
+    top: f32,
+    width: f32,
+    height: f32,
+) -> Painter {
+    let mut c = hsla(fg);
+    c.a = 0.35;
+    p.fill_color(c)
+        .fill_rect(left + 2.0, top, width - 4.0, height)
 }
