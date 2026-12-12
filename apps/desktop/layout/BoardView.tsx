@@ -18,6 +18,7 @@ import { Sidebar, type SidebarActions, WORKSPACES_VIEW_ID } from "./Sidebar";
 import { TabBar } from "./TabBar";
 import { BrowserTab } from "../browser/BrowserTab";
 import type { AppConfig } from "../config/app-config";
+import type { SidebarToolbarProps } from "../ui/sidebar-toolbar";
 
 interface BoardViewProps {
   app: AppState;
@@ -38,6 +39,8 @@ interface BoardViewProps {
   /** サイドバーに出すビュー（`workspaces`かcustomViewのid） */
   sidebarView?: () => string;
   onSelectSidebarView?: (viewId: string) => void;
+  /** サイドバー上端のツールバー。省略時は出さない */
+  sidebarToolbar?: SidebarToolbarProps;
   /** 名前を変えるよう頼まれたタブ（キーバインドのrename-tab）。入力欄を開いたらnullへ戻す */
   renameRequest?: { (): TabId | null; set(value: TabId | null): void };
 }
@@ -382,6 +385,7 @@ export function BoardView(props: BoardViewProps) {
             view={() => props.sidebarView?.() ?? WORKSPACES_VIEW_ID}
             onSelectView={(id) => props.onSelectSidebarView?.(id)}
             actions={sidebarActions}
+            toolbar={props.sidebarToolbar}
           />
         )}
       </If>

@@ -16,3 +16,16 @@ test("サイドバーにBoardが並び、右クリックメニューから名前
   await app.wait(50);
   expect(app.shows("text:renamed-board")).toBe(true);
 });
+
+test("既定のツールバーのボタンでコマンドパレットを頼む", async () => {
+  const app = await open("./fixtures/sidebar.tsx", {
+    width: 900,
+    height: 600,
+    platform: "windows",
+  });
+  await app.wait(50);
+  expect(app.count("id:sidebar-toolbar")).toBe(1);
+  await app.press("label:コマンドパレットを開く");
+  await app.wait(50);
+  expect(app.shows("text:action:command-palette")).toBe(true);
+});

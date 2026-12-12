@@ -2,6 +2,7 @@
 // nshはSVGを表示できないため、使うアイコンのパスだけをここへ書き写す。色はテーマのトークンで指す。
 
 import { Canvas, Path2D, signal, token } from "nsh";
+import { LUCIDE_ICON_DATA } from "./lucide-icons.generated";
 
 /** lucideの24x24の座標で書いたパス */
 type IconPaths = readonly string[];
@@ -16,6 +17,26 @@ export const Bell: IconPaths = [
   "M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326",
 ];
 
+/** 設定に書かれた名前のアイコンが無いときに出す */
+export const CircleQuestionMark: IconPaths = [
+  "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20",
+  "M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3",
+  "M12 17h.01",
+];
+
+let lucideIndex: { icons: Record<string, string[]>; aliases: Record<string, string> } | null = null;
+
+/**
+ * 設定から文字列で受け取ったlucideのアイコン名（kebab-case、https://lucide.dev/icons/ の表記）の
+ * パス。無い名前ならnull
+ */
+export function lucideIcon(name: string): IconPaths | null {
+  lucideIndex ??= JSON.parse(LUCIDE_ICON_DATA) as typeof lucideIndex & object;
+  const key = name.trim().toLowerCase();
+  const canonical = lucideIndex.aliases[key] ?? key;
+  return lucideIndex.icons[canonical] ?? null;
+}
+
 /**
  * 配色を差し替えた回数。`token()`はsignalではないので、アイコンはこれを読んで描き直す。
  * `setTheme`を呼んだ側が増やす
@@ -24,7 +45,13 @@ export const themeRevision = signal(0);
 
 type ColorToken = "foreground" | "muted-foreground" | "warning" | "primary";
 
-export function Icon(props: { icon: IconPaths; color?: ColorToken; size?: number }) {
+export function Icon(props: {
+  icon: IconPaths;
+  color?: ColorToken;
+  /** 設定で利用者が決めた色（CSSの色）。colorより優先する */
+  rawColor?: string;
+  size?: number;
+}) {
   const size = props.size ?? 14;
   return (
     <Canvas
@@ -34,7 +61,7 @@ export function Icon(props: { icon: IconPaths; color?: ColorToken; size?: number
         const scale = area.width / 24;
         cx.resetTransform();
         cx.scale(scale, scale);
-        cx.strokeStyle = token(props.color ?? "foreground");
+        cx.strokeStyle = props.rawColor ?? token(props.color ?? "foreground");
         cx.lineWidth = 2;
         cx.lineCap = "round";
         cx.lineJoin = "round";

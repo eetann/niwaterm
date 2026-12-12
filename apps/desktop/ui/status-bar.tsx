@@ -50,7 +50,8 @@ function saveHidden(hidden: boolean): void {
   }
 }
 
-function stripTags(html: string): string {
+/** nshはHTMLを描けないので、htmlを返す部品はタグを除いた文字で出す */
+export function stripTags(html: string): string {
   return html.replace(/<[^>]*>/gu, "");
 }
 

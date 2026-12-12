@@ -13,6 +13,7 @@ import {
 import { BrowserTab } from "../browser/BrowserTab";
 import type { AppConfig } from "../config/app-config";
 import { Bell, Icon } from "../ui/icons";
+import { SidebarToolbar, type SidebarToolbarProps } from "../ui/sidebar-toolbar";
 import type { AppState } from "./app-state";
 
 /** ワークスペース一覧のビューのid（customViewsのidとは重ならない。コアのWORKSPACES_VIEW_IDと同じ） */
@@ -36,6 +37,8 @@ export interface SidebarProps {
   view: () => string;
   onSelectView: (viewId: string) => void;
   actions: SidebarActions;
+  /** 上端のツールバー。省略時は出さない */
+  toolbar?: SidebarToolbarProps;
 }
 
 function MenuText(props: { children: string }) {
@@ -202,6 +205,7 @@ export function Sidebar(props: SidebarProps) {
   const customView = () => config.resolved().customViews.find((v) => v.id === props.view());
   return (
     <View class="w-52 border-r border-sidebar-border bg-sidebar">
+      <If when={props.toolbar}>{(toolbar) => <SidebarToolbar {...toolbar()} />}</If>
       <If when={views().length > 1}>
         {() => (
           <View class="h-6 flex-row items-stretch border-b border-sidebar-border">

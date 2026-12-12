@@ -23,6 +23,7 @@ import { themeFromAppearance } from "./theme/app-theme";
 import { themeRevision } from "./ui/icons";
 import { StatusBar, useStatusBar } from "./ui/status-bar";
 import { createSidebarState, type SidebarState } from "./ui/sidebar-state";
+import { SIDEBAR_TOOLBAR_HEIGHT, useSidebarToolbar } from "./ui/sidebar-toolbar";
 import type { StatusBarOps } from "../../src/core/ipc-handler";
 
 const variant = AppInfo.variant();
@@ -182,6 +183,7 @@ function App() {
   useAppTheme(appConfig);
   const statusBar = useStatusBar(app, appConfig, () => AppInfo.homeDir());
   const sidebar = createSidebarState(appConfig);
+  const sidebarToolbar = useSidebarToolbar(app, appConfig, () => AppInfo.homeDir());
   useIpcServer(app, appConfig, statusBar.ops, sidebar);
   const quit = () => {
     app.dispose();
@@ -209,6 +211,8 @@ function App() {
   };
   const ready = useStartupLayouts(app, appConfig);
   const appearance = appConfig.appearance;
+  // タイトルバーを隠すと、移動はサイドバーのツールバーのドラッグで行う
+  const titleBarHidden = () => appearance().titleBar === "hidden";
   return (
     <Each of={app.windows()}>
       {(windowId) => {
@@ -223,6 +227,12 @@ function App() {
             id={isMain() ? "main" : windowId()}
             defaultSize={isMain() ? undefined : newWindowSize()}
             title={variant}
+            // 隠したときは、ウィンドウ操作ボタンをサイドバーのツールバーの高さの中央に置く
+            titleBar={
+              titleBarHidden()
+                ? { style: "hidden", height: SIDEBAR_TOOLBAR_HEIGHT }
+                : { style: "default" }
+            }
             ref={(ref) => windowRef.set(ref)}
             onFocusChange={(e) => onFocusChange(windowId(), e.focused)}
             onOpenChange={(e) => {
@@ -247,6 +257,14 @@ function App() {
                       sidebarVisible={sidebar.visible}
                       sidebarView={sidebar.view}
                       onSelectSidebarView={(id) => sidebar.show(id)}
+                      sidebarToolbar={{
+                        state: sidebarToolbar,
+                        onAction: (action) => keys.runAction(action),
+                        windowDrag: titleBarHidden,
+                        // macOSはウィンドウ操作ボタンがツールバーの左端へ重なる
+                        controlsInset: () =>
+                          titleBarHidden() ? (windowRef()?.titleBar().left ?? 0) : 0,
+                      }}
                       renameRequest={renameRequest}
                       onHeldKey={keys.heldKey}
                     />

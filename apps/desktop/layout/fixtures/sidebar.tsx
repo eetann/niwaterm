@@ -1,10 +1,11 @@
-// サイドバーのテスト用のアプリ。PTYを起動せず、Boardを2つにしてサイドバーを出す
-import { mount, View } from "nsh";
+// サイドバーのテスト用のアプリ。PTYを起動せず、Boardを2つにしてサイドバー（既定のツールバー付き）を出す
+import { mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { createAppConfig } from "../../config/app-config";
 import { hostPlatform } from "../../host-platform";
 import { createAppState } from "../app-state";
 import { BoardView } from "../BoardView";
+import { useSidebarToolbar } from "../../ui/sidebar-toolbar";
 import { fakeSession } from "./fake-session";
 
 function App() {
@@ -17,8 +18,12 @@ function App() {
     getShellRunEnv: () => ({}),
   });
   app.manager.newBoard(app.manager.getActiveWorkspaceId());
+  const toolbar = useSidebarToolbar(app, config, () => "");
+  // ツールバーのボタンが頼んだアクション
+  const lastAction = signal("none");
   return (
     <View class="flex-1">
+      <Text>{`action:${lastAction()}`}</Text>
       <BoardView
         app={app}
         config={config}
@@ -27,6 +32,12 @@ function App() {
         holdInput={() => false}
         onHeldKey={() => {}}
         sidebarVisible={() => true}
+        sidebarToolbar={{
+          state: toolbar,
+          onAction: (action) => lastAction.set(action),
+          windowDrag: () => false,
+          controlsInset: () => 0,
+        }}
       />
     </View>
   );

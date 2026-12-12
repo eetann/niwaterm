@@ -2,7 +2,9 @@
 
 import { Clipboard, effect, keymap, signal } from "nsh";
 import { AlertDialog } from "nsh/base";
+import type { KeybindAction } from "@niwaterm/config";
 import { compileKeybindings } from "../../../packages/config/src/keybindings";
+import { actionToTileCommand } from "../../../src/core/tile-keybindings";
 import { keyToBytes } from "../../../src/core/key-to-bytes";
 import type { StatusBarOps } from "../../../src/core/ipc-handler";
 import type { SidebarState } from "../ui/sidebar-state";
@@ -19,6 +21,8 @@ export interface Keybindings {
   heldKey(): void;
   /** 2打目の待ちとrepeatをやめる。ウィンドウのフォーカスが外れたときに呼ぶ（戻ったときの最初のキーを食わないため） */
   reset(): void;
+  /** キーを介さずにアクションを行う（サイドバーのツールバーのボタンなど） */
+  runAction(action: KeybindAction): void;
 }
 
 /** `quit`はquit-app（状態を保存してアプリを終える）、`renameTab`はrename-tab（名前の入力欄を開く）で呼ぶ */
@@ -107,5 +111,6 @@ export function useKeybindings(
     awaiting,
     heldKey: () => current?.heldKey(),
     reset: () => current?.reset(),
+    runAction: (action) => runTileCommand(actionToTileCommand(action), target),
   };
 }
