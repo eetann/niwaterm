@@ -66,3 +66,33 @@ test("prefixの後の`でポップアップを開き、閉じるボタンで閉�
     code: "ERR_NSH_TEST_NOT_FOUND",
   });
 });
+
+test("ポップアップの最小化ボタンで隠し、prefixの後の`でもう一度出す", async () => {
+  const app = await open("./fixtures/keys.tsx", { width: 800, height: 600 });
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("`");
+  await app.wait(50);
+  await app.press("label:最小化");
+  await app.wait(50);
+  await expect(app.press("label:最小化")).rejects.toMatchObject({
+    code: "ERR_NSH_TEST_NOT_FOUND",
+  });
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("`");
+  await app.wait(50);
+  await app.press("label:ポップアップを閉じる");
+});
+
+test("ポップアップのタブへ昇格ボタンで、フォーカス中のタイルのタブにする", async () => {
+  const app = await open("./fixtures/keys.tsx", { width: 800, height: 600 });
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("`");
+  await app.wait(50);
+  await app.press("label:タブへ昇格");
+  await app.wait(50);
+  await expect(app.press("label:タブへ昇格")).rejects.toMatchObject({
+    code: "ERR_NSH_TEST_NOT_FOUND",
+  });
+  // タイルのタブが2つになり、タブバーに2つの名前が並ぶ
+  expect(await tabBars(app)).toBe(2);
+});

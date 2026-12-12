@@ -82,11 +82,12 @@ interface TileProps extends BoardViewProps {
   look: () => ResolvedAppearanceConfig;
 }
 
-/** タイルの枠。角の丸みと、角が枠へ食い込まない内側の余白を付ける */
+/** タイルの枠。角の丸みと、角が枠へ食い込まない内側の余白、設定の影を付ける */
 function tileFrameStyle(look: ResolvedAppearanceConfig) {
   return {
     borderRadius: look.tileBorderRadius,
     padding: tileContentInset(look.tileBorderRadius),
+    boxShadow: look.tileShadow === "none" ? undefined : look.tileShadow,
   };
 }
 
@@ -406,6 +407,8 @@ export function BoardView(props: BoardViewProps) {
           holdInput={props.holdInput}
           onHeldKey={props.onHeldKey}
           refocusing={refocusing}
+          onRefocus={refocus}
+          toolbarMode={() => tileProps.look().popupToolbar}
         />
       </View>
       <If when={renaming()}>

@@ -2,10 +2,11 @@
 // 新しいタブ（シェルの選択）を置く。
 
 import { Text, View } from "nsh";
-import { ContextMenu, MenuButton, MenuItem, Tooltip } from "nsh/base";
+import { ContextMenu, MenuButton, MenuItem } from "nsh/base";
 import type { ShellProfile } from "@niwaterm/config";
 import { resolveShellProfileCommand } from "../../../src/core/shell-profiles";
 import type { TabId, TileLeaf } from "../../../src/core/tile-layout";
+import { Hint, ICON_BUTTON_CLASS } from "../ui/hint";
 import { Bell, ChevronDown, Icon, Plus, X } from "../ui/icons";
 import type { AppState } from "./app-state";
 
@@ -25,21 +26,6 @@ export interface TabBarProps {
 
 const MENU_CLASS = "min-w-40 rounded-md border border-border bg-popover p-1 shadow-md";
 const MENU_ITEM_CLASS = "rounded-sm px-2 py-1 hover:bg-accent";
-const TOOLTIP_CLASS =
-  "flex-row items-center gap-2 rounded-md border border-border bg-popover px-2 py-1 shadow-md";
-const ICON_BUTTON_CLASS = "size-5 items-center justify-center rounded-sm hover:bg-accent";
-
-function Hint(props: { label: string; shortcut?: string }) {
-  return (
-    <Tooltip class={TOOLTIP_CLASS} placement="bottom">
-      <Text class="text-xs text-popover-foreground">{props.label}</Text>
-      <If when={props.shortcut !== undefined}>
-        {() => <Text class="text-xs text-muted-foreground">{props.shortcut}</Text>}
-      </If>
-    </Tooltip>
-  );
-}
-
 /** シェルの選択メニューの「既定のシェル」の項目 */
 const DEFAULT_SHELL_ID = "";
 /** シェルの選択メニューの「ブラウザ」の項目。シェルプロファイルのidと重ならない */
