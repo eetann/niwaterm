@@ -10,7 +10,7 @@ publish = false
 # nsh-*はnshのCLIと同じ版に固定する（上げ方: docs/build/nsh-build.md）
 [dependencies]
 nsh-core = "=0.9.0"
-nsh-base = { version = "=0.9.0", default-features = false, features = ["term"] }
+nsh-base = { version = "=0.9.0", default-features = false }
 tokio = { version = "1", default-features = false, features = ["sync"] }
 
 [target.'cfg(unix)'.dependencies]

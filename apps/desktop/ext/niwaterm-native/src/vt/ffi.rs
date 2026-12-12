@@ -265,14 +265,8 @@ pub struct SelectionFormatOptions {
 }
 
 // ---- screen.h ----
-pub const CELL_DATA_CONTENT_TAG: c_int = 2;
 pub const CELL_DATA_WIDE: c_int = 3;
 pub const CELL_DATA_HAS_HYPERLINK: c_int = 7;
-pub const CELL_DATA_COLOR_PALETTE: c_int = 10;
-pub const CELL_DATA_COLOR_RGB: c_int = 11;
-
-pub const CELL_CONTENT_BG_COLOR_PALETTE: c_int = 2;
-pub const CELL_CONTENT_BG_COLOR_RGB: c_int = 3;
 
 pub const CELL_WIDE_NARROW: c_int = 0;
 pub const CELL_WIDE_WIDE: c_int = 1;
@@ -425,9 +419,6 @@ api! {
     fn ghostty_terminal_scroll_viewport(Terminal, ScrollViewport);
     fn ghostty_terminal_grid_ref(Terminal, Point, *mut GridRef) -> GhosttyResult;
     fn ghostty_grid_ref_row(*const GridRef, *mut Row) -> GhosttyResult;
-    fn ghostty_grid_ref_cell(*const GridRef, *mut Cell) -> GhosttyResult;
-    fn ghostty_grid_ref_graphemes(*const GridRef, *mut u32, usize, *mut usize) -> GhosttyResult;
-    fn ghostty_grid_ref_style(*const GridRef, *mut Style) -> GhosttyResult;
     fn ghostty_grid_ref_hyperlink_uri(*const GridRef, *mut u8, usize, *mut usize) -> GhosttyResult;
     fn ghostty_row_get(Row, c_int, *mut c_void) -> GhosttyResult;
     fn ghostty_cell_get(Cell, c_int, *mut c_void) -> GhosttyResult;
