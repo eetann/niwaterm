@@ -15,28 +15,25 @@ pub(super) const NIWA_KEY: &str = "$niwa";
 /// これより深い入れ子は循環とみなして打ち切る
 const MAX_DEPTH: usize = 64;
 
-/// 設定VMの関数を番号で覚えておく表。番号は作り直した設定VMをまたいでも重ならない
-#[derive(Default)]
+/// 設定VMの関数を番号で覚えておく表
 pub(super) struct Functions {
     map: RefCell<HashMap<u64, Persistent<Function<'static>>>>,
-    next: std::cell::Cell<u64>,
+    /// 作り直した設定VMどうしで共有する番号。捨てた設定の関数の番号を、
+    /// 後の設定の別の関数と取り違えないよう、番号を使い回さない
+    next: Rc<std::cell::Cell<u64>>,
 }
 
 impl Functions {
-    pub(super) fn with_start(start: u64) -> Self {
+    pub(super) fn new(next: Rc<std::cell::Cell<u64>>) -> Self {
         Self {
             map: RefCell::default(),
-            next: std::cell::Cell::new(start),
+            next,
         }
     }
 
-    pub(super) fn next_id(&self) -> u64 {
-        self.next.get()
-    }
-
     fn register<'js>(&self, ctx: &Ctx<'js>, f: Function<'js>) -> u64 {
-        let id = self.next.get();
-        self.next.set(id + 1);
+        let id = self.next.get() + 1;
+        self.next.set(id);
         self.map.borrow_mut().insert(id, Persistent::save(ctx, f));
         id
     }

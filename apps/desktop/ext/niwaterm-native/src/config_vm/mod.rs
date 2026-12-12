@@ -115,16 +115,27 @@ impl ConfigVm {
         }
     }
 
-    /// 設定ファイルを評価し直す。`{ config, files }`か`{ error }`。失敗しても前に読めた設定の関数は呼べる。
+    /// 設定ファイルを評価し直す。`{ config, files }`か`{ error }`。読めた設定は`commit`するまで使われず、
+    /// それまで（と、読めなかったとき）は前に読めた設定の関数を呼べる。
     pub fn load(&mut self) -> JsonValue {
         let entry = self.entry.clone();
-        match self.with_host(|engine| engine.load(&entry)) {
+        match self.with_host(|engine| engine.stage(&entry)) {
             Ok(Loaded { config, files }) => json!({
                 "config": config,
                 "files": files.iter().map(|f| f.to_string_lossy()).collect::<Vec<_>>(),
             }),
             Err(e) => json!({ "error": e }),
         }
+    }
+
+    /// `load`で読んだ設定へ切り替える。前の設定の関数はもう呼べない。
+    pub fn commit(&mut self) {
+        self.engine.commit();
+    }
+
+    /// `load`で読んだ設定を捨て、前の設定を使い続ける。
+    pub fn discard(&mut self) {
+        self.engine.discard();
     }
 
     /// 設定の関数`{ $fn: id }`を`args`で呼ぶ。`{ done }`・`{ error }`（例外）・`{ pending: task }`、

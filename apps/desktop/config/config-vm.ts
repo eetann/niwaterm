@@ -19,11 +19,18 @@ export type ConfigVmLoadResult =
       /** 読み込んだファイル。ホットリロードで見張る */
       files: string[];
     }
-  | { error: string };
+  | {
+      error: string;
+      /** 読めたが`validate`で弾いたときの、読み込んだファイル。直した保存を拾うため見張る */
+      files?: string[];
+    };
 
 export interface ConfigVmClient {
-  /** 設定ファイルを読み直す。失敗したら前に読めた設定の関数を呼び続けられる */
-  load(): ConfigVmLoadResult;
+  /**
+   * 設定ファイルを読み直す。失敗したら前に読めた設定の関数を呼び続けられる。
+   * `validate`が誤りの文を返したら、読めた設定も捨てて失敗として扱う
+   */
+  load(validate?: (config: unknown) => string | null): ConfigVmLoadResult;
   dispose(): void;
 }
 
@@ -163,12 +170,19 @@ export function createConfigVm(
   const vm = new ConfigVm(entry, packageEntry, answer);
 
   return {
-    load() {
+    load(validate) {
       const result = vm.load();
       if (!isObject(result)) return { error: "設定VMから答えがありません" };
       if ("error" in result) return { error: String(result["error"]) };
       const files = Array.isArray(result["files"]) ? result["files"].map(String) : [];
-      return { config: fromWire(result["config"]), files };
+      const config = fromWire(result["config"]);
+      const problem = validate?.(config) ?? null;
+      if (problem !== null) {
+        vm.discard();
+        return { error: problem, files };
+      }
+      vm.commit();
+      return { config, files };
     },
     dispose() {
       for (const waiter of tasks.values()) waiter.reject(new Error("設定VMを閉じました"));

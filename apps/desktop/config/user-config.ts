@@ -1,6 +1,7 @@
 // 設定ファイルを読み、変わるたびに読み直す（ホットリロード）。
 
 import { ConfigWatcher } from "niwaterm-native";
+import { isNiwatermConfig } from "../../../src/core/config-resolve";
 import { type ConfigVmHost, createConfigVm } from "./config-vm";
 
 export interface UserConfigOptions {
@@ -30,8 +31,13 @@ export function watchUserConfig(options: UserConfigOptions): () => void {
   }
 
   function reload(): void {
-    const result = vm.load();
+    const result = vm.load((config) =>
+      config === null || isNiwatermConfig(config)
+        ? null
+        : `NiwatermConfigの形のexportがありません: ${options.entry}`,
+    );
     if ("error" in result) {
+      if (result.files) files = result.files;
       options.onError(result.error);
     } else {
       files = result.files;

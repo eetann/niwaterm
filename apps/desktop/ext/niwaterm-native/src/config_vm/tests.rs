@@ -500,3 +500,76 @@ fn syntax_errors_say_where() {
     assert!(err.contains("niwaterm.config.ts"), "{err}");
     assert!(err.contains("3行目6桁目"), "{err}");
 }
+
+#[test]
+fn a_missing_relative_import_is_reported() {
+    let dir = Dir::new("missing-import");
+    let entry = dir.write(
+        "niwaterm.config.ts",
+        "import { x } from './nowhere';\nexport default { x };\n",
+    );
+    let (mut engine, _) = engine();
+    let err = engine.load(&entry).unwrap_err();
+    assert!(err.contains("./nowhere"), "{err}");
+}
+
+#[test]
+fn a_stale_package_in_node_modules_is_ignored() {
+    let dir = Dir::new("stale-package");
+    dir.write(
+        "node_modules/@niwaterm/config/package.json",
+        r#"{ "name": "@niwaterm/config", "exports": { ".": "./index.js" } }"#,
+    );
+    dir.write(
+        "node_modules/@niwaterm/config/index.js",
+        "export const defineConfig = () => ({ stale: true });\n",
+    );
+    let entry = dir.write(
+        "niwaterm.config.ts",
+        "import { defineConfig } from '@niwaterm/config';\nexport default defineConfig({ appearance: { fontSize: 11 } });\n",
+    );
+    let (mut engine, _) = engine();
+    let config = engine.load(&entry).unwrap().config;
+    assert_eq!(config, json!({ "appearance": { "fontSize": 11 } }));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_broken_symlink_beside_the_config_does_not_matter() {
+    let dir = Dir::new("broken-link");
+    std::os::unix::fs::symlink(dir.0.join("gone.ts"), dir.0.join("dangling.ts")).unwrap();
+    let entry = dir.write("niwaterm.config.ts", "export default { ok: true };\n");
+    let (mut engine, _) = engine();
+    assert_eq!(engine.load(&entry).unwrap().config, json!({ "ok": true }));
+}
+
+#[test]
+fn a_staged_config_is_used_only_after_commit() {
+    let dir = Dir::new("staged");
+    let entry = dir.write("niwaterm.config.ts", "export default { f: () => 1 };\n");
+    let (mut engine, _) = engine();
+    let first = engine.load(&entry).unwrap().config;
+    dir.write("niwaterm.config.ts", "export default { f: () => 2 };\n");
+    let staged = engine.stage(&entry).unwrap().config;
+    assert_eq!(
+        engine.call(fn_id(&first["f"]), &json!([])),
+        Outcome::Done(json!(1))
+    );
+    engine.discard();
+    assert_eq!(
+        engine.call(fn_id(&first["f"]), &json!([])),
+        Outcome::Done(json!(1))
+    );
+    assert!(matches!(
+        engine.call(fn_id(&staged["f"]), &json!([])),
+        Outcome::Failed(_)
+    ));
+    // 捨てた設定の番号は使い回さない
+    let next = engine.stage(&entry).unwrap().config;
+    assert_ne!(fn_id(&next["f"]), fn_id(&staged["f"]));
+    engine.commit();
+    assert_eq!(
+        engine.call(fn_id(&next["f"]), &json!([])),
+        Outcome::Done(json!(2))
+    );
+}

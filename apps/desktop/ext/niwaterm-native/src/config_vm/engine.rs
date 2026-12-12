@@ -137,6 +137,10 @@ impl Drop for Vm {
 
 pub struct Engine {
     vm: Option<Vm>,
+    /// 読み込んで、まだ確定していない設定（`Some(None)`は「設定ファイルが無い」）
+    staged: Option<Option<Vm>>,
+    /// 設定の関数に振る番号。作り直した設定VMどうしで共有する
+    next_function: Rc<Cell<u64>>,
     shared: Rc<Shared>,
     package_entry: PathBuf,
     limits: Limits,
@@ -264,6 +268,8 @@ impl Engine {
     pub fn new(package_entry: PathBuf, limits: Limits) -> Self {
         Self {
             vm: None,
+            staged: None,
+            next_function: Rc::default(),
             shared: Rc::default(),
             package_entry,
             limits,
@@ -291,8 +297,7 @@ impl Engine {
             },
         );
         let ctx = Context::full(&rt).map_err(|e| e.to_string())?;
-        let start = self.vm.as_ref().map_or(1, |vm| vm.functions.next_id());
-        let functions = Rc::new(Functions::with_start(start));
+        let functions = Rc::new(Functions::new(self.next_function.clone()));
         ctx.with(|ctx| -> Result<(), String> {
             caught(&ctx, install_process(&ctx))?;
             caught(&ctx, install_host(&ctx, &self.shared, &functions))?;
@@ -306,12 +311,33 @@ impl Engine {
         })
     }
 
-    /// 設定ファイルを新しいRuntimeで評価し直す。失敗したら前に読めた設定をそのまま残す。
-    /// 成功すると前の設定の関数は呼べなくなる。
-    /// 設定ファイルが無いのは誤りではなく「設定なし」（`null`）で、前の設定も捨てる
+    /// 設定ファイルを新しいRuntimeで評価し直し、すぐ確定する（[`Engine::stage`]＋[`Engine::commit`]）
+    #[cfg(test)]
     pub fn load(&mut self, entry: &Path) -> Result<Loaded, String> {
+        let loaded = self.stage(entry)?;
+        self.commit();
+        Ok(loaded)
+    }
+
+    /// [`Engine::stage`]で読んだ設定へ切り替える。前の設定の関数はもう呼べない
+    pub fn commit(&mut self) {
+        if let Some(staged) = self.staged.take() {
+            self.vm = staged;
+        }
+    }
+
+    /// [`Engine::stage`]で読んだ設定を捨て、前の設定を使い続ける
+    pub fn discard(&mut self) {
+        self.staged = None;
+    }
+
+    /// 設定ファイルを新しいRuntimeで評価する。確定（[`Engine::commit`]）するまでは前の設定のまま。
+    /// 失敗したら前に読めた設定をそのまま残す。
+    /// 設定ファイルが無いのは誤りではなく「設定なし」（`null`）で、確定すると前の設定も捨てる
+    pub fn stage(&mut self, entry: &Path) -> Result<Loaded, String> {
+        self.staged = None;
         if !entry.exists() {
-            self.vm = None;
+            self.staged = Some(None);
             return Ok(Loaded {
                 config: Json::Null,
                 files: Vec::new(),
@@ -347,7 +373,7 @@ impl Engine {
             return Err(timed_out(self.limits.load));
         }
         let config = result?;
-        self.vm = Some(vm);
+        self.staged = Some(Some(vm));
         Ok(Loaded {
             config,
             files: files.take(),

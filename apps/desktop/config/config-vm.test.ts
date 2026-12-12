@@ -51,7 +51,7 @@ test("設定ファイルの値と関数をアプリ側から使える", async ()
   const config = loaded(result);
   expect(config["appearance"]).toEqual({ fontSize: 15 });
   expect(recorded.logs).toEqual(['log: loading {"ok":true}']);
-  expect("files" in result && result.files.some((f) => f.endsWith("part.ts"))).toBe(true);
+  expect(!("error" in result) && result.files.some((f) => f.endsWith("part.ts"))).toBe(true);
 
   const keybindings = config["keybindings"] as (niwa: object) => unknown;
   expect(keybindings(h.niwa)).toBe(null);
@@ -87,5 +87,15 @@ test("読み込めない設定はエラーの文で返る", () => {
   const vm = createConfigVm(fixture("broken"), packageEntry, host({ keybinds: [], logs: [] }));
   const result = vm.load();
   expect("error" in result && result.error).toContain("broken config");
+  vm.dispose();
+});
+
+test("validateで弾いた設定は捨て、前の設定を使い続ける", async () => {
+  const vm = createConfigVm(fixture("async"), packageEntry, host({ keybinds: [], logs: [] }));
+  const first = loaded(vm.load()) as Record<string, () => Promise<unknown>>;
+  const rejected = vm.load(() => "形が違います");
+  expect("error" in rejected && rejected.error).toBe("形が違います");
+  expect("files" in rejected && rejected.files?.length).toBe(1);
+  expect(await first["later"]!()).toBe("later");
   vm.dispose();
 });
