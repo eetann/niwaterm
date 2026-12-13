@@ -435,6 +435,8 @@ export function BoardView(props: BoardViewProps) {
         () => props.app.manager.closeWorkspace(id),
       ),
     setBoardWorktree: (boardId) => dialogs.open({ kind: "setBoardWorktree", boardId }),
+    removeBoardWorktree: (boardId, worktreePath) =>
+      dialogs.open({ kind: "removeBoardWorktree", boardId, worktreePath }),
     applyBoardLayout: (boardId, label, entry) => void confirmApplyLayout(boardId, label, entry),
   };
   return (

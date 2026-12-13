@@ -71,3 +71,34 @@ test("サイドバーの右端の境目をドラッグすると、離したと�
   expect(app.texts()).toContain("width:268");
   expect(app.layout("id:sidebar-resizer")?.width).toBeGreaterThan(0);
 });
+
+test("Boardの右クリックからワークツリーを削除すると、ポップアップでCLIを走らせる", async () => {
+  const app = await open("./fixtures/sidebar.tsx", { width: 900, height: 600, platform: "macos" });
+  await app.wait(50);
+  await app.rightClick("id:sidebar-board >> nth=0");
+  expect(app.shows("text:ワークツリーを削除")).toBe(false);
+  await app.keyboard.press("Escape");
+  await app.rightClick("id:sidebar-board >> nth=0");
+  await app.press("text:ワークツリーを設定");
+  await app.clear("id:board-worktree-input");
+  await app.type("id:board-worktree-input", "/tmp/repo/feature-x");
+  await app.submit("id:board-worktree-input");
+  await app.wait(50);
+  await app.rightClick("id:sidebar-board >> nth=0");
+  await app.press("text:ワークツリーを削除");
+  await app.wait(50);
+  expect(app.shows("text:ワークツリー「feature-x」を削除しますか？")).toBe(true);
+  await app.press("id:remove-worktree-force");
+  await app.press("id:remove-worktree-ok");
+  await app.wait(50);
+  // CLIの名前はアプリ名で変わる（wipはniwa-dev）
+  expect(
+    app
+      .texts()
+      .some(
+        (t) =>
+          t.startsWith("command:/tmp/repo$ niwa") &&
+          t.endsWith(" worktree remove --delete-branch --force --cwd 'feature-x' ."),
+      ),
+  ).toBe(true);
+});

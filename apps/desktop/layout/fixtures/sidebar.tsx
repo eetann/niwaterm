@@ -9,7 +9,15 @@ import { useSidebarToolbar } from "../../ui/sidebar-toolbar";
 import { fakeSession } from "./fake-session";
 
 function App() {
-  const app = createAppState({ createSession: fakeSession, onAllWorkspacesClosed() {} });
+  // ポップアップなどで走らせたコマンド（cwdと一緒に）
+  const lastCommand = signal("none");
+  const app = createAppState({
+    createSession: (opts) => {
+      if (opts.command !== undefined) lastCommand.set(`${opts.cwd ?? ""}$ ${opts.command}`);
+      return fakeSession();
+    },
+    onAllWorkspacesClosed() {},
+  });
   const config = createAppConfig({
     manager: app.manager,
     platform: hostPlatform(),
@@ -27,6 +35,7 @@ function App() {
     <View class="flex-1">
       <Text>{`action:${lastAction()}`}</Text>
       <Text>{`width:${width()}`}</Text>
+      <Text>{`command:${lastCommand()}`}</Text>
       <Text>{`startup:${firstBoard()?.startup?.preset ?? "none"}`}</Text>
       <Text>{`resume:${String(firstBoard()?.resume ?? "default")}`}</Text>
       <BoardView

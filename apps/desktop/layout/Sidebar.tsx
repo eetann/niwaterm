@@ -35,6 +35,8 @@ export interface SidebarActions {
   closeBoard(boardId: string, label: string): void;
   closeWorkspace(workspaceId: string, label: string): void;
   setBoardWorktree(boardId: string): void;
+  /** 紐づくワークツリーを消す（確認と実行は呼ぶ側が行う） */
+  removeBoardWorktree(boardId: string, worktreePath: string): void;
   /** 選んだプリセットを今すぐ適用し、起動時レイアウトにも紐づける（確認は呼ぶ側が取る） */
   applyBoardLayout(boardId: string, label: string, entry: LayoutListEntry): void;
 }
@@ -162,6 +164,9 @@ function BoardRow(
   };
   // プロジェクトローカルのプリセットはBoardのフォーカス中タブのcwdから引くので、開くたびに読む
   const layouts = signal<LayoutListEntry[] | null>(null);
+  // 削除はアクティブなワークスペースのポップアップで走らせるので、ポップアップが開いていると実行できない。
+  // ディレクトリが消えているワークツリーは`git worktree prune`の領分なので出さない
+  const popupBusy = () => Boolean(app.view().popup);
   const loadLayouts = () => {
     layouts.set(null);
     const boardId = board().boardId;
@@ -190,6 +195,22 @@ function BoardRow(
       >
         <MenuText>ワークツリーを設定</MenuText>
       </MenuItem>
+      <If when={board().worktreeMissing ? null : board().worktreePath}>
+        {(path) => (
+          <MenuItem
+            class={MENU_ITEM_CLASS}
+            destructive
+            disabled={popupBusy()}
+            onSelect={() => props.actions.removeBoardWorktree(board().boardId, path())}
+          >
+            <MenuText>
+              {popupBusy()
+                ? "ワークツリーを削除（ポップアップを閉じてから）"
+                : "ワークツリーを削除"}
+            </MenuText>
+          </MenuItem>
+        )}
+      </If>
       <Submenu trigger={<SubmenuTrigger>フェーズ</SubmenuTrigger>}>
         <If when={phases().length === 0 && customPhase() === null}>
           {() => <MenuNote>設定のboard.phasesで候補を定義できます</MenuNote>}
