@@ -1,7 +1,17 @@
 // ウィンドウ左のサイドバー。ワークスペースとBoardの一覧（ブランチ・エージェント状態・フェーズ・ベル）と、
 // 設定のcustomViewsを切り替えて出す。並べる中身の組み立てはコアのbuildSidebarWorkspaceItems。
 
-import { AnimatedValue, computed, signal, Text, View } from "nsh";
+import {
+  AnimatedValue,
+  computed,
+  Scroll,
+  type ScrollRef,
+  signal,
+  Text,
+  untracked,
+  View,
+  type WheelEvent,
+} from "nsh";
 import { ContextMenu, MenuItem, MenuSeparator, Submenu } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { type LayoutListEntry, listResolvedLayouts } from "../../../src/core/layout-presets";
@@ -57,6 +67,9 @@ export interface SidebarProps {
 }
 
 export const DEFAULT_SIDEBAR_WIDTH = 208;
+
+/** マウスのホイール1目盛りで、ビュー切り替えのタブを横へ送る量(pt) */
+const WHEEL_LINE_PX = 24;
 
 function MenuText(props: { children: string }) {
   return <Text class="text-xs text-popover-foreground">{props.children}</Text>;
@@ -420,6 +433,16 @@ function SidebarResizer(props: SidebarProps & { onResize: (width: number) => voi
 
 export function Sidebar(props: SidebarProps) {
   const { app, config } = props;
+  // ビュー切り替えのタブは横に並べてはみ出た分をスクロールする。マウスの縦のホイールでも横へ送る
+  const viewTabs = signal<ScrollRef | null>(null);
+  const viewTabsScroll = signal({ x: 0, max: 0 });
+  const scrollViewTabs = (e: WheelEvent) => {
+    const ref = untracked(viewTabs);
+    if (!ref || Math.abs(e.delta.y) <= Math.abs(e.delta.x)) return;
+    const { x, max } = untracked(viewTabsScroll);
+    const step = e.deltaMode === "lines" ? e.delta.y * WHEEL_LINE_PX : e.delta.y;
+    ref.scrollTo({ x: Math.min(Math.max(0, max), Math.max(0, x + step)), animated: false });
+  };
   // 一覧はタブ変数の変化でも組み直す（ブランチ・エージェント状態）
   const workspaces = computed(
     () => {
@@ -447,22 +470,34 @@ export function Sidebar(props: SidebarProps) {
       <If when={props.toolbar}>{(toolbar) => <SidebarToolbar {...toolbar()} />}</If>
       <If when={views().length > 1}>
         {() => (
-          <View class="h-6 flex-row items-stretch border-b border-sidebar-border">
-            <Each of={views()} key={(v) => v.id}>
-              {(v) => (
-                <View
-                  class={
-                    v().id === props.view()
-                      ? "justify-center border-b-2 border-primary px-2"
-                      : "justify-center px-2"
-                  }
-                  onPress={() => props.onSelectView(v().id)}
-                >
-                  <Text class="text-xs text-sidebar-foreground">{v().name}</Text>
-                </View>
-              )}
-            </Each>
-          </View>
+          <Scroll
+            testID="sidebar-view-tabs"
+            horizontal
+            class="h-6 border-b border-sidebar-border"
+            scrollbar={false}
+            ref={(node) => viewTabs.set(node)}
+            onScroll={(e) =>
+              viewTabsScroll.set({ x: e.offset.x, max: e.contentSize.width - e.size.width })
+            }
+            onWheel={(e) => scrollViewTabs(e)}
+          >
+            <View class="h-full flex-row items-stretch">
+              <Each of={views()} key={(v) => v.id}>
+                {(v) => (
+                  <View
+                    class={
+                      v().id === props.view()
+                        ? "justify-center border-b-2 border-primary px-2"
+                        : "justify-center px-2"
+                    }
+                    onPress={() => props.onSelectView(v().id)}
+                  >
+                    <Text class="text-xs text-sidebar-foreground">{v().name}</Text>
+                  </View>
+                )}
+              </Each>
+            </View>
+          </Scroll>
         )}
       </If>
       <View class="flex-1">
