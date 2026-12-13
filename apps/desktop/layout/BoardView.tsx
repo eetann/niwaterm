@@ -420,6 +420,18 @@ function DividerHandle(props: {
 /** タイルが分割・ズーム・閉じるときに、位置と大きさを動かす時間(ms) */
 const TILE_ANIMATION_MS = 180;
 
+/** 前に描いた木の形の控え。`swap`で新しい形に置き換え、前の形を返す */
+function createShapeMemo() {
+  let last: string | null = null;
+  return {
+    swap(next: string): string | null {
+      const previous = last;
+      last = next;
+      return previous;
+    },
+  };
+}
+
 /** 木の形（分割の向き・比率とタイルのid）。タブの切り替えでは変わらない */
 function shapeOf(node: TileNode | null): string {
   if (!node) return "";
@@ -435,10 +447,28 @@ function shapeOf(node: TileNode | null): string {
  */
 function TileArea(props: TileProps & { tree: () => TileNode | null }) {
   const size = signal({ width: 0, height: 0 });
+  // アニメーションの指定は、タイルの位置を書き換えるより先に済ませる。後から指定すると、新しく出る
+  // タイルにしか効かず、元からあるタイルは新しい位置へ飛ぶ。位置はここから読まれるので、ここで指定する
+  const shown = createShapeMemo();
+  const configureAnimation = (tree: TileNode) => {
+    const current = shapeOf(tree);
+    const previous = shown.swap(current);
+    const animate =
+      previous !== null &&
+      previous !== current &&
+      untracked(props.look).tileAnimation &&
+      !untracked(props.layoutDragging);
+    if (animate) {
+      LayoutAnimation.configureNext(
+        LayoutAnimation.create(TILE_ANIMATION_MS, "easeInEaseOut", "opacity"),
+      );
+    }
+  };
   const rects = computed(() => {
     const tree = props.tree();
     const { width, height } = size();
     if (!tree || width <= 0 || height <= 0) return [];
+    configureAnimation(tree);
     return tileRects(tree, width, height, props.look().tileGap);
   });
   const leaves = computed(() => rects().map((r) => r.leaf), {
@@ -453,22 +483,6 @@ function TileArea(props: TileProps & { tree: () => TileNode | null }) {
     },
     { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) },
   );
-  const shape = computed(() => shapeOf(props.tree()));
-  let previousShape: string | null = null;
-  effect(() => {
-    const current = shape();
-    const animate =
-      previousShape !== null &&
-      previousShape !== current &&
-      props.look().tileAnimation &&
-      !untracked(props.layoutDragging);
-    previousShape = current;
-    if (animate) {
-      LayoutAnimation.configureNext(
-        LayoutAnimation.create(TILE_ANIMATION_MS, "easeInEaseOut", "opacity"),
-      );
-    }
-  });
   return (
     <View
       class="flex-1"
