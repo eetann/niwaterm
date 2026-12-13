@@ -27,7 +27,12 @@ import { BoardView } from "./layout/BoardView";
 import { popupCaptureFiles } from "./terminal/popup-capture-files";
 import { detectShellProfiles } from "./terminal/shell-profiles";
 import { setTerminalColors } from "./terminal/session";
-import { loadPersistedState, savePersistedState } from "./layout/persistence";
+import {
+  loadPersistedState,
+  PERSISTED_BACKUP_FILE,
+  PERSISTED_FILE,
+  savePersistedState,
+} from "./layout/persistence";
 import { themeFromAppearance } from "./theme/app-theme";
 import { backgroundLayerOf } from "./theme/background";
 import { themeRevision } from "./ui/icons";
@@ -127,7 +132,11 @@ function useIpcServer(
  * 起動時レイアウト（restoreMode: "layout"）のBoardをプリセットで組み直す。返り値は済んだか。
  * 済むまでBoardを描かない。描くとタブの大きさが分かってPTYが起動し、プリセットのcommandを取りこぼすため
  */
-function useStartupLayouts(app: AppState, config: AppConfig): () => boolean {
+function useStartupLayouts(
+  app: AppState,
+  config: AppConfig,
+  notify: (options: NiwaNotifyOptions) => void,
+): () => boolean {
   const ready = signal(false);
   const resolved = config.resolved();
   applyStartupLayouts(
@@ -135,13 +144,30 @@ function useStartupLayouts(app: AppState, config: AppConfig): () => boolean {
     resolved.shellProfiles,
     createLayoutSource(resolved.layouts),
     resolved.resume.allow,
-    (error) => console.error(`[layout] ${error.title}: ${error.body}`),
+    (error) => {
+      console.error(`[layout] ${error.title}: ${error.body}`);
+      notify(error);
+    },
   )
-    .catch((err: unknown) =>
-      console.error(`[layout] 起動時レイアウトを適用できませんでした: ${String(err)}`),
-    )
+    .catch((err: unknown) => {
+      console.error(`[layout] 起動時レイアウトを適用できませんでした: ${String(err)}`);
+      notify({ title: "起動時レイアウトを適用できませんでした", body: String(err) });
+    })
     .finally(() => ready.set(true));
   return ready;
+}
+
+/** 設定ファイルをエディタで書くための型定義を設定ディレクトリへ置く。設定の読み込みには関係しない */
+function syncConfigTypes(): void {
+  AppInfo.syncConfigTypes().then(
+    (result) => {
+      if (result === "synced") console.log("[config] 設定ファイル向けの型定義を同期しました");
+      if (result === "missing")
+        console.log("[config] 設定ファイル向けの型定義が同梱されていません");
+    },
+    (err: unknown) =>
+      console.error(`[config] 設定ファイル向けの型定義を同期できませんでした: ${String(err)}`),
+  );
 }
 
 // 設定の記号のキー（`:`など）を、US配列ではなく実際のキーボード配列のキーへ割り当てる
@@ -149,9 +175,6 @@ setLayoutKeystroke((symbol) => AppInfo.keystrokeForChar(symbol));
 
 function App() {
   const persisted = loadPersistedState();
-  if (persisted.kind === "unreadable") {
-    console.error(`[layout] 前回の状態を読めないため、保存を止めます: ${persisted.reason}`);
-  }
   // WorkspaceManagerと設定はお互いを引くので、設定は後から作ってここで受け取る
   let config: AppConfig | null = null;
   const resolved = () => config?.resolved() ?? null;
@@ -225,6 +248,21 @@ function App() {
       activateWindow(app.manager.windowIdOfTab(tabId as TabId));
     },
   });
+  // 復元が普段どおりに進まなかったことは気づいてもらう必要がある。バックアップから拾った場合は
+  // 直前の変更が落ちている可能性があり、読めなかった場合はこの起動のあいだレイアウトを保存しない
+  if (persisted.kind === "restored" && persisted.fromBackup) {
+    console.error(`[layout] 前回の状態をバックアップから復元しました: ${PERSISTED_BACKUP_FILE}`);
+    notifier.send({
+      title: "前回の状態をバックアップから復元しました",
+      body: `${PERSISTED_FILE}が読めなかったため、1世代前の控えから復元しました`,
+    });
+  } else if (persisted.kind === "unreadable") {
+    console.error(`[layout] 前回の状態を読めないため、保存を止めます: ${persisted.reason}`);
+    notifier.send({
+      title: "前回の状態を復元できません",
+      body: `上書きを防ぐため、この起動ではレイアウトを保存しません: ${persisted.reason}`,
+    });
+  }
   const appConfig = createAppConfig({
     manager: app.manager,
     sendNotification: (n) => notifier.send(n),
@@ -245,6 +283,7 @@ function App() {
     }),
   });
   config = appConfig;
+  syncConfigTypes();
   cleanup(appConfig.watch());
   useAppTheme(appConfig);
   const statusBar = useStatusBar(app, appConfig, () => AppInfo.homeDir());
@@ -282,7 +321,7 @@ function App() {
       keys.reset();
     }
   };
-  const ready = useStartupLayouts(app, appConfig);
+  const ready = useStartupLayouts(app, appConfig, (n) => notifier.send(n));
   const appearance = appConfig.appearance;
   // タイトルバーを隠すと、移動はサイドバーのツールバーのドラッグで行う
   const titleBarHidden = () => appearance().titleBar === "hidden";

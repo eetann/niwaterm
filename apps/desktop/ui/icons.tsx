@@ -5,7 +5,7 @@ import { Canvas, Path2D, signal, token } from "nsh";
 import { LUCIDE_ICON_DATA } from "./lucide-icons.generated";
 
 /** lucideの24x24の座標で書いたパス */
-type IconPaths = readonly string[];
+export type IconPaths = readonly string[];
 
 export const X: IconPaths = ["M18 6 6 18", "m6 6 12 12"];
 export const Plus: IconPaths = ["M5 12h14", "M12 5v14"];
@@ -45,7 +45,13 @@ export function lucideIcon(name: string): IconPaths | null {
  */
 export const themeRevision = signal(0);
 
-type ColorToken = "foreground" | "muted-foreground" | "warning" | "info" | "primary";
+type ColorToken =
+  | "foreground"
+  | "muted-foreground"
+  | "warning"
+  | "info"
+  | "primary"
+  | "primary-foreground";
 
 export function Icon(props: {
   icon: IconPaths;

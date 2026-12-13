@@ -5,7 +5,7 @@ import { AppInfo } from "niwaterm-native";
 import { parsePersistedState, type PersistedState } from "../../../src/core/persistence";
 
 export const PERSISTED_FILE = "workspaces.json";
-const BACKUP_FILE = `${PERSISTED_FILE}.bak`;
+export const PERSISTED_BACKUP_FILE = `${PERSISTED_FILE}.bak`;
 
 /** 状態ファイルの読み書きの口（テストで差し替える） */
 export interface StateFiles {
@@ -49,7 +49,7 @@ function readOne(files: StateFiles, name: string): ReadResult {
 export function loadPersistedState(files: StateFiles = nativeStateFiles): LoadResult {
   const primary = readOne(files, PERSISTED_FILE);
   if (primary.kind === "ok") return { kind: "restored", state: primary.state, fromBackup: false };
-  const backup = readOne(files, BACKUP_FILE);
+  const backup = readOne(files, PERSISTED_BACKUP_FILE);
   if (backup.kind === "ok") return { kind: "restored", state: backup.state, fromBackup: true };
   if (primary.kind === "broken") return { kind: "unreadable", reason: primary.reason };
   if (backup.kind === "broken") return { kind: "unreadable", reason: backup.reason };

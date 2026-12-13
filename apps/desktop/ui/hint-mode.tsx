@@ -61,17 +61,46 @@ export function backspaceHint(): void {
   else typed.set(current.slice(0, -1));
 }
 
+/** 修飾キーと組み合わせたらヒントを抜けるキー。nshは割り当てたキーしか知らせないので、打ちそうなものを並べる */
+const EXIT_BASE_KEYS = [
+  ..."abcdefghijklmnopqrstuvwxyz0123456789",
+  ..."[]\\;',./`",
+  "minus",
+  "plus",
+  "enter",
+  "tab",
+  "space",
+  "up",
+  "down",
+  "left",
+  "right",
+];
+const EXIT_MODIFIERS = ["ctrl", "alt", "cmd"];
+/** 修飾キー無しでもヒントを抜ける、文字を打たないキー */
+const EXIT_NAMED_KEYS = ["enter", "tab", "space", "up", "down", "left", "right"];
+
 /**
  * ヒント中だけ、ラベルの文字・Esc・Backspaceを割り当てる。ラベルに使わない文字は
- * 割り当てないので、打っても何も起きない（端末へも送らない。BoardViewがヒント中は入力を止める）
+ * 割り当てないので、打っても何も起きない（端末へも送らない。BoardViewがヒント中は入力を止める）。
+ * 修飾キー付きの打鍵と文字を打たないキーは絞り込みではないので、ヒントを抜ける。
+ * その打鍵自体は捨てる（prefixキーなどが意図せず二重に効くのを避けるため）
  */
 export function bindHintKeys(): () => void {
   const offs: (() => void)[] = [];
-  const bind = (keystroke: string, fn: () => void) =>
-    offs.push(keymap.bind(keystroke, fn, { when: "always", overFocused: true }));
+  const bind = (keystroke: string, fn: () => void) => {
+    try {
+      offs.push(keymap.bind(keystroke, fn, { when: "always", overFocused: true }));
+    } catch {
+      // OSが持っていて割り当てられないキー（macOSのCmd+Q等）は、そのまま本来の操作に任せる
+    }
+  };
   for (const ch of HINT_CHARS) bind(ch, () => typeHint(ch));
   bind("escape", exitHints);
   bind("backspace", backspaceHint);
+  for (const key of EXIT_NAMED_KEYS) bind(key, exitHints);
+  for (const mod of EXIT_MODIFIERS) {
+    for (const key of EXIT_BASE_KEYS) bind(`${mod}+${key}`, exitHints);
+  }
   return () => {
     for (const off of offs) off();
   };

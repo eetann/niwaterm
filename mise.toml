@@ -649,6 +649,12 @@ mkdir -p "$CONFIG_PACKAGE"
 for f in packages/config/src/*.ts; do
   case "$f" in *.test.ts) ;; *) cp "$f" "$CONFIG_PACKAGE/" ;; esac
 done
+# 設定ファイルをエディタで書くための型定義。アプリが起動時に設定ディレクトリの.niwaterm-types/へ同期する。
+# 中身はOSに依らないので、WSLでもWSL側で作ってWindows側のパッケージへ写す
+bun scripts/build-config-types.ts || exit $?
+CONFIG_TYPES="$(dirname "$CONFIG_PACKAGE")/niwaterm-config-types"
+mkdir -p "$CONFIG_TYPES"
+cp -RL .config-types-build/. "$CONFIG_TYPES/"
 # nshは署名まで済ませた.appを出すので、後からファイルを足すと署名の封印が崩れる
 # （codesign --verifyが落ちる）。nshと同じアドホック署名で掛け直す
 if [ "$(uname)" = "Darwin" ]; then

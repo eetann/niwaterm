@@ -37,6 +37,7 @@ import { inCopyMode, TerminalBadges } from "../ui/copy-mode-badge";
 import { copiedNotice, copyToClipboard } from "../terminal/clipboard";
 import { HintLabel, hintActive } from "../ui/hint-mode";
 import { HoverButtons } from "../ui/hover-buttons";
+import { NoBoard } from "../ui/no-board";
 import {
   BrowserLayer,
   BrowserSlot,
@@ -209,6 +210,10 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
       newTabShortcut={() => {
         const keybindings = props.config?.resolved().keybindings;
         return keybindings ? shortcutLabelForAction(keybindings, "new-tab") : undefined;
+      }}
+      newBrowserTabShortcut={() => {
+        const keybindings = props.config?.resolved().keybindings;
+        return keybindings ? shortcutLabelForAction(keybindings, "new-browser-tab") : undefined;
       }}
       onRename={(tabId, current) => props.onRename(tabId, current)}
       onRefocus={() => props.onRefocus()}
@@ -714,6 +719,14 @@ export function BoardView(props: BoardViewProps) {
       entry.projectRoot ? "信頼して適用" : "適用",
     );
   };
+  const noBoard = () => {
+    const v = props.app.view();
+    return v.workspaces.find((w) => w.workspaceId === v.activeWorkspaceId)?.boards.length === 0;
+  };
+  const newBoardShortcut = () => {
+    const keybindings = props.config?.resolved().keybindings;
+    return keybindings ? shortcutLabelForAction(keybindings, "new-board") : undefined;
+  };
   const controlsOverBoard = () => {
     const toolbar = props.sidebarToolbar;
     if (!toolbar?.windowDrag()) return false;
@@ -784,6 +797,19 @@ export function BoardView(props: BoardViewProps) {
             )}
           </Each>
           <TileArea {...tileProps} tree={tree} />
+          <If when={noBoard()}>
+            {() => (
+              <View class="absolute inset-0">
+                <NoBoard
+                  newBoardShortcut={newBoardShortcut()}
+                  onNewBoard={() => {
+                    props.app.manager.newBoard(props.app.view().activeWorkspaceId);
+                    refocus();
+                  }}
+                />
+              </View>
+            )}
+          </If>
           <If when={props.config}>
             {(config) => (
               <BrowserLayer

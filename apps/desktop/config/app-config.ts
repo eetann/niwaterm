@@ -13,6 +13,7 @@ import {
 } from "../../../src/core/command-templates";
 import {
   type ConfigHost,
+  decideConfigLoadOutcome,
   type ResolvedConfig,
   resolveConfig,
 } from "../../../src/core/config-resolve";
@@ -96,6 +97,9 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
     },
   };
   const rememberedValues = options.rememberedValues ?? createMemoryRememberedValuesStore();
+  const notify =
+    options.sendNotification ??
+    ((n: NiwaNotifyOptions) => console.log(`[notify] ${n.title ?? ""}: ${n.body ?? ""}`));
   // 設定VMが`niwa.*`を呼ぶ先。解決のたびに作り直されるniwaへ差し替える
   const vmHost = {
     niwa: {} as object,
@@ -120,9 +124,7 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
         runShell: runShellCommand,
         now: () => Date.now(),
         getShellRunEnv: options.getShellRunEnv,
-        sendNotification:
-          options.sendNotification ??
-          ((n) => console.log(`[notify] ${n.title ?? ""}: ${n.body ?? ""}`)),
+        sendNotification: notify,
         // 設定ファイルは変更を見張って読み直すので、明示の読み直しは要らない
         reloadConfig: async () => {},
         openLinkExternal: (url) => void openUrl(url),
@@ -171,6 +173,20 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
 
   let loadError: string | null = null;
   let loaded = false;
+  /** 設定ファイルを一度でも適用できたか。読めなかった知らせの文面（前の設定のままか、既定値か）を分ける */
+  let applied = false;
+  const configFile = `${options.configDir}/niwaterm.config.ts`;
+  // 読み込みの結果をconsoleへ出すだけでは気づけないため、読めなくなったとき・直ったときに通知する
+  const reportLoad = (error: string | null) => {
+    const outcome = decideConfigLoadOutcome({
+      configFile,
+      loadError: error,
+      previousError: loadError,
+      alreadyApplied: applied,
+    });
+    loadError = error;
+    if (outcome.notification) notify(outcome.notification);
+  };
 
   return {
     resolved,
@@ -184,7 +200,7 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
     summary: () => {
       const r = resolved();
       return buildConfigSummary({
-        configFile: `${options.configDir}/niwaterm.config.ts`,
+        configFile,
         configFileLoaded: loaded,
         loadError,
         diagnostics: r.diagnostics,
@@ -215,18 +231,26 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
         return () => {};
       }
       const watching = watchUserConfig({
-        entry: `${options.configDir}/niwaterm.config.ts`,
+        entry: configFile,
         packageEntry: options.packageEntry,
         host: vmHost,
         onLoad: (config) => {
+          try {
+            apply(config);
+          } catch (err) {
+            // 設定の中身ではなく解決の処理自体の不具合。前に読めた設定のままにする
+            console.error(`[config] 設定を適用できませんでした: ${String(err)}`);
+            notify({ title: "設定の再読み込みに失敗しました", body: String(err) });
+            return;
+          }
           loaded = config !== null;
-          loadError = null;
-          apply(config);
+          if (loaded) applied = true;
+          reportLoad(null);
         },
         onError: (message) => {
           // 読めなかったときは前に読めた設定を使い続ける
-          loadError = message;
           console.error(`[config] 設定ファイルを読めませんでした: ${message}`);
+          reportLoad(message);
         },
       });
       reloadNow = watching.reload;

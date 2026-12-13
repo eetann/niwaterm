@@ -2,7 +2,7 @@
 // 新しいタブ（シェルの選択）を置く。
 
 import { AnimatedValue, type Point, signal, Text, View } from "nsh";
-import { ContextMenu, MenuButton, MenuItem } from "nsh/base";
+import { ContextMenu, Menu, MenuItem } from "nsh/base";
 import type { ShellProfile } from "@niwaterm/config";
 import { resolveShellProfileCommand } from "../../../src/core/shell-profiles";
 import type { TabId, TileLeaf } from "../../../src/core/tile-layout";
@@ -19,6 +19,8 @@ export interface TabBarProps {
   browserUrl?: () => string;
   /** 新しいタブを開くキー（`Ctrl+B C`）。ツールチップに添える */
   newTabShortcut?: () => string | undefined;
+  /** 新しいブラウザタブを開くキー。タブの種類メニューの「ブラウザ」に添える */
+  newBrowserTabShortcut?: () => string | undefined;
   /** タブの名前を変える入力欄を開く */
   onRename(tabId: TabId, current: string): void;
   /** メニューを閉じた後などに、フォーカス中のタイルの端末へ入力を戻す */
@@ -34,10 +36,8 @@ export interface TabBarProps {
 
 const MENU_CLASS = "min-w-40 rounded-md border border-border bg-popover p-1 shadow-md";
 const MENU_ITEM_CLASS = "cursor-pointer rounded-sm px-2 py-1 hover:bg-accent";
-/** シェルの選択メニューの「既定のシェル」の項目 */
-const DEFAULT_SHELL_ID = "";
-/** シェルの選択メニューの「ブラウザ」の項目。シェルプロファイルのidと重ならない */
-const BROWSER_ID = " browser";
+const MENU_ROW_CLASS =
+  "cursor-pointer flex-row items-center gap-4 rounded-sm px-2 py-1 hover:bg-accent focus:bg-accent";
 
 function TabItem(props: TabBarProps & { tabId: TabId }) {
   const { app, tile, tabId } = props;
@@ -137,25 +137,45 @@ export function TabBar(props: TabBarProps) {
       >
         <Icon icon={Plus} color="muted-foreground" />
       </View>
-      <MenuButton
-        class={`${ICON_BUTTON_CLASS} self-center`}
-        accessibilityLabel="タブの種類を選択"
-        tooltip={<Hint label="タブの種類を選択" />}
-        items={[
-          { id: DEFAULT_SHELL_ID, label: "デフォルト" },
-          ...props.shellProfiles().map((p) => ({ id: p.id, label: p.name })),
-          ...(props.browserUrl ? [{ id: BROWSER_ID, label: "ブラウザ" }] : []),
-        ]}
-        onSelect={(e) => {
-          if (e.id === BROWSER_ID) {
-            if (props.browserUrl) app.manager.newBrowserTab(tile.id, props.browserUrl());
-            return;
-          }
-          newTab(e.id === DEFAULT_SHELL_ID ? undefined : e.id);
-        }}
+      <Menu
+        popupClass={MENU_CLASS}
+        onClose={() => props.onRefocus()}
+        trigger={
+          <View
+            class={`${ICON_BUTTON_CLASS} self-center`}
+            accessibilityLabel="タブの種類を選択"
+            tooltip={<Hint label="タブの種類を選択" />}
+          >
+            <Icon icon={ChevronDown} color="muted-foreground" />
+          </View>
+        }
       >
-        <Icon icon={ChevronDown} color="muted-foreground" />
-      </MenuButton>
+        <MenuItem class={MENU_ROW_CLASS} onSelect={() => newTab()}>
+          <Text class="text-xs text-popover-foreground">デフォルト</Text>
+        </MenuItem>
+        <Each of={props.shellProfiles()} key={(p) => p.id}>
+          {(profile) => (
+            <MenuItem class={MENU_ROW_CLASS} onSelect={() => newTab(profile().id)}>
+              <Text class="text-xs text-popover-foreground">{profile().name}</Text>
+            </MenuItem>
+          )}
+        </Each>
+        <If when={props.browserUrl !== undefined}>
+          {() => (
+            <MenuItem
+              class={MENU_ROW_CLASS}
+              onSelect={() => {
+                if (props.browserUrl) app.manager.newBrowserTab(tile.id, props.browserUrl());
+              }}
+            >
+              <Text class="flex-1 text-xs text-popover-foreground">ブラウザ</Text>
+              <If when={props.newBrowserTabShortcut?.()}>
+                {(shortcut) => <Text class="text-xs text-muted-foreground">{shortcut()}</Text>}
+              </If>
+            </MenuItem>
+          )}
+        </If>
+      </Menu>
     </View>
   );
 }

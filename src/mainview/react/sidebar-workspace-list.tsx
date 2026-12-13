@@ -33,8 +33,10 @@ import type { LayoutListEntry } from "../../core/layout-presets";
 import type { BoardId } from "../../core/workspace";
 import type { WorkspaceId } from "../../core/workspace-manager";
 import {
-  type SidebarBoardAgentInfo,
+  boardStartupLabel,
+  boardStateRows,
   type SidebarBoardItem,
+  type SidebarBoardStateRow,
   type SidebarBoardStatusLine,
   type SidebarDropPosition,
   sidebarDropIndex,
@@ -134,67 +136,34 @@ function dropPositionAt(e: React.DragEvent<HTMLElement>): SidebarDropPosition {
 
 type EditingTarget = { kind: "board"; id: BoardId } | { kind: "workspace"; id: WorkspaceId };
 
-/** Board行のツールチップ・アイコンのaria-label。`niwa list`の[startup:]/[preset:]表示と対応させる */
-function startupLabel(startup: NonNullable<SidebarBoardItem["startup"]>): string {
-  return startup.restoreMode === "layout"
-    ? `起動時レイアウト: ${startup.preset}`
-    : `プリセット: ${startup.preset}（起動時は骨格を復元）`;
-}
-
 /**
  * Board行のツールチップが出るまでの待ち時間。行は大きく、サイドバーを横切るだけで次々に開いてしまうため、
  * ボタン類（待ち時間なし）と違って少し留まったときだけ出す
  */
 const BOARD_TOOLTIP_DELAY_MS = 500;
 
-const AGENT_STATUS_LABELS: Record<SidebarBoardAgentInfo["status"], string> = {
-  idle: "待機中",
-  working: "作業中",
-  blocked: "入力待ち",
-};
-
-/** Board行のツールチップに1行ずつ並べる状態。何も無ければ空配列（ツールチップを出さない） */
-function boardStateRows(board: SidebarBoardItem): { key: string; icon: ReactNode; text: string }[] {
+/** Board行のツールチップの1行に添えるアイコン */
+function boardStateIcon(board: SidebarBoardItem, kind: SidebarBoardStateRow["kind"]): ReactNode {
   const iconClass = "mt-0.5 size-3 shrink-0";
-  const rows: { key: string; icon: ReactNode; text: string }[] = [];
-  if (board.phase) {
-    rows.push({
-      key: "phase",
-      icon: (
+  switch (kind) {
+    case "phase":
+      return (
         <span
           className="mt-1 size-2 shrink-0 rounded-full"
-          style={{ backgroundColor: board.phase.color ?? "var(--ui-accent)" }}
+          style={{ backgroundColor: board.phase?.color ?? "var(--ui-accent)" }}
         />
-      ),
-      text: `フェーズ: ${board.phase.label}`,
-    });
+      );
+    case "agent":
+      return <Bot className={iconClass} />;
+    case "bell":
+      return <Bell className={iconClass} />;
+    case "zoomed":
+      return <Maximize2 className={iconClass} />;
+    case "startup":
+      return <LayoutTemplate className={iconClass} />;
+    case "worktree":
+      return <FolderX className={iconClass} />;
   }
-  if (board.agent) {
-    rows.push({
-      key: "agent",
-      icon: <Bot className={iconClass} />,
-      text: `${board.agent.agent}: ${AGENT_STATUS_LABELS[board.agent.status]}`,
-    });
-  }
-  if (board.bell) rows.push({ key: "bell", icon: <Bell className={iconClass} />, text: "ベル" });
-  if (board.zoomed) {
-    rows.push({ key: "zoomed", icon: <Maximize2 className={iconClass} />, text: "ズーム中" });
-  }
-  if (board.startup) {
-    rows.push({
-      key: "startup",
-      icon: <LayoutTemplate className={iconClass} />,
-      text: startupLabel(board.startup),
-    });
-  }
-  if (board.worktreeMissing) {
-    rows.push({
-      key: "worktree",
-      icon: <FolderX className={iconClass} />,
-      text: `ワークツリーが見つかりません: ${board.worktreePath}`,
-    });
-  }
-  return rows;
 }
 
 function loadCollapsedIds<T extends string>(storageKey: string): Set<T> {
@@ -755,7 +724,7 @@ export function SidebarWorkspaceList({
                   </span>
                   {board.startup && (
                     <LayoutTemplate
-                      aria-label={startupLabel(board.startup)}
+                      aria-label={boardStartupLabel(board.startup)}
                       className={cn(
                         "size-3 shrink-0",
                         // 起動時に組み直すBoardだけ色を付ける。プリセット名を覚えているだけの
@@ -801,8 +770,8 @@ export function SidebarWorkspaceList({
               className="pointer-events-none flex max-w-80 flex-col gap-1 text-left"
             >
               {stateRows.map((row) => (
-                <div key={row.key} className="flex items-start gap-1.5">
-                  {row.icon}
+                <div key={row.kind} className="flex items-start gap-1.5">
+                  {boardStateIcon(board, row.kind)}
                   <span className="min-w-0 [overflow-wrap:anywhere]">{row.text}</span>
                 </div>
               ))}

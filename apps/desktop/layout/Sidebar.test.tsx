@@ -186,3 +186,76 @@ test("ズーム中・起動時レイアウトに紐づけたBoardにはアイコ
   expect(app.count("id:sidebar-board-startup")).toBe(1);
   expect(app.count("id:sidebar-workspace-separator")).toBe(1);
 });
+
+test("ワークスペースの見出しのメニューから新しいワークスペースを作れ、最後の1つは削除できない", async () => {
+  const app = await open("./fixtures/sidebar.tsx", { width: 900, height: 600, platform: "macos" });
+  await app.wait(50);
+  await app.rightClick("id:sidebar-workspace");
+  expect(app.enabled("text:ワークスペースを削除")).toBe(false);
+  await app.press("text:新しいワークスペース");
+  await app.wait(50);
+  expect(app.count("id:sidebar-workspace")).toBe(2);
+  await app.rightClick("id:sidebar-workspace >> nth=0");
+  expect(app.enabled("text:ワークスペースを削除")).toBe(true);
+});
+
+test("ワークスペースが1つだけのとき、最後のBoardは削除できない", async () => {
+  const app = await open("./fixtures/sidebar.tsx", { width: 900, height: 600, platform: "macos" });
+  await app.wait(50);
+  await app.rightClick("id:sidebar-board >> nth=0");
+  await app.press("text:Boardを削除");
+  await app.press("id:confirm-ok");
+  await app.wait(50);
+  expect(app.count("id:sidebar-board")).toBe(1);
+  await app.rightClick("id:sidebar-board");
+  expect(app.enabled("text:Boardを削除")).toBe(false);
+});
+
+test("Boardを全部閉じたワークスペースには「Boardがありません」が出て、ボタンで作り直せる", async () => {
+  const app = await open("./fixtures/sidebar.tsx", { width: 900, height: 600, platform: "macos" });
+  await app.wait(50);
+  await app.rightClick("id:sidebar-workspace");
+  await app.press("text:新しいワークスペース");
+  await app.wait(50);
+  expect(app.count("id:no-board")).toBe(0);
+  // 新しいワークスペースのBoardは1つだけ。他にワークスペースがあるので閉じられる
+  await app.rightClick("id:sidebar-board >> nth=2");
+  await app.press("text:Boardを削除");
+  await app.press("id:confirm-ok");
+  await app.wait(50);
+  expect(app.count("id:no-board")).toBe(1);
+  await app.press("id:no-board-new");
+  await app.wait(50);
+  expect(app.count("id:no-board")).toBe(0);
+  expect(app.count("id:sidebar-board")).toBe(3);
+});
+
+test("Boardの行・ワークスペースの見出しをダブルクリックすると名前の入力欄が開く", async () => {
+  const app = await open("./fixtures/sidebar.tsx", { width: 900, height: 600 });
+  await app.wait(50);
+  await app.press("id:sidebar-board >> nth=0");
+  await app.press("id:sidebar-board >> nth=0");
+  await app.wait(50);
+  expect(app.count("id:rename-board-input")).toBe(1);
+  await app.press("id:prompt-cancel");
+  await app.wait(50);
+  await app.press("id:sidebar-workspace");
+  await app.press("id:sidebar-workspace");
+  await app.wait(50);
+  expect(app.count("id:rename-workspace-input")).toBe(1);
+});
+
+test("タブの種類のメニューのブラウザに、割り当てたキーが添えてある", async () => {
+  const app = await open("./fixtures/sidebar.tsx", {
+    width: 900,
+    height: 600,
+    platform: "windows",
+  });
+  await app.wait(50);
+  await app.hover("id:tab-bar-reveal-edge >> nth=0");
+  await app.wait(150);
+  await app.press("label:タブの種類を選択");
+  await app.wait(50);
+  expect(app.shows("text:ブラウザ")).toBe(true);
+  expect(app.shows("text:Ctrl+B Shift+T")).toBe(true);
+});

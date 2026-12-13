@@ -4,6 +4,7 @@
 import {
   AnimatedValue,
   computed,
+  type PressEvent,
   Scroll,
   type ScrollRef,
   signal,
@@ -12,13 +13,15 @@ import {
   View,
   type WheelEvent,
 } from "nsh";
-import { ContextMenu, MenuItem, MenuSeparator, Submenu } from "nsh/base";
+import { ContextMenu, MenuItem, MenuSeparator, Submenu, Tooltip } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { type LayoutListEntry, listResolvedLayouts } from "../../../src/core/layout-presets";
 import {
   agentStatusBadgeLabel,
+  boardStateRows,
   buildSidebarWorkspaceItems,
   type SidebarBoardItem,
+  type SidebarBoardStateRow,
   type SidebarBoardStatusLine,
   type SidebarWorkspaceItem,
 } from "../../../src/core/sidebar-props";
@@ -34,6 +37,7 @@ import {
   ChevronRight,
   CircleQuestionMark,
   Icon,
+  type IconPaths,
   lucideIcon,
 } from "../ui/icons";
 import { SidebarToolbar, type SidebarToolbarProps } from "../ui/sidebar-toolbar";
@@ -286,6 +290,56 @@ function agentDotClass(board: SidebarBoardItem): string {
   return "bg-muted-foreground/30";
 }
 
+const TOOLTIP_CLASS =
+  "max-w-80 gap-1 rounded-md border border-border bg-popover px-2 py-1 shadow-md";
+
+const STATE_ICONS: Record<Exclude<SidebarBoardStateRow["kind"], "phase">, IconPaths> = {
+  agent: BOT,
+  bell: Bell,
+  zoomed: MAXIMIZE_2,
+  startup: LAYOUT_TEMPLATE,
+  worktree: FOLDER_X,
+};
+
+/** Board行のツールチップ。アイコンだけでは読み取りにくい状態を文で並べる */
+function BoardStateTooltip(props: { board: SidebarBoardItem; rows: SidebarBoardStateRow[] }) {
+  // 上下に出すと隣のBoard行へ移るマウスの進路を塞ぐため、右（タイル側）へ出す
+  return (
+    <Tooltip class={TOOLTIP_CLASS} placement="right" align="start">
+      <Each of={props.rows} key={(row) => row.kind}>
+        {(row) => (
+          <View class="flex-row items-start gap-1.5">
+            <View class="size-3 items-center justify-center pt-0.5">
+              {row().kind === "phase" ? (
+                <View
+                  class="size-2 rounded-full bg-accent"
+                  style={
+                    props.board.phase?.color
+                      ? { backgroundColor: props.board.phase.color }
+                      : undefined
+                  }
+                />
+              ) : (
+                <Icon
+                  icon={STATE_ICONS[row().kind as keyof typeof STATE_ICONS]}
+                  color="muted-foreground"
+                  size={12}
+                />
+              )}
+            </View>
+            <Text class="flex-1 text-xs text-popover-foreground">{row().text}</Text>
+          </View>
+        )}
+      </Each>
+    </Tooltip>
+  );
+}
+
+/** 押したのがダブルクリックか（PressEventを渡さないバックエンドでは常にfalse） */
+function isDoubleClick(e: PressEvent | undefined): boolean {
+  return (e?.clickCount ?? 0) >= 2;
+}
+
 function BoardRow(
   props: SectionProps & { board: () => SidebarBoardItem; guide: () => "before" | "after" | null },
 ) {
@@ -324,7 +378,15 @@ function BoardRow(
           ? "cursor-pointer gap-0.5 rounded-md bg-sidebar-accent px-1.5 py-1"
           : "cursor-pointer gap-0.5 rounded-md px-1.5 py-1 hover:bg-sidebar-accent"
       }
-      onPress={() => {
+      tooltip={(() => {
+        const rows = boardStateRows(board());
+        return rows.length > 0 ? <BoardStateTooltip board={board()} rows={rows} /> : undefined;
+      })()}
+      onPress={(e) => {
+        if (isDoubleClick(e)) {
+          props.actions.renameBoard(board().boardId, board().label);
+          return;
+        }
         app.manager.switchWorkspace(workspace().workspaceId);
         app.manager.switchBoard(board().boardId);
       }}
@@ -397,6 +459,9 @@ function BoardRow(
   // 削除はアクティブなワークスペースのポップアップで走らせるので、ポップアップが開いていると実行できない。
   // ディレクトリが消えているワークツリーは`git worktree prune`の領分なので出さない
   const popupBusy = () => Boolean(app.view().popup);
+  // 最後の1つでも、他にワークスペースがあればBoard 0個の状態で残せる。
+  // ワークスペースも1つだけなら閉じるとウィンドウごと畳むことになるため閉じさせない
+  const canClose = () => workspace().boards.length > 1 || props.order().length > 1;
   const loadLayouts = () => {
     layouts.set(null);
     const boardId = board().boardId;
@@ -566,6 +631,7 @@ function BoardRow(
         <MenuItem
           class={MENU_ITEM_CLASS}
           destructive
+          disabled={!canClose()}
           onSelect={() => props.actions.closeBoard(board().boardId, board().label)}
         >
           <MenuText>Boardを削除</MenuText>
@@ -634,7 +700,13 @@ function WorkspaceSection(props: SectionProps) {
           app.manager.moveWorkspace(workspace().workspaceId, target.index);
         }
       }}
-      onPress={() => app.manager.switchWorkspace(workspace().workspaceId)}
+      onPress={(e) => {
+        if (isDoubleClick(e)) {
+          props.actions.renameWorkspace(workspace().workspaceId, workspace().label);
+          return;
+        }
+        app.manager.switchWorkspace(workspace().workspaceId);
+      }}
     >
       <View
         testID="sidebar-workspace-toggle"
@@ -682,6 +754,10 @@ function WorkspaceSection(props: SectionProps) {
         >
           <MenuText>Boardを追加</MenuText>
         </MenuItem>
+        <MenuItem class={MENU_ITEM_CLASS} onSelect={() => app.manager.newWorkspace()}>
+          <MenuText>新しいワークスペース</MenuText>
+        </MenuItem>
+        <MenuSeparator class={MENU_SEPARATOR_CLASS} />
         <MenuItem
           class={MENU_ITEM_CLASS}
           onSelect={() => props.actions.renameWorkspace(workspace().workspaceId, workspace().label)}
@@ -691,6 +767,8 @@ function WorkspaceSection(props: SectionProps) {
         <MenuItem
           class={MENU_ITEM_CLASS}
           destructive
+          // 最後の1つを閉じるとウィンドウごと畳むことになるため閉じさせない
+          disabled={props.order().length === 1}
           onSelect={() => props.actions.closeWorkspace(workspace().workspaceId, workspace().label)}
         >
           <MenuText>ワークスペースを削除</MenuText>
@@ -711,6 +789,15 @@ function WorkspaceSection(props: SectionProps) {
               {(popup) => (
                 <View
                   class="cursor-pointer rounded-md px-1.5 py-1 hover:bg-sidebar-accent"
+                  tooltip={
+                    popup().visible ? undefined : (
+                      <Tooltip class={TOOLTIP_CLASS}>
+                        <Text class="text-xs text-popover-foreground">
+                          最小化中のポップアップ（クリックで再表示）
+                        </Text>
+                      </Tooltip>
+                    )
+                  }
                   onPress={() => {
                     app.manager.switchWorkspace(workspace().workspaceId);
                     if (!popup().visible) app.manager.togglePopupVisibility();

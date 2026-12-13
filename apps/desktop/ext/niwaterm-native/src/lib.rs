@@ -1,6 +1,7 @@
 //! niwatermのRust拡張。`App.tsx`が`niwaterm-native`からimportするものを登録する。
 //! TypeScriptの型定義は`.nsh/types/niwaterm-native.d.ts`へ生成される
 
+mod config_types;
 mod config_vm;
 mod ipc_server;
 mod keyboard_layout;
@@ -127,5 +128,28 @@ impl AppInfo {
     /// 設定ファイルの`@niwaterm/config`として読ませるファイル（アプリが持つ版）。見つからなければnull。
     pub fn config_package_entry() -> Option<String> {
         config_vm::config_package_entry().map(|p| p.to_string_lossy().into_owned())
+    }
+
+    /// 設定ファイル向けの型定義を設定ディレクトリの`.niwaterm-types/`へ同期する。
+    /// 同期したら"synced"、要らなければ"unchanged"、アプリが型定義を持っていなければ"missing"。
+    /// 型定義は数MBあるので、起動を待たせないよう別スレッドで写す
+    pub async fn sync_config_types() -> Result<String, String> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        std::thread::spawn(move || {
+            let result = match config_types::build_dir() {
+                None => Ok("missing".to_owned()),
+                Some(build_dir) => {
+                    let config_dir = paths::with_process_env(paths::config_dir);
+                    match config_types::sync(&config_dir, &build_dir) {
+                        Ok(true) => Ok("synced".to_owned()),
+                        Ok(false) => Ok("unchanged".to_owned()),
+                        Err(e) => Err(format!("{}: {e}", build_dir.display())),
+                    }
+                }
+            };
+            let _ = tx.send(result);
+        });
+        rx.await
+            .unwrap_or_else(|_| Err("the sync was abandoned".to_owned()))
     }
 }

@@ -4,6 +4,7 @@ import type { TileLeaf, TileNode, TileSplit } from "./tile-layout";
 import type { BoardStatusEntry, WorkspaceListEntry } from "./workspace-manager";
 import {
   agentStatusBadgeLabel,
+  boardStateRows,
   buildSidebarWorkspaceItems,
   type SidebarBoardItem,
   sidebarDropIndex,
@@ -817,5 +818,47 @@ describe("Board行のベル", () => {
     const workspaces = [workspace("ws-1", [board("board-1", leaf("tile-1", ["tab-1"], "tab-1"))])];
 
     expect(buildSidebarWorkspaceItems(workspaces, "ws-1")[0]?.boards[0]?.bell).toBe(false);
+  });
+});
+
+describe("boardStateRows", () => {
+  const plain: SidebarBoardItem = {
+    boardId: "board-1",
+    label: "Board 1",
+    active: false,
+    statusItems: [],
+    agent: null,
+    zoomed: false,
+    bell: false,
+    startup: null,
+    worktreePath: null,
+    worktreeMissing: false,
+    phase: null,
+    resume: null,
+  };
+
+  test("何も無いBoardにはツールチップの行を出さない", () => {
+    expect(boardStateRows(plain)).toEqual([]);
+  });
+
+  test("状態をフェーズ・エージェント・ベル・ズーム・起動時レイアウト・ワークツリーの順に並べる", () => {
+    const rows = boardStateRows({
+      ...plain,
+      phase: { value: "review", label: "レビュー", color: null },
+      agent: { agent: "claude", status: "blocked", statusText: null },
+      bell: true,
+      zoomed: true,
+      startup: { preset: "dev", restoreMode: "restore", projectRoot: null },
+      worktreePath: "/tmp/gone",
+      worktreeMissing: true,
+    });
+    expect(rows).toEqual([
+      { kind: "phase", text: "フェーズ: レビュー" },
+      { kind: "agent", text: "claude: 入力待ち" },
+      { kind: "bell", text: "ベル" },
+      { kind: "zoomed", text: "ズーム中" },
+      { kind: "startup", text: "プリセット: dev（起動時は骨格を復元）" },
+      { kind: "worktree", text: "ワークツリーが見つかりません: /tmp/gone" },
+    ]);
   });
 });

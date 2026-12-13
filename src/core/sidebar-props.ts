@@ -130,6 +130,44 @@ export function agentStatusBadgeLabel(status: AgentStatus): string | null {
   }
 }
 
+/** Board行のツールチップ・起動時レイアウトのアイコンの説明。`niwa list`の[startup:]/[preset:]表示と対応させる */
+export function boardStartupLabel(startup: SidebarBoardStartupInfo): string {
+  return startup.restoreMode === "layout"
+    ? `起動時レイアウト: ${startup.preset}`
+    : `プリセット: ${startup.preset}（起動時は骨格を復元）`;
+}
+
+const AGENT_STATUS_LABELS: Record<AgentStatus, string> = {
+  idle: "待機中",
+  working: "作業中",
+  blocked: "入力待ち",
+};
+
+/** Board行のツールチップの1行。`kind`で描く側がアイコンを選ぶ */
+export interface SidebarBoardStateRow {
+  kind: "phase" | "agent" | "bell" | "zoomed" | "startup" | "worktree";
+  text: string;
+}
+
+/** Board行のツールチップに1行ずつ並べる状態。何も無ければ空配列（ツールチップを出さない） */
+export function boardStateRows(board: SidebarBoardItem): SidebarBoardStateRow[] {
+  const rows: SidebarBoardStateRow[] = [];
+  if (board.phase) rows.push({ kind: "phase", text: `フェーズ: ${board.phase.label}` });
+  if (board.agent) {
+    rows.push({
+      kind: "agent",
+      text: `${board.agent.agent}: ${AGENT_STATUS_LABELS[board.agent.status]}`,
+    });
+  }
+  if (board.bell) rows.push({ kind: "bell", text: "ベル" });
+  if (board.zoomed) rows.push({ kind: "zoomed", text: "ズーム中" });
+  if (board.startup) rows.push({ kind: "startup", text: boardStartupLabel(board.startup) });
+  if (board.worktreeMissing) {
+    rows.push({ kind: "worktree", text: `ワークツリーが見つかりません: ${board.worktreePath}` });
+  }
+  return rows;
+}
+
 /**
  * Boardの状態表示（変数・ステータスライン）に使う代表タブ。フォーカス中タイルのアクティブタブを使う
  * （ユーザーが今そのBoardで見ているタブの状態が、サイドバーの一覧でも最も自然に対応するため）。
