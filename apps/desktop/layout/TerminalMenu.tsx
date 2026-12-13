@@ -7,7 +7,7 @@ import type { JSX } from "nsh/jsx-runtime";
 import type { SelectionMenuEntry } from "../../../src/core/selection-menu";
 import { tileIdForTabOrFocused } from "../../../src/core/tab-context";
 import type { AppConfig } from "../config/app-config";
-import { selectedTextOf } from "../terminal/session";
+import { selectedTextOf, selectionRangeOf } from "../terminal/session";
 import type { AppState } from "./app-state";
 
 const MENU_CLASS = "min-w-40 rounded-md border border-border bg-popover p-1 shadow-md";
@@ -32,6 +32,7 @@ function MenuText(props: { children: string }) {
 export function TerminalMenu(props: TerminalMenuProps) {
   const open = signal(false);
   const text = signal("");
+  const range = signal<ReturnType<typeof selectionRangeOf>>(null);
   const items = signal<SelectionMenuEntry[]>([]);
   // 組み立て中に閉じて開き直されたとき、前の結果で上書きしないための世代
   const generation = signal(0);
@@ -44,6 +45,7 @@ export function TerminalMenu(props: TerminalMenuProps) {
     const current = generation() + 1;
     generation.set(current);
     text.set(selected);
+    range.set(id === null ? null : selectionRangeOf(id));
     items.set([]);
     open.set(true);
     const handle = props.config?.resolved().selectionMenu;
@@ -87,6 +89,21 @@ export function TerminalMenu(props: TerminalMenuProps) {
       <MenuItem class={MENU_ITEM_CLASS} onSelect={() => void Clipboard.writeText(text())}>
         <MenuText>コピー</MenuText>
       </MenuItem>
+      <If when={range()}>
+        {(r) => (
+          <MenuItem
+            class={MENU_ITEM_CLASS}
+            onSelect={() =>
+              props.app.manager.enterCopyMode(props.tabId(), {
+                anchor: r().start,
+                cursor: r().end,
+              })
+            }
+          >
+            <MenuText>コピーモードで続ける</MenuText>
+          </MenuItem>
+        )}
+      </If>
       <If when={items().length > 0}>
         {() => (
           <>

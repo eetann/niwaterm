@@ -4,6 +4,7 @@
 import type { PopupToolbarMode } from "@niwaterm/config";
 import { computed, signal, Text, View } from "nsh";
 import { TerminalPane } from "niwaterm-native";
+import { CopyModeBadge, inCopyMode } from "../ui/copy-mode-badge";
 import type { PopupRenderState } from "../../../src/core/popup";
 import { Hint, ICON_BUTTON_CLASS } from "../ui/hint";
 import { ArrowUpToLine, Icon, Minus, X } from "../ui/icons";
@@ -108,7 +109,7 @@ function PopupBox(props: PopupViewProps & { popup: PopupRenderState }) {
               lineHeight={props.lineHeight()}
               fontFamily={props.fontFamily?.() ?? null}
               focus={!props.refocusing()}
-              holdInput={props.holdInput()}
+              holdInput={props.holdInput() || inCopyMode(id())}
               onHeldKey={() => props.onHeldKey()}
               onResize={(e) =>
                 app.manager.handleResize(tabId, e.cols, e.rows, e.cellWidth, e.cellHeight)
@@ -116,6 +117,7 @@ function PopupBox(props: PopupViewProps & { popup: PopupRenderState }) {
             />
           )}
         </Each>
+        <Each of={[sessionKey()]}>{(id) => <CopyModeBadge sessionId={id} />}</Each>
         <If when={hoverMode()}>
           {() => (
             <View

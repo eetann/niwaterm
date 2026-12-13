@@ -177,6 +177,20 @@ impl Session {
         self.set_selection(selection::span((o0, o1), head, rectangle), rectangle);
     }
 
+    /// 履歴座標の範囲を（矩形でなく）選ぶ。コピーモードの選択に使う
+    pub(crate) fn select(&mut self, start: Pos, end: Pos) {
+        self.drag = None;
+        self.set_selection((start, end), false);
+    }
+
+    /// コピーモードのカーソルのビューポート上の位置。画面の外ならNone
+    fn copy_cursor_on_screen(&self) -> Option<(u16, u16)> {
+        let (x, y) = self.copy_cursor?;
+        let h = self.term.history();
+        let row = y.checked_sub(h.offset)?;
+        (row < h.len).then(|| (x, row as u16))
+    }
+
     fn set_selection(&mut self, span: (Pos, Pos), rectangle: bool) {
         self.selection = self.anchors(span).map(|(start, end)| Selected {
             start,
@@ -195,6 +209,12 @@ impl Session {
         let start = self.term.anchor_position(&s.start)?;
         let end = self.term.anchor_position(&s.end)?;
         Some(((start, end), s.rectangle))
+    }
+
+    /// 選択範囲の両端（履歴座標）。矩形選択はコピーモードへ引き継げないのでNone
+    pub(crate) fn selection_range(&self) -> Option<(Pos, Pos)> {
+        let (span, rectangle) = self.selection_span()?;
+        (!rectangle).then_some(span)
     }
 
     pub(crate) fn selected_text(&self) -> Option<String> {
@@ -427,12 +447,14 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                             })
                         })
                         .collect();
+                    let copy_cursor = s.copy_cursor_on_screen();
                     let p = paint::draw(
                         s.term.frame(),
                         &selected,
                         &composition,
                         &images,
                         focused,
+                        copy_cursor,
                         &metrics,
                     );
                     match scrollbar::thumb(s.term.history(), h) {

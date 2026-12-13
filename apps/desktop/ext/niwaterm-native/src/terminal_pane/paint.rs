@@ -103,6 +103,7 @@ pub(super) fn draw(
     composition: &str,
     images: &[ImageDraw],
     focused: bool,
+    copy_cursor: Option<(u16, u16)>,
     m: &Metrics<'_>,
 ) -> Painter {
     let (cw, lh, glyph_height) = (m.cw, m.lh, m.glyph_height);
@@ -167,10 +168,14 @@ pub(super) fn draw(
     }
 
     // カーソル（ブロックは文字より先に塗り、上の文字を背景色で描く）
-    let cursor = frame
-        .cursor
-        .position
-        .filter(|_| frame.cursor.visible)
+    // コピーモード中は、端末のカーソルの代わりにコピーモードのカーソルをブロックで描く
+    let copying = copy_cursor.is_some();
+    let position = if copying {
+        copy_cursor
+    } else {
+        frame.cursor.position.filter(|_| frame.cursor.visible)
+    };
+    let cursor = position
         .map(|(x, y)| {
             let wide = frame
                 .lines
@@ -180,11 +185,17 @@ pub(super) fn draw(
             (x, y, if wide { 2.0 } else { 1.0 })
         });
     let cursor_color = frame.cursor_color.unwrap_or(frame.foreground);
-    let block_cursor = focused && frame.cursor.shape == CursorShape::Block;
+    let shape = if copying {
+        CursorShape::Block
+    } else {
+        frame.cursor.shape
+    };
+    let focused = focused || copying;
+    let block_cursor = focused && shape == CursorShape::Block;
     if let Some((x, y, w)) = cursor {
         let (left, top) = (x as f32 * cw, y as f32 * lh);
         p = p.fill_color(hsla(cursor_color));
-        p = match (focused, frame.cursor.shape) {
+        p = match (focused, shape) {
             (true, CursorShape::Block) => p.fill_rect(left, top, cw * w, lh),
             (true, CursorShape::Bar) => p.fill_rect(left, top, 2.0, lh),
             (true, CursorShape::Underline) => p.fill_rect(left, top + lh - 2.0, cw * w, 2.0),

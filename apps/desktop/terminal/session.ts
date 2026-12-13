@@ -2,6 +2,7 @@
 // PTYとエミュレータはRust側が持ち、ここは出力の待ち受けと、コアへの通知の受け渡しだけをする。
 // 描画は`TerminalPane`が`TermSession.id()`で同じセッションを引いて行う。
 
+import { Clipboard, signal } from "nsh";
 import { TermSession } from "niwaterm-native";
 import { decodePwdReport } from "../../../src/core/pwd-report";
 import { appendCommandArgs, shellCommand } from "../../../src/core/shell-command";
@@ -13,6 +14,7 @@ import type {
 } from "../../../src/core/terminal-session";
 import { applyWslCdArg } from "../../../src/core/wsl-cwd";
 import { hostPlatform } from "../host-platform";
+import { type CopyModeStatus, createCopyMode } from "./copy-mode";
 
 /**
  * runCommandWhenReadyで積んだコマンドを流すまでの、PTY出力が途切れてからの静穏時間。
@@ -81,19 +83,40 @@ export function selectedTextOf(sessionId: number): string | null {
   return liveSessions.get(sessionId)?.selectedText() ?? null;
 }
 
+/** コピーモード中のセッションと、その様子。描画部品がカーソル以外の表示（プロンプト・知らせ）に使う */
+export const copyModeStatuses = signal<Readonly<Record<number, CopyModeStatus>>>({});
+
+function setCopyModeStatus(sessionId: number, status: CopyModeStatus | null): void {
+  const next = { ...copyModeStatuses() };
+  if (status === null) delete next[sessionId];
+  else next[sessionId] = status;
+  copyModeStatuses.set(next);
+}
+
+/** セッション`sessionId`の選択範囲（履歴座標）。選択が無い・矩形選択ならnull */
+export function selectionRangeOf(
+  sessionId: number,
+): { start: { x: number; y: number }; end: { x: number; y: number } } | null {
+  const range = liveSessions.get(sessionId)?.selectionRange();
+  return (range ?? null) as {
+    start: { x: number; y: number };
+    end: { x: number; y: number };
+  } | null;
+}
+
 /** セッション`sessionId`の行数。セッションが無ければnull */
 export function rowsOf(sessionId: number): number | null {
   return liveSessions.get(sessionId)?.size()[1] ?? null;
 }
 
 export interface NshSessionHost {
-  /** OSC 52でアプリが書いたクリップボード */
+  /** OSC 52でアプリが書いた文字と、コピーモードでyankした文字。省略時はOSのクリップボードへ書く */
   writeClipboard?(text: string): void;
 }
 
 export function createNshSession(
   opts: TerminalSessionOptions,
-  host: NshSessionHost = {},
+  host: NshSessionHost = { writeClipboard: (text) => void Clipboard.writeText(text) },
 ): TerminalSession {
   const argv = shellCommand(opts.shell, hostPlatform());
   const cwd = applyWslCdArg(argv, opts.cwd, hostPlatform());
@@ -123,6 +146,10 @@ export function createNshSession(
   let quietTimer: ReturnType<typeof setTimeout> | null = null;
   let deadline: ReturnType<typeof setTimeout> | null = null;
   let bracketedWaitSince: number | null = null;
+  const copyMode = createCopyMode(native, {
+    writeClipboard: (text) => host.writeClipboard?.(text),
+    onChange: () => setCopyModeStatus(sessionId, copyMode.status()),
+  });
 
   function handle(event: PumpEvent): void {
     switch (event.type) {
@@ -163,6 +190,7 @@ export function createNshSession(
       const events = Array.isArray(result["events"]) ? (result["events"] as PumpEvent[]) : [];
       for (const event of events) handle(event);
       if (pendingInitialCommands.length > 0) scheduleInitialCommandFlush();
+      copyMode.onOutput();
       callbacks.onOutput?.();
       if ("exit" in result) {
         const code = result["exit"];
@@ -253,11 +281,10 @@ export function createNshSession(
     },
     // マウスはTerminalPaneがセッションへ直接送る
     mouseEvent() {},
-    // コピーモードはまだ無い
-    isCopyMode: () => false,
-    enterCopyMode() {},
-    exitCopyMode() {},
-    handleCopyModeKey: () => false,
+    isCopyMode: () => copyMode.active(),
+    enterCopyMode: (selection) => copyMode.enter(selection),
+    exitCopyMode: () => copyMode.exit(),
+    handleCopyModeKey: (press) => copyMode.handleKey(press),
     resize(cols, rows, cellWidthPx, cellHeightPx) {
       return native.resize(cols, rows, cellWidthPx, cellHeightPx);
     },
@@ -279,8 +306,14 @@ export function createNshSession(
     scrollToBottom() {
       native.scrollToBottom();
     },
-    // プロンプトジャンプはまだ無い
-    jumpPrompt: () => false,
+    // 見つかったブロックの1行目をビューポートの先頭にする（そのコマンドの出力を上から読めるため）
+    jumpPrompt(direction) {
+      const [total = 0, top = 0, len = 0] = native.history();
+      const found = native.findPrompt(top, direction) as { row: number } | null;
+      if (found === null) return false;
+      native.scrollToRow(Math.min(found.row, Math.max(total - len, 0)));
+      return native.history()[1] !== top;
+    },
     renderState,
     dumpText(captureOpts) {
       return native.dumpText(captureOpts?.lines ?? null);
@@ -299,6 +332,7 @@ export function createNshSession(
       disposed = true;
       clearInitialCommandTimers();
       liveSessions.delete(sessionId);
+      setCopyModeStatus(sessionId, null);
       native.close();
     },
   };

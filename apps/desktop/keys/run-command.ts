@@ -307,6 +307,9 @@ export function runTileCommand(command: TileCommand, target: CommandTarget): voi
     case "jumpPrompt":
       if (tabId !== null) manager.handleJumpPrompt(tabId, command.direction);
       return;
+    case "copyMode":
+      if (tabId !== null) manager.enterCopyMode(tabId);
+      return;
     default:
       // 確認ダイアログ・入力欄・サイドバー・ポップアップなど、画面の部品がまだ無いもの
       target.log(`キーバインドの${command.type}はまだ使えません`);

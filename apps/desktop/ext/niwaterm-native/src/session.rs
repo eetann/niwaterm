@@ -63,6 +63,8 @@ pub struct Session {
     pty: Option<Pty>,
     pub selection: Option<Selected>,
     pub drag: Option<Drag>,
+    /// コピーモードのカーソル（履歴座標の桁, 行）。コピーモードでなければNone
+    pub copy_cursor: Option<(u16, u64)>,
     /// Kitty graphicsの画像のdata URI（画像のkeyごと）。画面から消えた画像は捨てる
     pub images: HashMap<u64, String>,
     /// 中身が変わるたびに進む。描画部品がこれを見て描き直す
@@ -336,6 +338,7 @@ impl TermSession {
             pty: Some(pty),
             selection: None,
             drag: None,
+            copy_cursor: None,
             images: HashMap::new(),
             changes,
             pending: Vec::new(),
@@ -504,6 +507,137 @@ impl TermSession {
     pub fn dump_text(&mut self, lines: JsonValue) -> String {
         self.with(|s| dump_text(&mut s.term, &lines))
             .unwrap_or_default()
+    }
+
+    /// 履歴の`[総行数, ビューポートの先頭の行, ビューポートの行数]`（コピーモード用）。
+    pub fn history(&self) -> Vec<f64> {
+        self.with(|s| {
+            let h = s.term.history();
+            vec![h.total as f64, h.offset as f64, h.len as f64]
+        })
+        .unwrap_or_else(|| vec![0.0, 0.0, 0.0])
+    }
+
+    /// カーソルの`[桁, 履歴座標の行]`。
+    pub fn cursor(&self) -> Vec<f64> {
+        self.with(|s| {
+            let (x, y) = s.term.cursor_position();
+            let h = s.term.history();
+            let top = h.total.saturating_sub(u64::from(s.term.size().1));
+            vec![f64::from(x), (top + u64::from(y)) as f64]
+        })
+        .unwrap_or_else(|| vec![0.0, 0.0])
+    }
+
+    /// ビューポートの先頭を履歴座標の行`row`へ。
+    pub fn scroll_to_row(&mut self, row: f64) {
+        self.with(|s| {
+            s.term.scroll(Scroll::Row(row.max(0.0) as u64));
+            s.touch();
+        });
+    }
+
+    /// 履歴座標の範囲（両端を含む）の文字。`unwrap`で折り返しを1行に、`trim`で行末の空白を落とす。
+    pub fn text_range(
+        &self,
+        start_x: f64,
+        start_y: f64,
+        end_x: f64,
+        end_y: f64,
+        unwrap: bool,
+        trim: bool,
+    ) -> String {
+        self.with(|s| {
+            s.term.text_range(
+                (start_x.max(0.0) as u16, start_y.max(0.0) as u64),
+                (end_x.max(0.0) as u16, end_y.max(0.0) as u64),
+                vt::RangeOptions {
+                    rectangle: false,
+                    unwrap,
+                    trim,
+                },
+            )
+        })
+        .flatten()
+        .unwrap_or_default()
+    }
+
+    /// 履歴座標の行`from`から`direction`（"up" | "down"）へ、OSC 133のプロンプトを探す。
+    /// `{ row, inputRow }`か、無ければnull
+    pub fn find_prompt(&self, from: f64, direction: String) -> JsonValue {
+        let direction = if direction == "up" {
+            vt::Direction::Up
+        } else {
+            vt::Direction::Down
+        };
+        self.with(|s| s.term.find_prompt(from.max(0.0) as u64, direction))
+            .flatten()
+            .map_or(JsonValue::Null, |p| {
+                json!({ "row": p.row, "inputRow": p.input_row })
+            })
+    }
+
+    /// `needle`の一致を履歴座標の`[{ start: { x, y }, end: { x, y } }]`で返す。
+    /// `scope`が"viewport"ならビューポートに掛かるものだけ、それ以外は全体
+    pub fn search(&mut self, needle: String, scope: String) -> JsonValue {
+        let scope = if scope == "viewport" {
+            vt::SearchScope::Viewport
+        } else {
+            vt::SearchScope::All
+        };
+        let found = self
+            .with(|s| s.term.search(&needle, scope))
+            .unwrap_or_default();
+        JsonValue::Array(
+            found
+                .iter()
+                .map(|m| {
+                    json!({
+                        "start": { "x": m.start.0, "y": m.start.1 },
+                        "end": { "x": m.end.0, "y": m.end.1 },
+                    })
+                })
+                .collect(),
+        )
+    }
+
+    /// コピーモードのカーソルと選択範囲を`{ cursor: { x, y } | null, range: { start, end } | null }`
+    /// （履歴座標、両端を含む）で描かせる。nullでコピーモードの表示をやめ、選択も外す
+    pub fn set_copy_mode(&mut self, state: JsonValue) {
+        let point = |v: Option<&JsonValue>| {
+            let v = v?;
+            Some((
+                v.get("x")?.as_f64()?.max(0.0) as u16,
+                v.get("y")?.as_f64()?.max(0.0) as u64,
+            ))
+        };
+        self.with(|s| {
+            if state.is_null() {
+                s.copy_cursor = None;
+                s.selection = None;
+            } else {
+                s.copy_cursor = point(state.get("cursor"));
+                let range = state.get("range");
+                match (
+                    point(range.and_then(|r| r.get("start"))),
+                    point(range.and_then(|r| r.get("end"))),
+                ) {
+                    (Some(start), Some(end)) => s.select(start, end),
+                    _ => s.selection = None,
+                }
+            }
+            s.touch();
+        });
+    }
+
+    /// 選択範囲の両端（履歴座標、両端を含む）を`{ start: { x, y }, end: { x, y } }`で。
+    /// 選択が無ければnull
+    pub fn selection_range(&self) -> JsonValue {
+        self.with(|s| s.selection_range())
+            .flatten()
+            .map_or(JsonValue::Null, |((sx, sy), (ex, ey))| {
+                json!({ "start": { "x": sx, "y": sy }, "end": { "x": ex, "y": ey } })
+            })
     }
 
     /// 選択中の文字。選択が無ければnull。

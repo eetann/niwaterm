@@ -12,6 +12,8 @@ import type { SidebarState } from "../ui/sidebar-state";
 import type { AppConfig } from "../config/app-config";
 import type { AppState } from "../layout/app-state";
 import { rowsOf, selectedTextOf } from "../terminal/session";
+import { useCopyModeKeys } from "./copy-mode-keys";
+import { toKeystroke } from "./keystroke";
 import { createPrefixKeys, type PrefixKeys } from "./prefix-keys";
 import { runTileCommand, type CommandTarget } from "./run-command";
 
@@ -119,6 +121,17 @@ export function useKeybindings(
       keys.dispose();
       if (current === keys) current = null;
     };
+  });
+
+  useCopyModeKeys({
+    app,
+    config,
+    awaiting,
+    prefixKeystroke: () => {
+      const prefix = compileKeybindings(config.resolved().keybindings).prefix;
+      return prefix === null ? null : toKeystroke(prefix);
+    },
+    log,
   });
 
   return {
