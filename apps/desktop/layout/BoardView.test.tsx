@@ -157,3 +157,38 @@ test("タイルの境目は、タイルが狭くなりすぎる所までは動�
   const divider = app.layout("id:tile-divider");
   expect((divider?.y ?? 0) > 60).toBe(true);
 });
+
+test("タブを別のタイルの中央へドラッグすると、ハイライトが出て、離すとそのタイルへ移る", async () => {
+  const app = await open("./fixtures/board.tsx", { width: 800, height: 600, platform: "windows" });
+  await app.wait(50);
+  await revealTabBar(app);
+  await app.hover("id:tab-item >> nth=0");
+  await app.dragAndHold("id:tab-item >> nth=0", { x: 350, y: 420 });
+  await app.wait(100);
+  expect(app.count("id:tab-drop-highlight")).toBe(1);
+  await app.drop();
+  await app.wait(100);
+  expect(app.count("id:tab-drop-highlight")).toBe(0);
+  // 元のタイルはタブが無くなって消え、移った先のタイルにタブが2つ並ぶ
+  expect(app.count("id:tile-divider")).toBe(0);
+  expect(tabNames(app).length).toBe(2);
+});
+
+test("タブを別のタイルの右端へドラッグして離すと、そのタイルを左右に分けて置く", async () => {
+  const app = await open("./fixtures/board.tsx", { width: 800, height: 600, platform: "windows" });
+  await app.wait(50);
+  await revealTabBar(app);
+  await app.hover("id:tab-item >> nth=0");
+  await app.dragAndHold("id:tab-item >> nth=0", { x: 720, y: 420 });
+  await app.wait(100);
+  const highlight = app.layout("id:tab-drop-highlight");
+  if (!highlight) throw new Error("ハイライトが出ていません");
+  // 右半分を塗る
+  expect(highlight.x > 300).toBe(true);
+  await app.drop();
+  await app.wait(100);
+  const divider = app.layout("id:tile-divider");
+  if (!divider) throw new Error("境目がありません");
+  // 左右の分割の境目は縦に長い
+  expect(divider.height > divider.width).toBe(true);
+});

@@ -7,14 +7,25 @@ import {
   type ResolvedAppearanceConfig,
   type ShellProfile,
 } from "@niwaterm/config";
-import { AnimatedValue, computed, effect, LayoutAnimation, signal, untracked, View } from "nsh";
+import {
+  AnimatedValue,
+  computed,
+  effect,
+  LayoutAnimation,
+  type Point,
+  signal,
+  untracked,
+  View,
+} from "nsh";
 import { AlertDialog } from "nsh/base";
 import { TerminalPane } from "niwaterm-native";
 import { applyAndBindStartupLayout } from "../../../src/core/board-startup";
 import type { LayoutListEntry } from "../../../src/core/layout-presets";
 import { shortcutLabelForAction } from "../../../src/core/shortcut-label";
 import { tileContentInset } from "../../../src/core/tile-corner";
+import { splitForDropZone } from "../../../src/core/tile-drop-zone";
 import type { TabId, TileLeaf, TileNode } from "../../../src/core/tile-layout";
+import { createPointMemo, createTabDrag } from "./tab-drop";
 import type { AppState } from "./app-state";
 import { type UiRequest, useBoardDialogs } from "./BoardDialogs";
 import { PopupView } from "./PopupView";
@@ -108,6 +119,15 @@ interface TileProps extends BoardViewProps {
   /** 境目（タイルの分割・サイドバーの幅）をドラッグしている間。端末の大きさの変更を離すまで溜める */
   layoutDragging: () => boolean;
   onLayoutDraggingChange(dragging: boolean): void;
+  /** タブをドラッグし始めた（TabBarの`onTabDragStart`に、元のタイルを添えたもの）。省略時はドラッグできない */
+  onTabDragStart?(
+    fromTileId: string,
+    tabId: TabId,
+    origin: Point,
+    dx: AnimatedValue,
+    dy: AnimatedValue,
+  ): void;
+  onTabDragEnd?(fromTileId: string, tabId: TabId, translation: Point | null): void;
 }
 
 /** タイルの枠。角の丸みと、角が枠へ食い込まない内側の余白、設定の影を付ける */
@@ -137,6 +157,9 @@ function isTabBarOverlaid(
  * 出たバーがターミナル1行目のクリック・選択・マウスレポートを吸ってしまうので細くする
  */
 const TAB_BAR_REVEAL_EDGE = 4;
+
+/** タブバーの高さ(pt)。TabBarのh-6 */
+const TAB_BAR_HEIGHT = 24;
 
 function findLeaf(node: TileNode, tileId: string): TileLeaf | null {
   if (node.kind === "leaf") return node.id === tileId ? node : null;
@@ -197,6 +220,12 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
       }}
       onRename={(tabId, current) => props.onRename(tabId, current)}
       onRefocus={() => props.onRefocus()}
+      onTabDragStart={
+        props.onTabDragStart
+          ? (tabId, origin, dx, dy) => props.onTabDragStart?.(tile.id, tabId, origin, dx, dy)
+          : undefined
+      }
+      onTabDragEnd={(tabId, translation) => props.onTabDragEnd?.(tile.id, tabId, translation)}
     />
   );
   return (
@@ -483,10 +512,42 @@ function TileArea(props: TileProps & { tree: () => TileNode | null }) {
     },
     { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) },
   );
+  // タイル領域の画面上の左上。panは押した位置を画面の座標で知らせるので、タイル領域の座標へ直すのに使う。
+  // ドラッグの前にマウスはタブ（タイル領域の中）の上を通るので、そのときの移動から求めておく
+  const areaOrigin = createPointMemo();
+  const tabDrag = createTabDrag({
+    rects,
+    tabBarHeight: (rect) => {
+      const look = untracked(props.look);
+      const browser = untracked(props.app.view).browserUrls[rect.leaf.activeTabId] !== undefined;
+      if (isTabBarOverlaid(look, rect.leaf.tabIds.length, browser)) return 0;
+      return 1 + tileContentInset(look.tileBorderRadius) + TAB_BAR_HEIGHT;
+    },
+    areaOrigin: () => areaOrigin.get(),
+    onDrop: (fromTileId, tabId, target) => {
+      const split = splitForDropZone(target.zone);
+      const manager = props.app.manager;
+      if (split) {
+        manager.moveTabToSplit(
+          fromTileId,
+          tabId,
+          target.tileId,
+          split.orientation,
+          split.placement,
+        );
+      } else if (fromTileId !== target.tileId) {
+        manager.moveTab(fromTileId, tabId, target.tileId);
+      }
+      props.onRefocus();
+    },
+  });
   return (
     <View
       class="flex-1"
       onLayout={(e) => size.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
+      onMouseMove={(e) =>
+        areaOrigin.set(e.pagePosition.x - e.position.x, e.pagePosition.y - e.position.y)
+      }
     >
       <Each of={leaves()} key={(leaf) => JSON.stringify(leaf)}>
         {(leaf) => {
@@ -501,7 +562,12 @@ function TileArea(props: TileProps & { tree: () => TileNode | null }) {
                   : { left: 0, top: 0, width: 0, height: 0 };
               })()}
             >
-              <TileView {...props} tile={leaf()} />
+              <TileView
+                {...props}
+                tile={leaf()}
+                onTabDragStart={(_from, _tabId, origin, dx, dy) => tabDrag.start(origin, dx, dy)}
+                onTabDragEnd={(from, tabId, translation) => tabDrag.end(from, tabId, translation)}
+              />
             </View>
           );
         }}
@@ -516,6 +582,21 @@ function TileArea(props: TileProps & { tree: () => TileNode | null }) {
           />
         )}
       </Each>
+      <If when={tabDrag.target()}>
+        {(target) => (
+          <View
+            testID="tab-drop-highlight"
+            class="absolute rounded-md border-2 border-primary bg-primary/20"
+            style={{
+              left: target().highlight.x,
+              top: target().highlight.y,
+              width: target().highlight.width,
+              height: target().highlight.height,
+              pointerEvents: "none",
+            }}
+          />
+        )}
+      </If>
     </View>
   );
 }
