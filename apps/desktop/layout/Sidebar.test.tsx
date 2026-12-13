@@ -36,14 +36,18 @@ test("Boardの右クリックの起動時レイアウトから、確かめてプ
     height: 600,
     platform: "windows",
   });
-  app.onDialog(() => "適用");
   await app.wait(50);
   await app.rightClick("id:sidebar-board >> nth=0");
   await app.press("text:起動時レイアウト");
   await app.wait(100);
   await app.press("text:empty");
   await app.wait(100);
-  expect(app.dialogs()[0]).toMatchObject({ title: "レイアウト「empty」を適用しますか？" });
+  // OSのダイアログではなく、アプリの確認ダイアログで確かめる
+  expect(app.dialogs()).toHaveLength(0);
+  expect(app.shows("text:レイアウト「empty」を適用しますか？")).toBe(true);
+  expect(app.shows("text:startup:empty")).toBe(false);
+  await app.press("id:confirm-ok");
+  await app.wait(50);
   expect(app.shows("text:startup:empty")).toBe(true);
 });
 
@@ -101,8 +105,9 @@ test("Boardの右クリックからワークツリーを削除すると、ポッ
   await app.press("text:ワークツリーを削除");
   await app.wait(50);
   expect(app.shows("text:ワークツリー「feature-x」を削除しますか？")).toBe(true);
-  await app.press("id:remove-worktree-force");
-  await app.press("id:remove-worktree-ok");
+  // 選択肢はそれぞれの1文字のキーで切り替え、yで実行する
+  await app.keyboard.press("f");
+  await app.keyboard.press("y");
   await app.wait(50);
   // CLIの名前はアプリ名で変わる（wipはniwa-dev）
   expect(

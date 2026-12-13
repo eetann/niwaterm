@@ -1,7 +1,7 @@
 // 設定ファイルを読み、コアのresolveConfigで解決した結果を配る。読み込みと変更検知は
 // user-config.ts（設定VM）、解決の中身はElectrobun版と同じsrc/core/config-resolve.ts。
 
-import type { NiwaNotifyOptions } from "@niwaterm/config";
+import type { NiwaNotifyOptions, ShellProfile } from "@niwaterm/config";
 import { Clipboard, computed, openUrl, signal } from "nsh";
 import {
   type ResolvedAppearanceConfig,
@@ -47,6 +47,11 @@ export interface AppConfigOptions {
   getShellRunEnv: () => Record<string, string>;
   /** `niwa.notify`。省略時はログに出すだけ */
   sendNotification?: (options: NiwaNotifyOptions) => void;
+  /**
+   * OSにあるシェル（WindowsのPowerShell・WSLディストロ）を見つける。見つかったら設定を解き直し、
+   * 設定の`shell.profiles`と合わせて並べる
+   */
+  detectShellProfiles?: () => Promise<ShellProfile[]>;
 }
 
 export interface AppConfig {
@@ -84,10 +89,14 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
     log: (level: string, message: string) => console.log(`[config] ${level}: ${message}`),
   };
 
+  let detected: ShellProfile[] = [];
+  /** 最後に読めた設定（見つけたシェルを足して解き直すため） */
+  let lastConfig: unknown = null;
+
   function resolve(config: unknown): ResolvedConfig {
     return resolveConfig(config as Parameters<typeof resolveConfig>[0], null, {
       host,
-      detectedShellProfiles: [],
+      detectedShellProfiles: detected,
       niwaApi: {
         workspaceManager: options.manager,
         clipboard: {
@@ -113,6 +122,7 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
   vmHost.niwa = resolved().niwa;
 
   function apply(config: unknown): void {
+    lastConfig = config;
     const next = resolve(config);
     vmHost.niwa = next.niwa;
     resolved.set(next);
@@ -121,6 +131,14 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
     // 自動名は付いた時点の方式で固定されるので、方式を変えた分をここで付け直す
     options.manager.refreshBoardAutoNames();
   }
+
+  options.detectShellProfiles?.().then(
+    (profiles) => {
+      detected = profiles;
+      apply(lastConfig);
+    },
+    (err: unknown) => console.error(`[config] シェルを見つけられませんでした: ${String(err)}`),
+  );
 
   // 実行中のズーム（font-size increase等）。設定の大きさとは別に持ち、読み直しても戻さない
   const zoom = signal(0);

@@ -3,6 +3,7 @@
 
 mod config_vm;
 mod ipc_server;
+mod keyboard_layout;
 mod paths;
 pub mod pty;
 mod session;
@@ -106,6 +107,21 @@ impl AppInfo {
     /// アプリのプロセスID（`niwa ping`が返す）。
     pub fn pid() -> f64 {
         f64::from(std::process::id())
+    }
+
+    /// 文字`ch`を今のキーボード配列で打つキーの、nshが呼ぶ名前（`";"`・`"shift+;"`）。
+    /// 配列から引けないとき（Windows以外・Ctrl等が要る文字）はnull。
+    pub fn keystroke_for_char(ch: String) -> Option<String> {
+        let mut chars = ch.chars();
+        let (Some(c), None) = (chars.next(), chars.next()) else {
+            return None;
+        };
+        let (key, shift) = keyboard_layout::key_for_char(c)?;
+        Some(if shift {
+            format!("shift+{key}")
+        } else {
+            key.to_string()
+        })
     }
 
     /// 設定ファイルの`@niwaterm/config`として読ませるファイル（アプリが持つ版）。見つからなければnull。

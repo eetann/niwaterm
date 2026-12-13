@@ -1,7 +1,6 @@
 // 設定のキーバインドをアプリへ割り当てる。設定を読み直したら割り当て直す。
 
 import { Clipboard, effect, keymap, signal } from "nsh";
-import { AlertDialog } from "nsh/base";
 import type { KeybindAction, ParsedKeyBinding } from "@niwaterm/config";
 import { compileKeybindings } from "../../../packages/config/src/keybindings";
 import {
@@ -78,18 +77,15 @@ export function useKeybindings(
     },
     readClipboard: () => Clipboard.readText(),
     writeClipboard: (text) => void Clipboard.writeText(text),
-    confirm: async (title, description) => {
-      const result = await AlertDialog.show({
-        title,
-        description,
-        actions: [
-          { id: "cancel", label: "キャンセル", role: "cancel" },
-          { id: "ok", label: "続ける", role: "destructive" },
-        ],
-        closeOnEscape: true,
-      });
-      return result.action === "ok";
-    },
+    // フォーカス中のウィンドウに確認ダイアログを出す
+    confirm: (title, description) =>
+      new Promise((resolve) =>
+        window.openUi({
+          kind: "confirm",
+          request: { title, description, danger: true },
+          onResult: (checked) => resolve(checked !== null),
+        }),
+      ),
     quit: window.quit,
     reloadConfig: () => config.reload(),
     jumpHint: () => {

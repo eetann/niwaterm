@@ -207,3 +207,27 @@ test("名前の入力欄は1回のEscで閉じる", async () => {
   expect(app.count("id:rename-tab-input")).toBe(0);
   expect(tabNames(app)).toContain(first);
 });
+
+test("名前の入力欄はキャンセルのボタンで変えずに閉じ、確定のボタンで変える", async () => {
+  const app = await open("./fixtures/board.tsx", { width: 800, height: 600, platform: "windows" });
+  await app.wait(50);
+  const [first] = tabNames(app);
+  if (!first) throw new Error("タブがありません");
+  const openRename = async () => {
+    await app.rightClick(`text:${first}`);
+    await app.press("text:名前を変更");
+    await app.waitFor("id:rename-tab-input");
+  };
+  await openRename();
+  await app.type("id:rename-tab-input", "-cancel");
+  await app.press("id:prompt-cancel");
+  await app.wait(50);
+  expect(app.count("id:rename-tab-input")).toBe(0);
+  expect(tabNames(app)).toContain(first);
+  await openRename();
+  await app.type("id:rename-tab-input", "-ok");
+  await app.press("id:prompt-ok");
+  await app.wait(50);
+  expect(app.count("id:rename-tab-input")).toBe(0);
+  expect(app.texts().some((t) => t.endsWith("-ok"))).toBe(true);
+});

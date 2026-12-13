@@ -1,10 +1,10 @@
-// ウィンドウに出すダイアログ（名前などの入力欄・候補の選択・コマンドパレット・コマンドテンプレート）。
+// ウィンドウに出すダイアログ（名前などの入力欄・候補の選択・確認・コマンドパレット・コマンドテンプレート）。
 // キーバインド・パレット・タブバー・サイドバーから開き、閉じたら端末へフォーカスを返す。
 
 import { type KeybindAction, resolveBoardPhase, type ShellProfile } from "@niwaterm/config";
 import { Clipboard, effect, type InputRef, keymap, signal, Text, View as Box } from "nsh";
 import { AppInfo } from "niwaterm-native";
-import { Checkbox, Command, Dialog, Input } from "nsh/base";
+import { Command, Dialog, Input } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { basename } from "path";
 import { resolveWorktreeInputPath } from "../../../src/core/board-worktree";
@@ -22,8 +22,8 @@ import { hostPlatform } from "../host-platform";
 import { CommandPalette } from "../ui/command-palette";
 import { buildPaletteItems, type PaletteItem } from "../ui/command-palette-items";
 import { CommandTemplateDialog } from "../ui/command-template-dialog";
-import { Check, Icon } from "../ui/icons";
 import { ConfigSummaryDialog } from "../ui/config-summary-dialog";
+import { type ConfirmChecked, ConfirmDialog, type ConfirmRequest } from "../ui/confirm-dialog";
 import type { AppState } from "./app-state";
 import { WORKSPACES_VIEW_ID } from "./Sidebar";
 
@@ -35,7 +35,13 @@ export type UiRequest =
   | { kind: "moveBoardToWorkspace"; boardId: string }
   | { kind: "setBoardWorktree"; boardId: string }
   | { kind: "removeBoardWorktree"; boardId: string; worktreePath: string }
-  | { kind: "showConfig" };
+  | { kind: "showConfig" }
+  | {
+      kind: "confirm";
+      request: ConfirmRequest;
+      /** 実行を選んだら選択肢の状態、キャンセル・閉じたらnull */
+      onResult(checked: ConfirmChecked | null): void;
+    };
 
 type PaletteAction = Exclude<KeybindAction, "command-palette">;
 
@@ -56,11 +62,10 @@ interface Picker {
   onPick(id: string): void;
 }
 
-/** ワークツリーの削除の確認 */
-interface RemoveWorktree {
-  worktreePath: string;
-  deleteBranch: boolean;
-  force: boolean;
+/** 開いている確認 */
+interface OpenConfirm {
+  request: ConfirmRequest;
+  onResult(checked: ConfirmChecked | null): void;
 }
 
 /** 入力欄を開いているコマンドテンプレート */
@@ -94,28 +99,10 @@ export interface BoardDialogsOptions {
 export interface BoardDialogs {
   /** 頼まれたダイアログを開く */
   open(request: UiRequest): void;
+  /** 確認を出し、実行を選んだら選択肢の状態、キャンセルならnullを返す */
+  confirm(request: ConfirmRequest): Promise<ConfirmChecked | null>;
   /** ダイアログを描く部品。ウィンドウの中身の最後に置く */
   View: () => JSX.Element;
-}
-
-function RemoveOption(props: {
-  testID: string;
-  label: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <Checkbox
-      testID={props.testID}
-      class="flex-row items-center gap-2"
-      indicatorClass="size-4 items-center justify-center rounded-sm border border-input checked:border-primary"
-      indicator={props.checked ? <Icon icon={Check} color="primary" size={12} /> : undefined}
-      checked={props.checked}
-      onChange={(e) => props.onChange(e.checked)}
-    >
-      <Text class="text-sm text-popover-foreground">{props.label}</Text>
-    </Checkbox>
-  );
 }
 
 export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
@@ -126,7 +113,7 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
   const paletteOpen = signal(false);
   const templateDialog = signal<OpenTemplate | null>(null);
   const configOpen = signal(false);
-  const removeWorktree = signal<RemoveWorktree | null>(null);
+  const confirmState = signal<OpenConfirm | null>(null);
 
   /** Boardの表示名（サイドバーと同じ）・所属ワークスペース */
   const boardInfo = (boardId: string) => {
@@ -150,6 +137,21 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
     if (prompt() === null) return;
     return keymap.bind("escape", () => closePrompt(false), { when: "always", overFocused: true });
   });
+  const closeConfirm = (checked: ConfirmChecked | null) => {
+    const current = confirmState();
+    if (!current) return;
+    confirmState.set(null);
+    refocus();
+    current.onResult(checked);
+  };
+  const openConfirm = (request: ConfirmRequest, onResult: OpenConfirm["onResult"]) => {
+    // 前の確認が開いたままなら、キャンセルとして閉じてから出す
+    confirmState()?.onResult(null);
+    confirmState.set({ request, onResult });
+  };
+  const confirm = (request: ConfirmRequest) =>
+    new Promise<ConfirmChecked | null>((resolve) => openConfirm(request, resolve));
+
   const closePicker = () => {
     if (picker() === null) return;
     picker.set(null);
@@ -239,28 +241,41 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
 
   // 削除の本体（ガード判定・フック・Boardを閉じる）はCLIにしか無いので、ポップアップでCLIを走らせる。
   // 消せなかった理由やフックの出力を読めるよう、終わっても閉じない
-  const closeRemoveWorktree = (run: boolean) => {
-    const current = removeWorktree();
-    if (!current) return;
-    removeWorktree.set(null);
-    if (!run) {
-      refocus();
-      return;
-    }
-    const invocation = buildWorktreeRemoveInvocation(AppInfo.variant(), current.worktreePath, {
-      deleteBranch: current.deleteBranch,
-      force: current.force,
+  const removeWorktree = (worktreePath: string, checked: ConfirmChecked) => {
+    const invocation = buildWorktreeRemoveInvocation(AppInfo.variant(), worktreePath, {
+      deleteBranch: checked["deleteBranch"] === true,
+      force: checked["force"] === true,
     });
     if (!invocation) {
-      console.error(`[worktree] 削除のコマンドを組み立てられません: ${current.worktreePath}`);
-      refocus();
+      console.error(`[worktree] 削除のコマンドを組み立てられません: ${worktreePath}`);
       return;
     }
     if (app.manager.openPopup({ ...invocation, holdOnExit: true }) === null) {
       console.error("[worktree] ポップアップが開いているので削除できません");
-      refocus();
     }
   };
+  const openRemoveWorktree = (worktreePath: string) =>
+    openConfirm(
+      {
+        title: `ワークツリー「${basename(worktreePath)}」を削除しますか？`,
+        description: `${worktreePath} をポップアップのniwa worktree removeで削除し、このワークツリーのBoardも閉じます。`,
+        danger: true,
+        okLabel: "削除",
+        options: [
+          // ワークツリーを消すのは作業を終えたときなので、ブランチも一緒に片付けるのを初期値にする
+          { id: "deleteBranch", label: "ブランチも削除する", shortcut: "b", defaultChecked: true },
+          {
+            id: "force",
+            label: "強制的に削除する",
+            description: "未コミットの変更・未pushのコミット・ロックがあっても削除します",
+            shortcut: "f",
+          },
+        ],
+      },
+      (checked) => {
+        if (checked) removeWorktree(worktreePath, checked);
+      },
+    );
 
   const paletteItems = () => {
     const config = options.config?.resolved();
@@ -349,15 +364,13 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
         openWorktreePrompt(request.boardId);
         return;
       case "removeBoardWorktree":
-        // ワークツリーを消すのは作業を終えたときなので、ブランチも一緒に片付けるのを初期値にする
-        removeWorktree.set({
-          worktreePath: request.worktreePath,
-          deleteBranch: true,
-          force: false,
-        });
+        openRemoveWorktree(request.worktreePath);
         return;
       case "showConfig":
         if (options.config) configOpen.set(true);
+        return;
+      case "confirm":
+        openConfirm(request.request, request.onResult);
         return;
     }
   };
@@ -430,7 +443,7 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
         {(current) => (
           <Dialog
             animation="none"
-            class="m-auto w-96 overflow-hidden rounded-lg border border-border bg-popover shadow-lg"
+            class="mx-auto mt-24 mb-auto w-96 overflow-hidden rounded-lg border border-border bg-popover shadow-lg"
             backdropClass="bg-background/40"
             accessibilityLabel={current().title}
             onOpenChange={(e) => {
@@ -457,58 +470,13 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
           </Dialog>
         )}
       </If>
-      <If when={removeWorktree()}>
+      <If when={confirmState()}>
         {(current) => (
-          <Dialog
-            animation="none"
-            class="m-auto w-96 gap-3 rounded-lg border border-border bg-popover p-4 shadow-lg"
-            backdropClass="bg-background/40"
-            accessibilityLabel="ワークツリーの削除"
-            onOpenChange={(e) => {
-              if (!e.open) closeRemoveWorktree(false);
-            }}
-          >
-            <Text class="text-sm text-popover-foreground">
-              {`ワークツリー「${basename(current().worktreePath)}」を削除しますか？`}
-            </Text>
-            <Text class="text-xs text-muted-foreground">
-              {`${current().worktreePath} をポップアップのniwa worktree removeで削除し、このワークツリーのBoardも閉じます。`}
-            </Text>
-            <Box class="gap-2">
-              <RemoveOption
-                testID="remove-worktree-delete-branch"
-                label="ブランチも削除する"
-                checked={current().deleteBranch}
-                onChange={(checked) => removeWorktree.set({ ...current(), deleteBranch: checked })}
-              />
-              <RemoveOption
-                testID="remove-worktree-force"
-                label="強制的に削除する"
-                checked={current().force}
-                onChange={(checked) => removeWorktree.set({ ...current(), force: checked })}
-              />
-              <Text class="pl-6 text-xs text-muted-foreground">
-                未コミットの変更・未pushのコミット・ロックがあっても削除します
-              </Text>
-            </Box>
-            <Box class="flex-row justify-end gap-2">
-              <Box
-                class="h-8 justify-center rounded-md border border-input px-3 hover:bg-accent"
-                accessibilityLabel="キャンセル"
-                onPress={() => closeRemoveWorktree(false)}
-              >
-                <Text class="text-sm text-popover-foreground">キャンセル</Text>
-              </Box>
-              <Box
-                testID="remove-worktree-ok"
-                class="h-8 justify-center rounded-md border border-destructive px-3 hover:bg-destructive/10"
-                accessibilityLabel="削除"
-                onPress={() => closeRemoveWorktree(true)}
-              >
-                <Text class="text-sm text-destructive">削除</Text>
-              </Box>
-            </Box>
-          </Dialog>
+          <ConfirmDialog
+            {...current().request}
+            onConfirm={(checked) => closeConfirm(checked)}
+            onCancel={() => closeConfirm(null)}
+          />
         )}
       </If>
       <If when={prompt()}>
@@ -541,11 +509,29 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
               onChange={(e) => prompt.set({ ...current(), value: e.value })}
               onSubmit={() => closePrompt(true)}
             />
+            <Box class="flex-row justify-end gap-2 pt-2">
+              <Box
+                testID="prompt-cancel"
+                class="h-8 justify-center rounded-md border border-input px-3 hover:bg-accent"
+                accessibilityLabel="キャンセル"
+                onPress={() => closePrompt(false)}
+              >
+                <Text class="text-sm text-popover-foreground">キャンセル</Text>
+              </Box>
+              <Box
+                testID="prompt-ok"
+                class="h-8 justify-center rounded-md border border-primary bg-primary px-3"
+                accessibilityLabel="確定"
+                onPress={() => closePrompt(true)}
+              >
+                <Text class="text-sm text-primary-foreground">確定</Text>
+              </Box>
+            </Box>
           </Dialog>
         )}
       </If>
     </>
   );
 
-  return { open, View };
+  return { open, confirm, View };
 }

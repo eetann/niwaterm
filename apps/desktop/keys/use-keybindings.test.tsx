@@ -245,3 +245,92 @@ test("ポップアップのツールバーを掴んで動かし、角を掴ん�
   expect(width2).toBeLessThan(80);
   expect(height2).toBeLessThan(80);
 });
+
+test("prefixの後のwでフォーカス中のタイルを閉じる", async () => {
+  const app = await open("./fixtures/keys.tsx", { width: 800, height: 600 });
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("d");
+  expect(await tabBars(app)).toBe(2);
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("w");
+  expect(await tabBars(app)).toBe(1);
+});
+
+test("prefixの後の矢印・hjklで隣のタイルへフォーカスを移す", async () => {
+  const app = await open("./fixtures/keys.tsx", { width: 800, height: 600 });
+  const focused = async () => {
+    await app.wait(50);
+    return app.texts().find((t) => t.startsWith("focused:"));
+  };
+  const left = await focused();
+  // 左右に分けると、新しい右のタイルへフォーカスが移る
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("d");
+  const right = await focused();
+  expect(right).not.toBe(left);
+  for (const [back, forth] of [
+    ["left", "right"],
+    ["h", "l"],
+  ] as const) {
+    await app.keyboard.press("ctrl+b");
+    await app.keyboard.press(back);
+    expect(await focused()).toBe(left);
+    await app.keyboard.press("ctrl+b");
+    await app.keyboard.press(forth);
+    expect(await focused()).toBe(right);
+  }
+});
+
+test("コマンドパレットは候補を絞り込んでも上端の位置が変わらない", async () => {
+  const app = await open("./fixtures/keys.tsx", { width: 800, height: 600 });
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("shift+;");
+  await app.wait(50);
+  // 検索欄はパレットの上端にあるので、その位置で比べる
+  const before = app.layout("label:コマンド >> nth=0");
+  if (!before) throw new Error("パレットが出ていません");
+  expect(before.y).toBeLessThan(200);
+  await app.type("label:コマンド", "split tile vertically");
+  await app.wait(50);
+  expect(app.layout("label:コマンド >> nth=0")?.y).toBe(before.y);
+});
+
+/** 2つ目のBoardを作り、パレットからそれを閉じる確認を出す */
+async function openCloseBoardConfirm(app: Awaited<ReturnType<typeof open>>) {
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("c");
+  await app.wait(50);
+  expect(app.shows("text:boards:2")).toBe(true);
+  await runFromPalette(app, "Close Board");
+  // OSのダイアログではなく、アプリの確認ダイアログを出す
+  expect(app.dialogs()).toHaveLength(0);
+  expect(app.shows("label:キャンセル")).toBe(true);
+}
+
+test("確認ダイアログはyで実行する", async () => {
+  const app = await open("./fixtures/keys.tsx", { width: 800, height: 600 });
+  await openCloseBoardConfirm(app);
+  await app.keyboard.press("y");
+  await app.wait(50);
+  expect(app.shows("label:キャンセル")).toBe(false);
+  expect(app.shows("text:boards:1")).toBe(true);
+});
+
+test("確認ダイアログはnで何もせずに閉じる", async () => {
+  const app = await open("./fixtures/keys.tsx", { width: 800, height: 600 });
+  await openCloseBoardConfirm(app);
+  await app.keyboard.press("n");
+  await app.wait(50);
+  expect(app.shows("label:キャンセル")).toBe(false);
+  expect(app.shows("text:boards:2")).toBe(true);
+});
+
+test("確認ダイアログはキャンセルにフォーカスがあり、Enterでは実行しない", async () => {
+  const app = await open("./fixtures/keys.tsx", { width: 800, height: 600 });
+  await openCloseBoardConfirm(app);
+  await app.wait(50);
+  await app.keyboard.press("enter");
+  await app.wait(50);
+  expect(app.shows("label:キャンセル")).toBe(false);
+  expect(app.shows("text:boards:2")).toBe(true);
+});

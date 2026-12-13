@@ -1,5 +1,5 @@
 import { describe, expect, test } from "nsh/test";
-import { toKeystroke } from "./keystroke";
+import { setLayoutKeystroke, toKeystroke } from "./keystroke";
 
 describe("toKeystroke", () => {
   test("修飾子をnshの順に並べる", () => {
@@ -18,5 +18,32 @@ describe("toKeystroke", () => {
     expect(toKeystroke({ shift: false, key: "-" })).toBe("minus");
     expect(toKeystroke({ shift: false, key: "+" })).toBe("shift+plus");
     expect(toKeystroke({ shift: true, key: "Up" })).toBe("shift+up");
+  });
+});
+
+describe("キーボード配列", () => {
+  /** JIS配列で記号を打つキー（US配列での名前） */
+  const JIS: Record<string, string> = {
+    ":": ";",
+    ";": "plus",
+    "@": "`",
+    "`": "shift+`",
+    "+": "shift+;",
+  };
+
+  test("記号は実際の配列でそれを打つキーへ割り当てる", () => {
+    setLayoutKeystroke((symbol) => JIS[symbol] ?? null);
+    try {
+      expect(toKeystroke({ shift: false, key: ":" })).toBe(";");
+      expect(toKeystroke({ shift: false, key: "`" })).toBe("shift+`");
+      // ページから転送されたキーも、Shiftを押した記号として同じ割り当てに届く
+      expect(toKeystroke({ shift: true, key: "+" })).toBe("shift+;");
+      // 配列から引けない記号はUS配列のキーとして扱う
+      expect(toKeystroke({ shift: false, key: "%" })).toBe("shift+5");
+      // 英字は配列を引かない
+      expect(toKeystroke({ ctrl: true, shift: false, key: "b" })).toBe("ctrl+b");
+    } finally {
+      setLayoutKeystroke(() => null);
+    }
   });
 });

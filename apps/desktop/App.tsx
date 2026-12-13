@@ -15,11 +15,13 @@ import { createAppIpcHandler } from "./ipc/app-ipc";
 import { createNotifier } from "./ui/notifier";
 import { serveIpc } from "./ipc/ipc-server";
 import type { UiRequest } from "./layout/BoardDialogs";
+import { setLayoutKeystroke } from "./keys/keystroke";
 import { useKeybindings } from "./keys/use-keybindings";
 import { hostPlatform } from "./host-platform";
 import { createAppState, type AppState, type AppStates } from "./layout/app-state";
 import { BoardView } from "./layout/BoardView";
 import { popupCaptureFiles } from "./terminal/popup-capture-files";
+import { detectShellProfiles } from "./terminal/shell-profiles";
 import { setTerminalColors } from "./terminal/session";
 import { loadPersistedState, savePersistedState } from "./layout/persistence";
 import { themeFromAppearance } from "./theme/app-theme";
@@ -129,6 +131,9 @@ function useStartupLayouts(app: AppState, config: AppConfig): () => boolean {
   return ready;
 }
 
+// 設定の記号のキー（`:`など）を、US配列ではなく実際のキーボード配列のキーへ割り当てる
+setLayoutKeystroke((symbol) => AppInfo.keystrokeForChar(symbol));
+
 function App() {
   const persisted = loadPersistedState();
   if (persisted.kind === "unreadable") {
@@ -189,6 +194,7 @@ function App() {
     platform: hostPlatform(),
     configDir: AppInfo.configDir(),
     packageEntry: AppInfo.configPackageEntry(),
+    detectShellProfiles: hostPlatform() === "win32" ? detectShellProfiles : undefined,
     getShellRunEnv: () => ({
       NIWATERM_SOCKET: AppInfo.socketPath(),
       NIWATERM_APP_VARIANT: variant,

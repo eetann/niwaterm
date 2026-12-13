@@ -36,9 +36,10 @@ function PaletteRow(props: { item: PaletteItem | undefined }) {
 export function CommandPalette(props: CommandPaletteProps) {
   const byId = () => new Map(props.items().map((item) => [item.id, item]));
   return (
+    // 中央に置くと候補の数で高さが変わるたびに上端が上下するので、上端を画面の上から決まった距離に置く
     <Dialog
       animation="none"
-      class="m-auto w-xl overflow-hidden rounded-lg border border-border bg-popover shadow-lg"
+      class="mx-auto mt-24 mb-auto w-xl overflow-hidden rounded-lg border border-border bg-popover shadow-lg"
       backdropClass="bg-background/40"
       accessibilityLabel="コマンドパレット"
       onOpenChange={(e) => {

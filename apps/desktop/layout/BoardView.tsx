@@ -17,7 +17,6 @@ import {
   untracked,
   View,
 } from "nsh";
-import { AlertDialog } from "nsh/base";
 import { TerminalPane } from "niwaterm-native";
 import { applyAndBindStartupLayout } from "../../../src/core/board-startup";
 import type { LayoutListEntry } from "../../../src/core/layout-presets";
@@ -82,25 +81,6 @@ interface BoardViewProps {
   /** このウィンドウに開くよう頼まれたダイアログ。開いたら`onUiRequestTaken`を呼ぶ */
   uiRequest?: () => UiRequest | null;
   onUiRequestTaken?: () => void;
-}
-
-/** OSの確認ダイアログで確かめてから`action`を行う */
-async function confirmThen(
-  title: string,
-  description: string,
-  action: () => void,
-  okLabel = "削除",
-): Promise<void> {
-  const result = await AlertDialog.show({
-    title,
-    description,
-    actions: [
-      { id: "cancel", label: "キャンセル", role: "cancel" },
-      { id: "ok", label: okLabel, role: "destructive" },
-    ],
-    closeOnEscape: true,
-  });
-  if (result.action === "ok") action();
 }
 
 /** BoardViewの中の部品へ配るもの */
@@ -628,6 +608,16 @@ export function BoardView(props: BoardViewProps) {
     refocus,
     runAction: props.runAction,
   });
+  /** 確認ダイアログで確かめてから`action`を行う */
+  const confirmThen = async (
+    title: string,
+    description: string,
+    action: () => void,
+    okLabel = "削除",
+  ): Promise<void> => {
+    const checked = await dialogs.confirm({ title, description, okLabel, danger: true });
+    if (checked) action();
+  };
   const browserLayer = createBrowserLayerState();
   // 境目をドラッグしている間は比率・幅がフレームごとに変わるので、アニメーションさせず、端末の大きさの変更も溜める
   const layoutDragging = signal(false);
