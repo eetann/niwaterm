@@ -222,6 +222,40 @@ fn kill_stops_foreground_job() {
     assert!(started.elapsed() < DRAIN_TIMEOUT, "{:?}", started.elapsed());
 }
 
+/// 明示的な`kill`の後に破棄しても（タブを閉じたときの流れ）、対話bashの背景ジョブまで終わる。
+/// 取り残されるかはbashが終わる時機次第なので、何度か繰り返す。子は自分で目印を出してから
+/// sleepへexecするので、目印が見えた時点で子のシグナルの設定はbashのものから外れている
+#[cfg(unix)]
+#[test]
+fn kill_then_drop_stops_background_job_of_interactive_bash() {
+    for _ in 0..10 {
+        let (pty, rx) = spawn(command(&["/bin/bash", "--norc", "-i"], None, &[]));
+        pty.write(
+            b"sh -c 'echo CHILD_\"\"READY; exec sleep 300' & echo \"PID\"\"=[${!}]\"; wait\r",
+        );
+        let mut out = Vec::new();
+        wait_for(&rx, &mut out, "CHILD_READY");
+        wait_for(&rx, &mut out, "PID=[");
+        let text = String::from_utf8_lossy(&out).into_owned();
+        let rest = &text[text.rfind("PID=[").unwrap() + "PID=[".len()..];
+        let child: libc::pid_t = rest[..rest.find(']').unwrap()].parse().unwrap();
+
+        pty.kill();
+        drop(pty);
+        wait_exit(&rx);
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while unsafe { libc::kill(child, 0) } == 0 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let alive = unsafe { libc::kill(child, 0) } == 0;
+        if alive {
+            unsafe { libc::kill(child, libc::SIGKILL) };
+        }
+        assert!(!alive, "background job {child} survived");
+    }
+}
+
 #[cfg(windows)]
 #[test]
 fn uses_bundled_conpty() {

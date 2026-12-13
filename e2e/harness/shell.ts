@@ -42,9 +42,11 @@ export function echoAndStayCommand(marker: string): string {
  * タブを閉じたときに、シェルだけでなく実行中のコマンドまで止まるかを確かめるのに使う
  */
 export function spawnChildAndReportCommand(label: string): string {
+  // 対話シェルのbashは履歴展開が有効で、`$!`のままだと後ろの`!]`・`!;`をイベント参照とみなして
+  // 行ごと弾く。履歴展開は行の実行前にかかるので同じ行の`set +H`では防げず、`${!}`と書いて避ける
   return isWindows
     ? `$c = Start-Process powershell.exe -ArgumentList '-NoProfile','-Command','Start-Sleep 300' -NoNewWindow -PassThru; echo "${label}=[$PID,$($c.Id)]"; $c.WaitForExit()`
-    : `sleep 300 & echo "${label}=[$$,$!]"; wait`;
+    : `sleep 300 & echo "${label}=[$$,\${!}]"; wait`;
 }
 
 /** secondsだけ待ってからmarkerを出力して終わるコマンド */

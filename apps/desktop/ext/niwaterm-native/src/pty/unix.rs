@@ -17,6 +17,8 @@ pub struct Handle {
     /// 終了待ちスレッドが子を回収した。回収後のpidは別のプロセスに再利用されうるため、
     /// 以降はシグナルを送らない
     reaped: Arc<AtomicBool>,
+    /// SIGHUPを送った。2発目を送らないために持つ
+    hung_up: AtomicBool,
 }
 
 fn winsize(size: PtySize) -> libc::winsize {
@@ -119,6 +121,7 @@ pub(super) fn spawn(command: &PtyCommand, cwd: &Path, sink: EventSink) -> io::Re
             master,
             pid,
             reaped,
+            hung_up: AtomicBool::new(false),
         },
     })
 }
@@ -134,9 +137,12 @@ impl Handle {
 
     /// 端末を閉じたときと同じくSIGHUPで終わらせる。対話シェルはSIGTERMを無視するが、SIGHUPでは
     /// 自分のジョブへHUPを配ってから終わる。マスターは読み取りスレッドも握っているので、
-    /// 閉じるだけではkernelがSIGHUPを送らない
+    /// 閉じるだけではkernelがSIGHUPを送らない。
+    ///
+    /// 送るのは1回だけにする。bashはジョブへHUPを配っている最中に2発目のSIGHUPを受けると、
+    /// 配り終える前に終わり、背景ジョブが残る（明示的な`kill`の後の破棄でまた呼ばれる）
     pub(super) fn kill(&self) {
-        if self.reaped.load(Ordering::SeqCst) {
+        if self.reaped.load(Ordering::SeqCst) || self.hung_up.swap(true, Ordering::SeqCst) {
             return;
         }
         unsafe {
