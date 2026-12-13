@@ -39,3 +39,5 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_Pipes",
   "Win32_System_Threading",
 ] }
+# canvasへ渡すフォントがインストール済みかをDirectWriteで調べる（src/terminal_pane/font.rs）
+windows = { version = "0.62", features = ["Win32_Graphics_DirectWrite"] }

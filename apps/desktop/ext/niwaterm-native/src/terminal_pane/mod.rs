@@ -5,6 +5,7 @@
 //! 文字の入力はIMEのため、カーソルの位置に置いた見えないテキスト欄で受ける。
 //! 部品の大きさに入る桁数・行数は`onResize`で知らせ、セッションの大きさはアプリ側（Board）が合わせる。
 
+mod font;
 mod keys;
 mod mouse;
 mod paint;
@@ -104,7 +105,10 @@ impl Dims {
         let family: Rc<str> = family
             .map(str::trim)
             .filter(|f| !f.is_empty())
-            .unwrap_or(FONT_FAMILY)
+            .map_or_else(
+                || FONT_FAMILY.to_owned(),
+                |f| font::canvas_family(f, FONT_FAMILY),
+            )
             .into();
         let font = paint::font_css(font_size, false, false, &family);
         let metrics = text_metrics(&font, "│");
@@ -352,9 +356,23 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
     };
     {
         let want = props.focus;
+        // 描かれる前の要素へのfocusは捨てられる。分割で増えたタイル・開いたポップアップのように
+        // focusがtrueのまま作られた部品は、描かれるまでフレームごとに待ってからフォーカスを取る
+        fn focus_when_drawn(sink: ElementRef, want: Prop<bool>, frames_left: u32) {
+            if !want.get_untracked() {
+                return;
+            }
+            if sink.node().is_some() {
+                sink.focus();
+            } else if frames_left > 0 {
+                drop(request_animation_frame(move |_| {
+                    focus_when_drawn(sink, want, frames_left - 1);
+                }));
+            }
+        }
         effect(move || {
             if want.get() {
-                sink.focus();
+                focus_when_drawn(sink, want, 10);
             }
         });
     }
