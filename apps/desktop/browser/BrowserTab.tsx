@@ -14,6 +14,7 @@ import type { TabId } from "../../../src/core/tile-layout";
 import type { AppConfig } from "../config/app-config";
 import type { AppState } from "../layout/app-state";
 import { webViewSlot } from "./browser-bridge";
+import { BrowserToolbar, createBrowserToolbarState } from "./BrowserToolbar";
 
 /** JSONを式としてスクリプトへ埋め込む。U+2028/U+2029はJSでは行終端扱いなので逃がす */
 function jsLiteral(value: unknown): string {
@@ -94,6 +95,8 @@ export interface BrowserTabProps {
   url: string;
   visible: boolean;
   keys?: BrowserKeySink | undefined;
+  /** 戻る・進む・再読み込みのボタンとURL欄を出す（タイルのタブ。サイドバーのビューには出さない） */
+  toolbar?: boolean;
 }
 
 export function BrowserTab(props: BrowserTabProps) {
@@ -103,6 +106,7 @@ export function BrowserTab(props: BrowserTabProps) {
     .customViews.find((v) => v.url === url);
   const html = view ? AppInfo.readTextFile(filePathOf(url)) : null;
   const slot = webViewSlot(tabId);
+  const toolbar = createBrowserToolbarState(url);
   cleanup(() => slot.dispose());
 
   // prefixが変わったら、読み込み済みのページのリスナへも新しいprefixを渡す（スクリプトは二重に登録しない）
@@ -145,6 +149,9 @@ export function BrowserTab(props: BrowserTabProps) {
       class="absolute inset-0"
       style={props.visible ? undefined : { opacity: 0, pointerEvents: "none" }}
     >
+      <If when={props.toolbar}>
+        {() => <BrowserToolbar tabId={tabId} state={toolbar} target={() => slot.get()} />}
+      </If>
       <WebView
         class="flex-1"
         ref={(node) => slot.attach(node)}
@@ -159,6 +166,7 @@ export function BrowserTab(props: BrowserTabProps) {
           : { src: url, injectedJavaScriptBeforeContentLoaded: keyScript() })}
         onMessage={(e) => onMessage(e.data)}
         onNavigationStateChange={(e) => {
+          toolbar.navigated(e);
           // カスタムビューはHTMLを渡して出すので、URLは設定のものから動かさない
           if (!view && e.url && !e.loading) app.manager.setBrowserTabUrl(tabId, e.url);
         }}

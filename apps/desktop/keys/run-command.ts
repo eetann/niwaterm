@@ -1,6 +1,7 @@
 // キーバインドのコマンド（TileCommand）をWorkspaceManagerなどへの操作にする。
 // 対象はElectrobun版と同じく、フォーカス中のタイル・そのアクティブなタブ・アクティブなBoard・ワークスペース。
 
+import { focusBrowserUrl } from "../browser/BrowserToolbar";
 import { DEFAULT_RESIZE_AMOUNT } from "../../../src/core/niwa-api";
 import type { StatusBarOps } from "../../../src/core/ipc-handler";
 import type { UiRequest } from "../layout/BoardDialogs";
@@ -315,8 +316,13 @@ export function runTileCommand(command: TileCommand, target: CommandTarget): voi
     case "copyMode":
       if (tabId !== null) manager.enterCopyMode(tabId);
       return;
-    default:
-      // 確認ダイアログ・入力欄・サイドバー・ポップアップなど、画面の部品がまだ無いもの
-      target.log(`キーバインドの${command.type}はまだ使えません`);
+    case "focusUrlBar":
+      if (tabId !== null && !focusBrowserUrl(tabId)) target.log("ブラウザタブではありません");
+      return;
+    default: {
+      // 新しいコマンドを足して、ここで扱い忘れたら型エラーにする
+      const unhandled: never = command;
+      target.log(`キーバインドの${String((unhandled as { type?: unknown }).type)}は使えません`);
+    }
   }
 }

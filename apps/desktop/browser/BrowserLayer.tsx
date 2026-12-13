@@ -179,6 +179,7 @@ export function BrowserLayer(props: {
                 url={untracked(kept)[id()] ?? ""}
                 visible={placement() !== undefined}
                 keys={props.keys}
+                toolbar
               />
             </View>
           );
