@@ -116,3 +116,44 @@ test("タブが1つのタイルのタブバーは隠れていて、上端へマ�
   await app.wait(50);
   expect(tabNames(app).length).toBe(4);
 });
+
+test("名前の入力欄のダイアログは、ウィンドウの左上ではなく中央に出る", async () => {
+  const app = await open("./fixtures/board.tsx", { width: 800, height: 600, platform: "windows" });
+  await app.wait(50);
+  const [first] = tabNames(app);
+  if (!first) throw new Error("タブがありません");
+  await app.rightClick(`text:${first}`);
+  await app.press("text:名前を変更");
+  await app.waitFor("id:rename-tab-input");
+  const input = app.layout("id:rename-tab-input");
+  if (!input) throw new Error("名前の入力欄が見つかりません");
+  const centerX = input.x + input.width / 2;
+  const centerY = input.y + input.height / 2;
+  expect(Math.abs(centerX - 400) < 40).toBe(true);
+  expect(Math.abs(centerY - 300) < 80).toBe(true);
+});
+
+test("タイルの境目をドラッグすると、離す前からタイルの大きさが追従する", async () => {
+  const app = await open("./fixtures/board.tsx", { width: 800, height: 600, platform: "windows" });
+  await app.wait(50);
+  expect(app.count("id:tile-divider")).toBe(1);
+  const before = app.layout("id:tile-divider");
+  if (!before) throw new Error("境目が見つかりません");
+  await app.dragAndHold("id:tile-divider", { y: 100 });
+  await app.wait(100);
+  const during = app.layout("id:tile-divider");
+  expect((during?.y ?? 0) - before.y).toBeGreaterThan(60);
+  await app.drop();
+  await app.wait(50);
+  const after = app.layout("id:tile-divider");
+  expect(Math.abs((after?.y ?? 0) - before.y - 100) < 15).toBe(true);
+});
+
+test("タイルの境目は、タイルが狭くなりすぎる所までは動かない", async () => {
+  const app = await open("./fixtures/board.tsx", { width: 800, height: 600, platform: "windows" });
+  await app.wait(50);
+  await app.drag("id:tile-divider", { y: -1000 });
+  await app.wait(50);
+  const divider = app.layout("id:tile-divider");
+  expect((divider?.y ?? 0) > 60).toBe(true);
+});

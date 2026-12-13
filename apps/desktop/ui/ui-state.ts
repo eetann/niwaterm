@@ -1,4 +1,4 @@
-// キーバインド・CLI・マウスで切り替えた表示状態（ステータスバー・サイドバーを隠したか、サイドバーの幅）。
+// キーバインド・CLI・マウスで切り替えた表示状態（ステータスバー・サイドバーを隠したか、サイドバーの幅・折りたたみ）。
 // 設定の値ではないので、状態ディレクトリの1つのファイルへ項目ごとに書き足して残す。
 
 import { AppInfo } from "niwaterm-native";
@@ -10,6 +10,8 @@ export interface UiState {
   statusBarHidden?: boolean;
   sidebarHidden?: boolean;
   sidebarWidth?: number;
+  /** サイドバーで折りたたんだワークスペースのid */
+  collapsedWorkspaces?: string[];
 }
 
 export function loadUiState(): UiState {
@@ -24,6 +26,10 @@ export function loadUiState(): UiState {
     if (typeof data["sidebarHidden"] === "boolean") state.sidebarHidden = data["sidebarHidden"];
     if (typeof data["sidebarWidth"] === "number" && Number.isFinite(data["sidebarWidth"])) {
       state.sidebarWidth = data["sidebarWidth"];
+    }
+    const collapsed = data["collapsedWorkspaces"];
+    if (Array.isArray(collapsed) && collapsed.every((id) => typeof id === "string")) {
+      state.collapsedWorkspaces = collapsed;
     }
     return state;
   } catch {

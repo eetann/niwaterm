@@ -1,7 +1,7 @@
 // サイドバーのドラッグで並び替えるときの落とし先。nshでは要素の位置を後から測れないので、各行が
 // onLayoutで知らせた位置を覚えておき、離した高さから落とし先を決める。
 
-/** 行の縦の範囲。ワークスペースの区画は一覧の上端から、Boardの行は所属する区画の上端から測る */
+/** 行の縦の範囲。ワークスペースの区画は一覧の上端から、Boardの行は所属する区画のBoardの並びの上端から測る */
 export interface RowSpan {
   top: number;
   height: number;
@@ -34,6 +34,8 @@ export interface SidebarDropWorkspace {
 export function createSidebarDrop() {
   const workspaceSpans = new Map<string, RowSpan>();
   const boardSpans = new Map<string, RowSpan>();
+  // 区画の上端から、その中のBoardの並びの上端まで（見出しの高さ）
+  const boardListTops = new Map<string, number>();
 
   /** ワークスペースを`translation`だけ動かして離したときの移動先の番号 */
   function workspaceIndex(
@@ -60,7 +62,7 @@ export function createSidebarDrop() {
     const section = workspaceSpans.get(fromWorkspaceId);
     const row = boardSpans.get(boardId);
     if (!section || !row) return null;
-    const y = section.top + middle(row) + translation;
+    const y = section.top + (boardListTops.get(fromWorkspaceId) ?? 0) + middle(row) + translation;
     // 区画の中に落ちたらその区画、外なら一番近い区画
     let target: (SidebarDropWorkspace & { top: number }) | null = null;
     let best = Number.POSITIVE_INFINITY;
@@ -75,7 +77,7 @@ export function createSidebarDrop() {
       }
     }
     if (!target) return null;
-    const top = target.top;
+    const top = target.top + (boardListTops.get(target.workspaceId) ?? 0);
     const spans = target.boardIds.map((id) => {
       const span = boardSpans.get(id);
       return span ? { top: top + span.top, height: span.height } : undefined;
@@ -89,6 +91,7 @@ export function createSidebarDrop() {
   return {
     setWorkspaceSpan: (id: string, span: RowSpan) => void workspaceSpans.set(id, span),
     setBoardSpan: (id: string, span: RowSpan) => void boardSpans.set(id, span),
+    setBoardListTop: (workspaceId: string, top: number) => void boardListTops.set(workspaceId, top),
     workspaceIndex,
     boardTarget,
   };

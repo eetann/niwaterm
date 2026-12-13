@@ -115,3 +115,60 @@ test("Boardの右クリックからワークツリーを削除すると、ポッ
       ),
   ).toBe(true);
 });
+
+test("ワークスペースの見出しの▼で折りたたむとBoardの行が隠れ、もう一度押すと戻る", async () => {
+  const app = await open("./fixtures/sidebar.tsx", { width: 900, height: 600 });
+  await app.wait(50);
+  expect(app.count("id:sidebar-board")).toBe(2);
+  await app.press("label:折りたたむ");
+  await app.wait(50);
+  expect(app.count("id:sidebar-board")).toBe(0);
+  // 折りたたんでも、Boardの数は見出しで分かる
+  expect(app.shows("text:2")).toBe(true);
+  await app.press("label:展開");
+  await app.wait(50);
+  expect(app.count("id:sidebar-board")).toBe(2);
+});
+
+test("Boardの行は状態の点の分だけワークスペースの見出しより右から始まる", async () => {
+  const app = await open("./fixtures/sidebar.tsx", { width: 900, height: 600 });
+  await app.wait(50);
+  const header = app.layout("id:sidebar-workspace");
+  const board = app.layout("id:sidebar-board >> nth=0");
+  const dot = app.layout("id:sidebar-board-dot >> nth=0");
+  if (!header || !board || !dot) throw new Error("見出しかBoardの行が見つかりません");
+  expect(board.x).toBeGreaterThan(header.x);
+  expect(dot.x).toBeGreaterThan(board.x);
+});
+
+test("Boardの行をドラッグしている間は、落とす先に線が出て、離すと消える", async () => {
+  const app = await open("./fixtures/sidebar.tsx", { width: 900, height: 600 });
+  await app.wait(50);
+  expect(app.count("id:sidebar-drop-guide")).toBe(0);
+  await app.dragAndHold("id:sidebar-board >> nth=0", { y: 60 });
+  await app.wait(50);
+  expect(app.count("id:sidebar-drop-guide")).toBe(1);
+  // 2つ目のBoardの後ろ（並びの末尾）に引く
+  const guide = app.layout("id:sidebar-drop-guide");
+  const second = app.layout("id:sidebar-board >> nth=1");
+  if (!guide || !second) throw new Error("線か2つ目のBoardが見つかりません");
+  expect(guide.y).toBeGreaterThan(second.y);
+  await app.drop();
+  await app.wait(50);
+  expect(app.count("id:sidebar-drop-guide")).toBe(0);
+});
+
+test("サイドバーの境目はドラッグしている間も幅が追従し、離すまで幅を保存しない", async () => {
+  const app = await open("./fixtures/sidebar.tsx", { width: 900, height: 600 });
+  await app.wait(50);
+  const before = app.layout("id:sidebar-resizer");
+  if (!before) throw new Error("境目が見つかりません");
+  await app.dragAndHold("id:sidebar-resizer", { x: 60 });
+  await app.wait(100);
+  const during = app.layout("id:sidebar-resizer");
+  expect((during?.x ?? 0) - before.x).toBeGreaterThan(40);
+  expect(app.texts()).toContain("width:208");
+  await app.drop();
+  await app.wait(50);
+  expect(app.texts()).toContain("width:268");
+});

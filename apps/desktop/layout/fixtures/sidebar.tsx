@@ -30,6 +30,7 @@ function App() {
   // ツールバーのボタンが頼んだアクション
   const lastAction = signal("none");
   const width = signal(208);
+  const collapsed = signal<ReadonlySet<string>>(new Set());
   const firstBoard = () => app.view().workspaces[0]?.boards[0];
   return (
     <View class="flex-1">
@@ -52,6 +53,13 @@ function App() {
         sidebarVisible={() => true}
         sidebarWidth={width}
         onResizeSidebar={(w) => width.set(Math.round(w))}
+        sidebarCollapsed={collapsed}
+        onToggleSidebarCollapsed={(id) => {
+          const next = new Set(collapsed());
+          if (next.has(id)) next.delete(id);
+          else next.add(id);
+          collapsed.set(next);
+        }}
         sidebarToolbar={{
           state: toolbar,
           onAction: (action) => lastAction.set(action),

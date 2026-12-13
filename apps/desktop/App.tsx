@@ -311,6 +311,8 @@ function App() {
                       sidebarView={sidebar.view}
                       sidebarWidth={sidebar.width}
                       onResizeSidebar={(width) => sidebar.setWidth(width)}
+                      sidebarCollapsed={sidebar.collapsedWorkspaces}
+                      onToggleSidebarCollapsed={(id) => sidebar.toggleWorkspaceCollapsed(id)}
                       onSelectSidebarView={(id) => sidebar.show(id)}
                       sidebarToolbar={{
                         state: sidebarToolbar,

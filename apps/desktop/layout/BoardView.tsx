@@ -7,7 +7,7 @@ import {
   type ResolvedAppearanceConfig,
   type ShellProfile,
 } from "@niwaterm/config";
-import { computed, effect, LayoutAnimation, signal, untracked, View } from "nsh";
+import { AnimatedValue, computed, effect, LayoutAnimation, signal, untracked, View } from "nsh";
 import { AlertDialog } from "nsh/base";
 import { TerminalPane } from "niwaterm-native";
 import { applyAndBindStartupLayout } from "../../../src/core/board-startup";
@@ -18,7 +18,8 @@ import type { TabId, TileLeaf, TileNode } from "../../../src/core/tile-layout";
 import type { AppState } from "./app-state";
 import { type UiRequest, useBoardDialogs } from "./BoardDialogs";
 import { PopupView } from "./PopupView";
-import { tileRects } from "./tile-rects";
+import { ratioAtDivider, type SplitDivider, splitDividers, tileRects } from "./tile-rects";
+import { createPanWatcher } from "../ui/pointer-drag";
 import { Sidebar, type SidebarActions, WORKSPACES_VIEW_ID } from "./Sidebar";
 import { TabBar } from "./TabBar";
 import { TerminalMenu } from "./TerminalMenu";
@@ -59,6 +60,9 @@ interface BoardViewProps {
   /** サイドバーの幅。省略時は既定の幅で、境目をドラッグしても変わらない */
   sidebarWidth?: () => number;
   onResizeSidebar?: (width: number) => void;
+  /** サイドバーで折りたたんだワークスペースのid */
+  sidebarCollapsed?: () => ReadonlySet<string>;
+  onToggleSidebarCollapsed?: (workspaceId: string) => void;
   onSelectSidebarView?: (viewId: string) => void;
   /** サイドバー上端のツールバー。省略時は出さない */
   sidebarToolbar?: SidebarToolbarProps;
@@ -101,6 +105,9 @@ interface TileProps extends BoardViewProps {
   popupVisible: () => boolean;
   /** 設定の見た目。設定が無ければ既定値 */
   look: () => ResolvedAppearanceConfig;
+  /** 境目（タイルの分割・サイドバーの幅）をドラッグしている間。端末の大きさの変更を離すまで溜める */
+  layoutDragging: () => boolean;
+  onLayoutDraggingChange(dragging: boolean): void;
 }
 
 /** タイルの枠。角の丸みと、角が枠へ食い込まない内側の余白、設定の影を付ける */
@@ -144,13 +151,30 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
   const sessionKey = computed(() => app.view().sessionIds[tabId] ?? 0);
   const browserActive = () => app.view().browserUrls[tabId] !== undefined;
   // 背面のタブは描かないが、PTYの起動を待っているものには前面のタブと同じ大きさを配って起動させる
-  const resize = (cols: number, rows: number, cellWidth: number, cellHeight: number) => {
+  const applySize = (cols: number, rows: number, cellWidth: number, cellHeight: number) => {
     app.manager.handleResize(tabId, cols, rows, cellWidth, cellHeight);
     for (const other of tile.tabIds) {
       if (other === tabId || app.view().sessionIds[other] !== null) continue;
       app.manager.handleResize(other, cols, rows, cellWidth, cellHeight);
     }
   };
+  // 境目のドラッグ中はフレームごとに大きさが変わる。そのたびにPTYへ送るとシェルがプロンプトを描き直し続けるので、
+  // 離したときの大きさだけを送る
+  const heldSize = signal<[number, number, number, number] | null>(null);
+  const resize = (cols: number, rows: number, cellWidth: number, cellHeight: number) => {
+    if (untracked(props.layoutDragging)) {
+      heldSize.set([cols, rows, cellWidth, cellHeight]);
+      return;
+    }
+    applySize(cols, rows, cellWidth, cellHeight);
+  };
+  effect(() => {
+    if (props.layoutDragging()) return;
+    const held = untracked(heldSize);
+    if (!held) return;
+    heldSize.set(null);
+    applySize(...held);
+  });
   const overlaid = () => isTabBarOverlaid(props.look(), tile.tabIds.length, browserActive());
   // 呼び出しの帯とバーのどちらかにマウスがあれば出す（帯だけだと、バーへ手を伸ばした瞬間に引っ込む）
   const edgeHovered = signal(false);
@@ -334,6 +358,65 @@ function NodeView(props: TileProps & { node: TileNode; pending?: TabId[] }) {
   );
 }
 
+/** 境目のドラッグで狭められるタイルの最小の幅・高さ(pt) */
+const MIN_TILE_SIZE = 80;
+
+/** 境目をつかめる太さ(pt)。タイルの間の隙間より細いときも、これだけはつかめるようにする */
+const DIVIDER_HIT = 6;
+
+/** 分割の境目。ドラッグしている間も比率を変えて、タイルの大きさを追従させる */
+function DividerHandle(props: {
+  app: AppState;
+  divider: () => SplitDivider;
+  gap: () => number;
+  onResizingChange: (resizing: boolean) => void;
+}) {
+  const drag = new AnimatedValue(0);
+  const watcher = createPanWatcher();
+  // つかんだときの境目。動かしている間に変わる自分の位置ではなく、ここから測る
+  const grabbed = signal<SplitDivider | null>(null);
+  const row = () => props.divider().direction === "row";
+  const hit = () => Math.max(props.gap(), DIVIDER_HIT);
+  const resizeTo = (from: SplitDivider, delta: number) => {
+    const gap = props.gap();
+    const total = from.length - gap;
+    if (total <= 0) return;
+    const min = Math.min(0.5, MIN_TILE_SIZE / total);
+    const ratio = ratioAtDivider(from, from.position + delta, gap);
+    props.app.manager.resizeSplit(from.splitId, Math.min(1 - min, Math.max(min, ratio)));
+  };
+  return (
+    <View
+      testID="tile-divider"
+      class="absolute"
+      style={(() => {
+        const d = props.divider();
+        const across = { [row() ? "top" : "left"]: d.crossStart };
+        const size = row()
+          ? { left: d.position - hit() / 2, width: hit(), height: d.crossLength }
+          : { top: d.position - hit() / 2, height: hit(), width: d.crossLength };
+        return { ...across, ...size, cursor: row() ? "col-resize" : "row-resize" };
+      })()}
+      pan={row() ? { x: drag } : { y: drag }}
+      onPanStart={() => {
+        const from = props.divider();
+        grabbed.set(from);
+        props.onResizingChange(true);
+        watcher.start(drag, (delta) => resizeTo(from, delta));
+      }}
+      onPanEnd={(e) => {
+        watcher.stop();
+        const from = untracked(grabbed);
+        grabbed.set(null);
+        drag.set(0);
+        props.onResizingChange(false);
+        // 読み取りが追いつかなかった最後の移動を、離した位置で合わせる
+        if (from && !e.cancelled) resizeTo(from, row() ? e.translation.x : e.translation.y);
+      }}
+    />
+  );
+}
+
 /** タイルが分割・ズーム・閉じるときに、位置と大きさを動かす時間(ms) */
 const TILE_ANIMATION_MS = 180;
 
@@ -361,12 +444,24 @@ function TileArea(props: TileProps & { tree: () => TileNode | null }) {
   const leaves = computed(() => rects().map((r) => r.leaf), {
     equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   });
+  const dividers = computed(
+    () => {
+      const tree = props.tree();
+      const { width, height } = size();
+      if (!tree || width <= 0 || height <= 0) return [];
+      return splitDividers(tree, width, height, props.look().tileGap);
+    },
+    { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) },
+  );
   const shape = computed(() => shapeOf(props.tree()));
   let previousShape: string | null = null;
   effect(() => {
     const current = shape();
     const animate =
-      previousShape !== null && previousShape !== current && props.look().tileAnimation;
+      previousShape !== null &&
+      previousShape !== current &&
+      props.look().tileAnimation &&
+      !untracked(props.layoutDragging);
     previousShape = current;
     if (animate) {
       LayoutAnimation.configureNext(
@@ -396,6 +491,16 @@ function TileArea(props: TileProps & { tree: () => TileNode | null }) {
             </View>
           );
         }}
+      </Each>
+      <Each of={dividers()} key={(d) => d.splitId}>
+        {(divider) => (
+          <DividerHandle
+            app={props.app}
+            divider={divider}
+            gap={() => props.look().tileGap}
+            onResizingChange={(value) => props.onLayoutDraggingChange(value)}
+          />
+        )}
       </Each>
     </View>
   );
@@ -429,6 +534,8 @@ export function BoardView(props: BoardViewProps) {
     runAction: props.runAction,
   });
   const browserLayer = createBrowserLayerState();
+  // 境目をドラッグしている間は比率・幅がフレームごとに変わるので、アニメーションさせず、端末の大きさの変更も溜める
+  const layoutDragging = signal(false);
   const tileProps: TileProps = {
     ...props,
     onRename: (tabId) => dialogs.open({ kind: "rename", target: "tab", id: tabId }),
@@ -437,6 +544,8 @@ export function BoardView(props: BoardViewProps) {
     browserLayer,
     popupVisible: () => props.app.view().popup?.visible === true,
     look: () => props.config?.resolved().appearance ?? defaultAppearance,
+    layoutDragging,
+    onLayoutDraggingChange: (value) => layoutDragging.set(value),
   };
   effect(() => {
     const request = props.uiRequest?.();
@@ -515,6 +624,9 @@ export function BoardView(props: BoardViewProps) {
             toolbar={props.sidebarToolbar}
             width={props.sidebarWidth}
             onResize={props.onResizeSidebar}
+            collapsed={props.sidebarCollapsed}
+            onToggleCollapsed={props.onToggleSidebarCollapsed}
+            onResizingChange={(value) => layoutDragging.set(value)}
             browserKeys={props.browserKeys}
           />
         )}

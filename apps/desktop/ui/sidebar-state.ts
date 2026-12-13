@@ -1,17 +1,10 @@
 // サイドバーを出すか・どのビューを出すか・幅。キーバインド・CLI・サイドバー自身のタブから切り替える。
-// 隠したかと幅は次の起動へ持ち越す（ui-state.json）。
+// 隠したか・幅・ワークスペースの折りたたみは次の起動へ持ち越す（ui-state.json）。
 
 import { signal } from "nsh";
 import type { AppConfig } from "../config/app-config";
-import { DEFAULT_SIDEBAR_WIDTH, WORKSPACES_VIEW_ID } from "../layout/Sidebar";
+import { clampSidebarWidth, DEFAULT_SIDEBAR_WIDTH, WORKSPACES_VIEW_ID } from "../layout/Sidebar";
 import { loadUiState, saveUiState } from "./ui-state";
-
-export const MIN_SIDEBAR_WIDTH = 150;
-export const MAX_SIDEBAR_WIDTH = 600;
-
-function clampWidth(width: number): number {
-  return Math.round(Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, width)));
-}
 
 export interface SidebarState {
   visible: () => boolean;
@@ -24,17 +17,22 @@ export interface SidebarState {
   show(viewId: string): void;
   /** ビューを並び順で`delta`だけ進める（端は巡回する） */
   cycle(delta: 1 | -1): void;
+  /** 折りたたんだワークスペースのid */
+  collapsedWorkspaces: () => ReadonlySet<string>;
+  /** ワークスペースの折りたたみを切り替えて残す */
+  toggleWorkspaceCollapsed(workspaceId: string): void;
 }
 
 export function createSidebarState(config: AppConfig): SidebarState {
   const saved = loadUiState();
   const visible = signal(saved.sidebarHidden !== true);
-  const width = signal(clampWidth(saved.sidebarWidth ?? DEFAULT_SIDEBAR_WIDTH));
+  const width = signal(clampSidebarWidth(saved.sidebarWidth ?? DEFAULT_SIDEBAR_WIDTH));
   const setVisible = (next: boolean) => {
     if (next === visible()) return;
     visible.set(next);
     saveUiState({ sidebarHidden: !next });
   };
+  const collapsed = signal<ReadonlySet<string>>(new Set(saved.collapsedWorkspaces ?? []));
   const view = signal(WORKSPACES_VIEW_ID);
   const viewIds = () => [WORKSPACES_VIEW_ID, ...config.resolved().customViews.map((v) => v.id)];
   return {
@@ -43,7 +41,7 @@ export function createSidebarState(config: AppConfig): SidebarState {
     view: () => (viewIds().includes(view()) ? view() : WORKSPACES_VIEW_ID),
     width,
     setWidth(next) {
-      const w = clampWidth(next);
+      const w = clampSidebarWidth(next);
       width.set(w);
       saveUiState({ sidebarWidth: w });
     },
@@ -57,6 +55,14 @@ export function createSidebarState(config: AppConfig): SidebarState {
       const index = Math.max(0, ids.indexOf(view()));
       view.set(ids[(index + delta + ids.length) % ids.length] ?? WORKSPACES_VIEW_ID);
       setVisible(true);
+    },
+    collapsedWorkspaces: collapsed,
+    toggleWorkspaceCollapsed(workspaceId) {
+      const next = new Set(collapsed());
+      if (next.has(workspaceId)) next.delete(workspaceId);
+      else next.add(workspaceId);
+      collapsed.set(next);
+      saveUiState({ collapsedWorkspaces: [...next] });
     },
   };
 }

@@ -26,7 +26,8 @@ import { type BrowserKeySink, BrowserTab } from "../browser/BrowserTab";
 import type { AppConfig } from "../config/app-config";
 import { createLayoutSource } from "../config/project-config";
 import { HintLabel } from "../ui/hint-mode";
-import { Bell, Check, ChevronRight, Icon } from "../ui/icons";
+import { createPanWatcher } from "../ui/pointer-drag";
+import { Bell, Check, ChevronDown, ChevronRight, Icon } from "../ui/icons";
 import { SidebarToolbar, type SidebarToolbarProps } from "../ui/sidebar-toolbar";
 import type { AppState } from "./app-state";
 import { createSidebarDrop, type SidebarDrop, type SidebarDropWorkspace } from "./sidebar-drop";
@@ -67,9 +68,17 @@ export interface SidebarProps {
   width?: () => number;
   /** 右端の境目をドラッグして幅を変えた。省略時は境目を出さない */
   onResize?: (width: number) => void;
+  /** 折りたたんだワークスペースのid。省略時はどれも折りたたまない */
+  collapsed?: () => ReadonlySet<string>;
+  /** ワークスペースの見出しの▶を押して折りたたみを切り替えた */
+  onToggleCollapsed?: (workspaceId: string) => void;
+  /** 右端の境目をドラッグしている間か。離すまで端末の大きさの変更を溜めてもらう */
+  onResizingChange?: (resizing: boolean) => void;
 }
 
 export const DEFAULT_SIDEBAR_WIDTH = 208;
+export const MIN_SIDEBAR_WIDTH = 150;
+export const MAX_SIDEBAR_WIDTH = 600;
 
 /** マウスのホイール1目盛りで、ビュー切り替えのタブを横へ送る量(pt) */
 const WHEEL_LINE_PX = 24;
@@ -130,14 +139,70 @@ function statusText(line: SidebarBoardStatusLine): string {
   return `${line.prefix ?? ""}${line.value}`;
 }
 
+/** ドラッグ中のもの */
+type SidebarDragging =
+  | { kind: "board"; boardId: string; workspaceId: string }
+  | { kind: "workspace"; workspaceId: string };
+
+/** 今離すと落ちる先。`index`は動かすものを抜いた並びでの位置 */
+type SidebarDropTarget =
+  | { kind: "board"; workspaceId: string; index: number }
+  | { kind: "workspace"; index: number };
+
+/** 並び替えのドラッグの状態。落とし先はドラッグ中のガイド線と、離したときの移動で同じ計算を使う */
+interface SidebarDnd {
+  dragging: () => SidebarDragging | null;
+  target: () => SidebarDropTarget | null;
+  /** ドラッグを始めた。`translation`はpanで動かしている縦の移動量 */
+  start(dragging: SidebarDragging, translation: AnimatedValue): void;
+  /** 離した（`translation`は押した位置からの縦の移動量）。落とし先を返して状態を消す */
+  end(translation: number | null): SidebarDropTarget | null;
+}
+
 type SectionProps = SidebarProps & {
   workspace: () => SidebarWorkspaceItem;
   drop: SidebarDrop;
+  dnd: SidebarDnd;
   /** 並び替えの計算に使う、今のワークスペースとBoardの並び */
   order: () => readonly SidebarDropWorkspace[];
 };
 
-function BoardRow(props: SectionProps & { board: () => SidebarBoardItem }) {
+/** 並び替えの落とし先を示す線。行の高さを変えずに重ねて描く */
+function DropGuide(props: { at: "before" | "after" }) {
+  return (
+    <View
+      testID="sidebar-drop-guide"
+      class="absolute inset-x-1 h-0.5 rounded-full bg-primary"
+      style={{ ...(props.at === "before" ? { top: -2 } : { bottom: -2 }), pointerEvents: "none" }}
+    />
+  );
+}
+
+/** 動かすもの（`movingId`）を抜いた並び`ids`で、`id`の前後に線を引くか */
+function guidePosition(
+  ids: readonly string[],
+  movingId: string,
+  id: string,
+  index: number,
+): "before" | "after" | null {
+  const rest = ids.filter((x) => x !== movingId);
+  const at = rest.indexOf(id);
+  if (at < 0) return null;
+  if (index === at) return "before";
+  if (index === rest.length && at === rest.length - 1) return "after";
+  return null;
+}
+
+/** エージェントの状態の点の色 */
+function agentDotClass(board: SidebarBoardItem): string {
+  if (board.agent?.status === "working") return "bg-info";
+  if (board.agent?.status === "blocked") return "bg-warning";
+  return "bg-muted-foreground/30";
+}
+
+function BoardRow(
+  props: SectionProps & { board: () => SidebarBoardItem; guide: () => "before" | "after" | null },
+) {
   const { app, workspace, board } = props;
   const drag = new AnimatedValue(0);
   const dragging = signal(false);
@@ -145,19 +210,23 @@ function BoardRow(props: SectionProps & { board: () => SidebarBoardItem }) {
     <View
       testID="sidebar-board"
       pan={{ y: drag }}
-      onPanStart={() => dragging.set(true)}
+      onPanStart={() => {
+        dragging.set(true);
+        props.dnd.start(
+          {
+            kind: "board",
+            boardId: board().boardId,
+            workspaceId: workspace().workspaceId,
+          },
+          drag,
+        );
+      }}
       onPanEnd={(e) => {
         dragging.set(false);
         drag.set(0);
-        if (e.cancelled) return;
+        const target = props.dnd.end(e.cancelled ? null : e.translation.y);
+        if (target?.kind !== "board") return;
         const boardId = board().boardId;
-        const target = props.drop.boardTarget(
-          props.order(),
-          workspace().workspaceId,
-          boardId,
-          e.translation.y,
-        );
-        if (!target) return;
         if (target.workspaceId === workspace().workspaceId) {
           app.manager.moveBoard(boardId, target.index);
         } else {
@@ -166,36 +235,49 @@ function BoardRow(props: SectionProps & { board: () => SidebarBoardItem }) {
       }}
       class={
         board().active
-          ? "gap-0.5 rounded-md bg-sidebar-accent px-2 py-1"
-          : "gap-0.5 rounded-md px-2 py-1 hover:bg-sidebar-accent"
+          ? "gap-0.5 rounded-md bg-sidebar-accent px-1.5 py-1"
+          : "gap-0.5 rounded-md px-1.5 py-1 hover:bg-sidebar-accent"
       }
       onPress={() => {
         app.manager.switchWorkspace(workspace().workspaceId);
         app.manager.switchBoard(board().boardId);
       }}
     >
-      <View class="flex-row items-center gap-1">
+      <View class="flex-row items-center gap-1.5">
+        <View
+          testID="sidebar-board-dot"
+          class={`size-1.5 rounded-full ${agentDotClass(board())}`}
+        />
         <Text
           class={
             board().active
-              ? "flex-1 text-xs text-sidebar-accent-foreground"
-              : "flex-1 text-xs text-sidebar-foreground"
+              ? "flex-1 text-xs font-semibold text-sidebar-accent-foreground"
+              : "flex-1 text-xs font-semibold text-sidebar-foreground"
           }
         >
           {board().label}
         </Text>
         <If when={board().bell}>{() => <Icon icon={Bell} color="warning" size={12} />}</If>
       </View>
-      <Each of={board().statusItems}>
-        {(line) => (
-          <Text
-            class="text-xs text-muted-foreground"
-            style={lineColor(line()) ? { color: lineColor(line()) } : undefined}
-          >
-            {statusText(line())}
-          </Text>
+      <If when={board().statusItems.length > 0}>
+        {() => (
+          <View class="flex-row gap-1.5">
+            <View class="ml-0.5 w-0.5 rounded-full bg-muted-foreground/20" />
+            <View class="flex-1">
+              <Each of={board().statusItems}>
+                {(line) => (
+                  <Text
+                    class="text-xs text-muted-foreground"
+                    style={lineColor(line()) ? { color: lineColor(line()) } : undefined}
+                  >
+                    {statusText(line())}
+                  </Text>
+                )}
+              </Each>
+            </View>
+          </View>
         )}
-      </Each>
+      </If>
       <HintLabel id={`board:${board().boardId}`} />
     </View>
   );
@@ -235,6 +317,7 @@ function BoardRow(props: SectionProps & { board: () => SidebarBoardItem }) {
         })
       }
     >
+      <If when={props.guide()}>{(at) => <DropGuide at={at()} />}</If>
       <ContextMenu trigger={row} popupClass={MENU_CLASS}>
         <MenuItem
           class={MENU_ITEM_CLASS}
@@ -391,37 +474,89 @@ function WorkspaceSection(props: SectionProps) {
   const { app, workspace } = props;
   const drag = new AnimatedValue(0);
   const dragging = signal(false);
+  const collapsed = () => props.collapsed?.().has(workspace().workspaceId) ?? false;
+  const boardIds = () => workspace().boards.map((b) => b.boardId);
+  /** ワークスペースを並び替えるドラッグで、この区画の前後に線を引くか */
+  const workspaceGuide = () => {
+    const d = props.dnd.dragging();
+    const t = props.dnd.target();
+    if (d?.kind !== "workspace" || t?.kind !== "workspace") return null;
+    const ids = props.order().map((w) => w.workspaceId);
+    return guidePosition(ids, d.workspaceId, workspace().workspaceId, t.index);
+  };
+  /** Boardのドラッグの落とし先がこの区画か */
+  const boardTargetHere = () => {
+    const d = props.dnd.dragging();
+    const t = props.dnd.target();
+    if (d?.kind !== "board" || t?.kind !== "board") return null;
+    return t.workspaceId === workspace().workspaceId ? { moving: d.boardId, index: t.index } : null;
+  };
+  // 折りたたみ中や空の区画には行間が無いので、見出しを光らせて落とし先を示す
+  const headerIsTarget = () => {
+    const here = boardTargetHere();
+    if (!here) return false;
+    return collapsed() || boardIds().filter((id) => id !== here.moving).length === 0;
+  };
+  const boardGuide = (boardId: string) => {
+    const here = boardTargetHere();
+    if (!here || headerIsTarget()) return null;
+    return guidePosition(boardIds(), here.moving, boardId, here.index);
+  };
   const header = (
     <View
       testID="sidebar-workspace"
-      class="px-2 pt-2 pb-1"
+      class={
+        headerIsTarget()
+          ? "flex-row items-center gap-1 rounded-md border border-primary bg-primary/20 py-1 pr-2 pl-1"
+          : "flex-row items-center gap-1 rounded-md border border-transparent py-1 pr-2 pl-1"
+      }
       pan={{ y: drag }}
-      onPanStart={() => dragging.set(true)}
+      onPanStart={() => {
+        dragging.set(true);
+        props.dnd.start(
+          {
+            kind: "workspace",
+            workspaceId: workspace().workspaceId,
+          },
+          drag,
+        );
+      }}
       onPanEnd={(e) => {
         dragging.set(false);
         drag.set(0);
-        if (e.cancelled) return;
-        const ids = props.order().map((w) => w.workspaceId);
-        const index = props.drop.workspaceIndex(ids, workspace().workspaceId, e.translation.y);
-        if (index !== null) app.manager.moveWorkspace(workspace().workspaceId, index);
+        const target = props.dnd.end(e.cancelled ? null : e.translation.y);
+        if (target?.kind === "workspace") {
+          app.manager.moveWorkspace(workspace().workspaceId, target.index);
+        }
       }}
       onPress={() => app.manager.switchWorkspace(workspace().workspaceId)}
     >
+      <View
+        testID="sidebar-workspace-toggle"
+        accessibilityLabel={collapsed() ? "展開" : "折りたたむ"}
+        class="size-4 items-center justify-center rounded-sm hover:bg-sidebar-accent"
+        onPress={() => props.onToggleCollapsed?.(workspace().workspaceId)}
+      >
+        <Icon icon={collapsed() ? ChevronRight : ChevronDown} color="muted-foreground" size={12} />
+      </View>
       <Text
         class={
           workspace().active
-            ? "text-xs font-semibold text-sidebar-foreground"
-            : "text-xs font-semibold text-muted-foreground"
+            ? "flex-1 text-xs font-bold text-sidebar-foreground"
+            : "flex-1 text-xs font-bold text-muted-foreground"
         }
       >
         {workspace().label}
       </Text>
+      <View class="rounded-full bg-secondary px-1.5">
+        <Text class="text-xs text-muted-foreground">{String(workspace().boards.length)}</Text>
+      </View>
       <HintLabel id={`workspace:${workspace().workspaceId}`} />
     </View>
   );
   return (
     <View
-      class={dragging() ? "gap-0.5 rounded-md bg-sidebar-accent/60" : "gap-0.5"}
+      class={dragging() ? "rounded-md bg-sidebar-accent/60" : ""}
       style={{ transform: [{ translateY: drag }], zIndex: dragging() ? 1 : 0 }}
       onLayout={(e) =>
         props.drop.setWorkspaceSpan(workspace().workspaceId, {
@@ -430,6 +565,7 @@ function WorkspaceSection(props: SectionProps) {
         })
       }
     >
+      <If when={workspaceGuide()}>{(at) => <DropGuide at={at()} />}</If>
       <ContextMenu trigger={header} popupClass={MENU_CLASS}>
         <MenuItem
           class={MENU_ITEM_CLASS}
@@ -451,20 +587,31 @@ function WorkspaceSection(props: SectionProps) {
           <MenuText>ワークスペースを削除</MenuText>
         </MenuItem>
       </ContextMenu>
-      <Each of={workspace().boards} key={(b) => b.boardId}>
-        {(board) => <BoardRow {...props} board={board} />}
-      </Each>
-      <If when={workspace().popup}>
-        {(popup) => (
+      <If when={!collapsed()}>
+        {() => (
           <View
-            class="rounded-md px-2 py-1 hover:bg-sidebar-accent"
-            onPress={() => {
-              app.manager.switchWorkspace(workspace().workspaceId);
-              if (!popup().visible) app.manager.togglePopupVisibility();
-            }}
+            class="gap-0.5 px-1.5 pb-1.5"
+            onLayout={(e) => props.drop.setBoardListTop(workspace().workspaceId, e.bounds.origin.y)}
           >
-            <Text class="text-xs text-muted-foreground">{popup().label}</Text>
-            <HintLabel id={`popup:${workspace().workspaceId}`} />
+            <Each of={workspace().boards} key={(b) => b.boardId}>
+              {(board) => (
+                <BoardRow {...props} board={board} guide={() => boardGuide(board().boardId)} />
+              )}
+            </Each>
+            <If when={workspace().popup}>
+              {(popup) => (
+                <View
+                  class="rounded-md px-1.5 py-1 hover:bg-sidebar-accent"
+                  onPress={() => {
+                    app.manager.switchWorkspace(workspace().workspaceId);
+                    if (!popup().visible) app.manager.togglePopupVisibility();
+                  }}
+                >
+                  <Text class="text-xs text-muted-foreground">{popup().label}</Text>
+                  <HintLabel id={`popup:${workspace().workspaceId}`} />
+                </View>
+              )}
+            </If>
           </View>
         )}
       </If>
@@ -472,25 +619,43 @@ function WorkspaceSection(props: SectionProps) {
   );
 }
 
+/** 幅を、サイドバーとして使える範囲へ丸める */
+export function clampSidebarWidth(width: number): number {
+  return Math.round(Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, width)));
+}
+
 /**
- * サイドバーの右端の境目。nshではドラッグ中にレイアウトの幅を動かせないので、ドラッグ中は線だけを
- * 追従させ、離したときに幅を決める
+ * サイドバーの右端の境目。ドラッグ中は`onLiveWidth`で幅を動かし（保存はしない）、離したら`onResize`で決める
  */
-function SidebarResizer(props: SidebarProps & { onResize: (width: number) => void }) {
+function SidebarResizer(
+  props: SidebarProps & {
+    onResize: (width: number) => void;
+    onLiveWidth: (width: number | null) => void;
+  },
+) {
   const drag = new AnimatedValue(0);
   const dragging = signal(false);
+  const watching = createPanWatcher();
+  const startWidth = () => props.width?.() ?? DEFAULT_SIDEBAR_WIDTH;
   return (
     <View
       testID="sidebar-resizer"
       class="absolute inset-y-0 right-0 w-2 items-end"
-      style={{ cursor: "col-resize", transform: [{ translateX: drag }] }}
+      style={{ cursor: "col-resize" }}
       pan={{ x: drag }}
-      onPanStart={() => dragging.set(true)}
+      onPanStart={() => {
+        dragging.set(true);
+        const from = startWidth();
+        watching.start(drag, (dx) => props.onLiveWidth(clampSidebarWidth(from + dx)));
+      }}
       onPanEnd={(e) => {
+        watching.stop();
         dragging.set(false);
         drag.set(0);
+        const from = startWidth();
+        props.onLiveWidth(null);
         if (e.cancelled) return;
-        props.onResize((props.width?.() ?? DEFAULT_SIDEBAR_WIDTH) + e.translation.x);
+        props.onResize(clampSidebarWidth(from + e.translation.x));
       }}
     >
       <View class={dragging() ? "h-full w-0.5 bg-primary" : "h-full w-0.5 hover:bg-primary/40"} />
@@ -501,12 +666,55 @@ function SidebarResizer(props: SidebarProps & { onResize: (width: number) => voi
 export function Sidebar(props: SidebarProps) {
   const { app, config } = props;
   // ビュー切り替えのタブは横に並べてはみ出た分をスクロールする。マウスの縦のホイールでも横へ送る
+  // 境目をドラッグしている間の幅（離すまで保存しない）
+  const liveWidth = signal<number | null>(null);
   const drop = createSidebarDrop();
   const dropOrder = () =>
     untracked(workspaces).map((w) => ({
       workspaceId: w.workspaceId,
       boardIds: w.boards.map((b) => b.boardId),
     }));
+  const collapsedNow = (workspaceId: string) =>
+    untracked(() => props.collapsed?.().has(workspaceId) ?? false);
+  const dragging = signal<SidebarDragging | null>(null);
+  const dropTarget = signal<SidebarDropTarget | null>(null, {
+    equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
+  });
+  const targetOf = (d: SidebarDragging, translation: number): SidebarDropTarget | null => {
+    if (d.kind === "workspace") {
+      const ids = dropOrder().map((w) => w.workspaceId);
+      const index = drop.workspaceIndex(ids, d.workspaceId, translation);
+      return index === null ? null : { kind: "workspace", index };
+    }
+    // 折りたたんだ区画のBoardの行は描いていない（位置が古い）ので、行間ではなく区画の末尾へ落とす
+    const order = dropOrder().map((w) =>
+      collapsedNow(w.workspaceId) ? { ...w, boardIds: [] } : w,
+    );
+    const target = drop.boardTarget(order, d.workspaceId, d.boardId, translation);
+    if (!target) return null;
+    if (!collapsedNow(target.workspaceId)) return { kind: "board", ...target };
+    const rest = dropOrder()
+      .find((w) => w.workspaceId === target.workspaceId)
+      ?.boardIds.filter((id) => id !== d.boardId);
+    return { kind: "board", workspaceId: target.workspaceId, index: rest?.length ?? 0 };
+  };
+  const watching = createPanWatcher();
+  const dnd: SidebarDnd = {
+    dragging,
+    target: dropTarget,
+    start(d, translation) {
+      dragging.set(d);
+      dropTarget.set(null);
+      watching.start(translation, (y) => dropTarget.set(targetOf(d, y)));
+    },
+    end(translation) {
+      watching.stop();
+      const d = untracked(dragging);
+      dragging.set(null);
+      dropTarget.set(null);
+      return d && translation !== null ? targetOf(d, translation) : null;
+    },
+  };
   const viewTabs = signal<ScrollRef | null>(null);
   const viewTabsScroll = signal({ x: 0, max: 0 });
   const scrollViewTabs = (e: WheelEvent) => {
@@ -538,7 +746,7 @@ export function Sidebar(props: SidebarProps) {
   return (
     <View
       class="border-r border-sidebar-border bg-chrome"
-      style={{ width: props.width?.() ?? DEFAULT_SIDEBAR_WIDTH }}
+      style={{ width: liveWidth() ?? props.width?.() ?? DEFAULT_SIDEBAR_WIDTH }}
     >
       <If when={props.toolbar}>{(toolbar) => <SidebarToolbar {...toolbar()} />}</If>
       <If when={views().length > 1}>
@@ -584,6 +792,7 @@ export function Sidebar(props: SidebarProps) {
                       {...props}
                       workspace={workspace}
                       drop={drop}
+                      dnd={dnd}
                       order={dropOrder}
                     />
                   )}
@@ -603,7 +812,16 @@ export function Sidebar(props: SidebarProps) {
         </Each>
       </View>
       <If when={props.onResize}>
-        {(onResize) => <SidebarResizer {...props} onResize={onResize()} />}
+        {(onResize) => (
+          <SidebarResizer
+            {...props}
+            onResize={onResize()}
+            onLiveWidth={(w) => {
+              liveWidth.set(w);
+              props.onResizingChange?.(w !== null);
+            }}
+          />
+        )}
       </If>
     </View>
   );
