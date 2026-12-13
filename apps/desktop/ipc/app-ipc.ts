@@ -6,6 +6,7 @@ import { createIpcHandler, type IpcHandler } from "../../../src/core/ipc-handler
 import type { WindowOps } from "../../../src/core/window-manager";
 import type { WorkspaceManager } from "../../../src/core/workspace-manager";
 import { hoverButtonContextOf } from "../../../src/core/tab-context";
+import { revealedHover } from "../ui/hover-buttons";
 import type { StatusBarOps } from "../../../src/core/ipc-handler";
 import type { AppConfig } from "../config/app-config";
 import type { WindowManager } from "../layout/app-state";
@@ -70,8 +71,8 @@ export function createAppIpcHandler(options: AppIpcOptions): IpcHandler {
       }
       return entries;
     },
-    // ホバーボタンはまだ画面に出さないので、出す・しまうは受け付けるだけ
-    revealHoverButton: () => {},
+    revealHoverButton: (tabId, position) =>
+      revealedHover.set(position === null ? null : { tabId, position }),
     statusBarOps: options.statusBarOps,
   });
 }

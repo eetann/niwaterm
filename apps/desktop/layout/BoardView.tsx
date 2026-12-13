@@ -23,6 +23,7 @@ import { TabBar } from "./TabBar";
 import { TerminalMenu } from "./TerminalMenu";
 import { CopyModeBadge, inCopyMode } from "../ui/copy-mode-badge";
 import { HintLabel, hintActive } from "../ui/hint-mode";
+import { HoverButtons } from "../ui/hover-buttons";
 import { BrowserTab } from "../browser/BrowserTab";
 import type { AppConfig } from "../config/app-config";
 import { createLayoutSource } from "../config/project-config";
@@ -208,6 +209,16 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
                 />
               </TerminalMenu>
               <CopyModeBadge sessionId={id} />
+              <If when={browserActive() ? undefined : props.config}>
+                {(config) => (
+                  <HoverButtons
+                    app={app}
+                    config={config()}
+                    tabId={() => tile.activeTabId}
+                    onClose={() => props.onRefocus()}
+                  />
+                )}
+              </If>
               <HintLabel id={`tile:${tile.id}`} center />
             </>
           )}
