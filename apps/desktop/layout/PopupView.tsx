@@ -2,11 +2,17 @@
 // 指定の割合の大きさで出す。隠している間は描かないが、中のシェルは動き続ける。
 
 import type { PopupToolbarMode } from "@niwaterm/config";
-import { computed, signal, Text, View } from "nsh";
+import { AnimatedValue, computed, type PanEvent, signal, Text, View } from "nsh";
 import { TerminalPane } from "niwaterm-native";
 import { CopyModeBadge, inCopyMode } from "../ui/copy-mode-badge";
 import { hintActive } from "../ui/hint-mode";
 import type { PopupRenderState } from "../../../src/core/popup";
+import {
+  clampPopupGeometry,
+  type PopupDragMode,
+  resolvePopupDrag,
+  toPercentGeometry,
+} from "../../../src/core/popup-geometry";
 import { Hint, ICON_BUTTON_CLASS } from "../ui/hint";
 import { ArrowUpToLine, Icon, Minus, X } from "../ui/icons";
 import type { AppState } from "./app-state";
@@ -33,18 +39,64 @@ export interface PopupViewProps {
 /** hoverのツールバーを呼び出す、枠の上端からの帯の高さ(px)。太いと端末の1行目の操作を吸う */
 const TOOLBAR_REVEAL_EDGE = 4;
 
-function boxStyle(popup: PopupRenderState) {
+/** ツールバーとボタン3つが潰れず、端末が数行残る大きさを下限にする */
+const MIN_POPUP_SIZE = { width: 120, height: 80 };
+
+/** 大きさを変える取っ手の太さ(pt)。枠の辺・角に重ねる */
+const RESIZE_HANDLE = 6;
+
+/** ウィンドウに対する割合で表した、今の枠の位置と大きさ */
+function geometryOf(popup: PopupRenderState) {
   const width = popup.width ?? DEFAULT_SIZE_PERCENT;
   const height = popup.height ?? DEFAULT_SIZE_PERCENT;
   return {
-    width: `${width}%`,
-    height: `${height}%`,
-    left: `${popup.x ?? (100 - width) / 2}%`,
-    top: `${popup.y ?? (100 - height) / 2}%`,
+    x: popup.x ?? (100 - width) / 2,
+    y: popup.y ?? (100 - height) / 2,
+    width,
+    height,
+  };
+}
+
+function boxStyle(popup: PopupRenderState) {
+  const g = geometryOf(popup);
+  return {
+    width: `${g.width}%`,
+    height: `${g.height}%`,
+    left: `${g.x}%`,
+    top: `${g.y}%`,
   } as const;
 }
 
-function PopupToolbar(props: PopupViewProps & { tabId: string }) {
+/** 辺・角の取っ手の置き場所とカーソル */
+const RESIZE_HANDLES: readonly {
+  mode: Exclude<PopupDragMode, "move">;
+  class: string;
+  cursor: "ns-resize" | "ew-resize" | "nwse-resize" | "nesw-resize";
+}[] = [
+  { mode: "n", class: "absolute inset-x-2 top-0", cursor: "ns-resize" },
+  { mode: "s", class: "absolute inset-x-2 bottom-0", cursor: "ns-resize" },
+  { mode: "w", class: "absolute inset-y-2 left-0", cursor: "ew-resize" },
+  { mode: "e", class: "absolute inset-y-2 right-0", cursor: "ew-resize" },
+  { mode: "nw", class: "absolute left-0 top-0", cursor: "nwse-resize" },
+  { mode: "ne", class: "absolute right-0 top-0", cursor: "nesw-resize" },
+  { mode: "sw", class: "absolute bottom-0 left-0", cursor: "nesw-resize" },
+  { mode: "se", class: "absolute bottom-0 right-0", cursor: "nwse-resize" },
+];
+
+function handleSize(mode: PopupDragMode) {
+  if (mode === "n" || mode === "s") return { height: RESIZE_HANDLE };
+  if (mode === "w" || mode === "e") return { width: RESIZE_HANDLE };
+  return { width: RESIZE_HANDLE * 2, height: RESIZE_HANDLE * 2 };
+}
+
+function PopupToolbar(
+  props: PopupViewProps & {
+    tabId: string;
+    /** ツールバーを掴んで動かしている間、枠を追従させる値 */
+    drag?: { x: AnimatedValue; y: AnimatedValue };
+    onDrag?: (mode: PopupDragMode, e: PanEvent) => void;
+  },
+) {
   const { app } = props;
   const hide = (action: () => void) => {
     action();
@@ -52,9 +104,17 @@ function PopupToolbar(props: PopupViewProps & { tabId: string }) {
   };
   return (
     <View class="h-6 flex-row items-center justify-between bg-muted px-2">
-      <Text class="text-xs text-muted-foreground">
-        {app.view().tabNames[props.tabId] ?? props.tabId}
-      </Text>
+      <View
+        testID="popup-move-handle"
+        class="h-full flex-1 justify-center"
+        style={{ cursor: "move" }}
+        pan={props.drag ?? {}}
+        onPanEnd={(e) => props.onDrag?.("move", e)}
+      >
+        <Text class="text-xs text-muted-foreground">
+          {app.view().tabNames[props.tabId] ?? props.tabId}
+        </Text>
+      </View>
       <View class="flex-row items-center gap-0.5">
         <View
           class={ICON_BUTTON_CLASS}
@@ -95,13 +155,47 @@ function PopupBox(props: PopupViewProps & { popup: PopupRenderState }) {
   const edgeHovered = signal(false);
   const barHovered = signal(false);
   const revealed = () => edgeHovered() || barHovered();
+  // 移動のドラッグ中は枠を指に追従させる。大きさはドラッグ中に変えられないので、離したときに決める
+  const dragX = new AnimatedValue(0);
+  const dragY = new AnimatedValue(0);
+  const container = signal({ width: 0, height: 0 });
+  const onDrag = (mode: PopupDragMode, e: PanEvent) => {
+    dragX.set(0);
+    dragY.set(0);
+    const size = container();
+    if (e.cancelled || size.width === 0 || size.height === 0) return;
+    const g = geometryOf(popup);
+    const start = {
+      left: (g.x / 100) * size.width,
+      top: (g.y / 100) * size.height,
+      width: (g.width / 100) * size.width,
+      height: (g.height / 100) * size.height,
+    };
+    const rect = resolvePopupDrag({
+      mode,
+      start,
+      dx: e.translation.x,
+      dy: e.translation.y,
+      container: size,
+      min: MIN_POPUP_SIZE,
+    });
+    app.manager.setPopupGeometry(clampPopupGeometry(toPercentGeometry(rect, size)));
+    props.onRefocus?.();
+  };
   return (
-    <View class="absolute inset-0 bg-background/60">
+    <View
+      class="absolute inset-0 bg-background/60"
+      onLayout={(e) => container.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
+    >
       <View
         class="absolute overflow-hidden rounded-lg border border-border bg-background shadow-lg"
-        style={boxStyle(popup)}
+        style={{ ...boxStyle(popup), transform: [{ translateX: dragX }, { translateY: dragY }] }}
       >
-        <If when={!hoverMode()}>{() => <PopupToolbar {...props} tabId={tabId} />}</If>
+        <If when={!hoverMode()}>
+          {() => (
+            <PopupToolbar {...props} tabId={tabId} drag={{ x: dragX, y: dragY }} onDrag={onDrag} />
+          )}
+        </If>
         <Each of={[sessionKey()]}>
           {(id) => (
             <TerminalPane
@@ -144,10 +238,26 @@ function PopupBox(props: PopupViewProps & { popup: PopupRenderState }) {
               onMouseEnter={() => barHovered.set(true)}
               onMouseLeave={() => barHovered.set(false)}
             >
-              <PopupToolbar {...props} tabId={tabId} />
+              <PopupToolbar
+                {...props}
+                tabId={tabId}
+                drag={{ x: dragX, y: dragY }}
+                onDrag={onDrag}
+              />
             </View>
           )}
         </If>
+        <Each of={RESIZE_HANDLES}>
+          {(handle) => (
+            <View
+              testID={`popup-resize-${handle().mode}`}
+              class={handle().class}
+              style={{ ...handleSize(handle().mode), cursor: handle().cursor }}
+              pan={{}}
+              onPanEnd={(e) => onDrag(handle().mode, e)}
+            />
+          )}
+        </Each>
       </View>
     </View>
   );

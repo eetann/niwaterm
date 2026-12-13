@@ -1,5 +1,6 @@
 // キーバインドのテスト用のアプリ。設定ファイルは読まず、既定のキーバインドを割り当てる
 import { mount, signal, Text, View } from "nsh";
+import type { PopupRenderState } from "../../../../src/core/popup";
 import { Window } from "nsh/desktop";
 import { createAppConfig } from "../../config/app-config";
 import { hostPlatform } from "../../host-platform";
@@ -9,6 +10,13 @@ import { BoardView } from "../../layout/BoardView";
 import { fakeSession } from "../../layout/fixtures/fake-session";
 import { useKeybindings } from "../use-keybindings";
 import { createSidebarState } from "../../ui/sidebar-state";
+
+/** ポップアップの位置と大きさ（割合を整数に丸める）。位置を決めていなければnone */
+function popupGeometryLabel(popup: PopupRenderState | null): string {
+  if (!popup || popup.x === undefined || popup.y === undefined) return "none";
+  const r = (v: number | undefined) => Math.round(v ?? 0);
+  return `${r(popup.x)},${r(popup.y)},${r(popup.width)},${r(popup.height)}`;
+}
 
 function App() {
   const app = createAppState({ createSession: fakeSession, onAllWorkspacesClosed() {} });
@@ -48,6 +56,7 @@ function App() {
           .join(",")}`}
       </Text>
       <Text>{`focused:${app.view().focusedTileId ?? ""}`}</Text>
+      <Text>{`popup:${popupGeometryLabel(app.view().popup)}`}</Text>
       <BoardView
         app={app}
         fontSize={() => null}

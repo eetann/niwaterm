@@ -207,3 +207,29 @@ test("ラベルを出している間にEscapeを押すと、どこへも移ら�
   expect(app.texts()).not.toContain("a");
   expect(app.texts().find((t) => t.startsWith("focused:"))).toBe(before);
 });
+
+test("ポップアップのツールバーを掴んで動かし、角を掴んで大きさを変える", async () => {
+  const app = await open("./fixtures/keys.tsx", { width: 800, height: 600 });
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("`");
+  await app.wait(50);
+  const geometry = () => {
+    const label = app.texts().find((t) => t.startsWith("popup:")) ?? "";
+    return label.slice("popup:".length).split(",").map(Number);
+  };
+  expect(app.texts()).toContain("popup:none");
+  await app.drag("id:popup-move-handle", { x: -40, y: -20 });
+  await app.wait(50);
+  const [x, y, width, height] = geometry();
+  expect(x).toBeLessThan(10);
+  expect(y).toBeLessThan(10);
+  expect(width).toBe(80);
+  expect(height).toBe(80);
+  await app.drag("id:popup-resize-se", { x: -100, y: -100 });
+  await app.wait(50);
+  const [x2, y2, width2, height2] = geometry();
+  expect(x2).toBe(x);
+  expect(y2).toBe(y);
+  expect(width2).toBeLessThan(80);
+  expect(height2).toBeLessThan(80);
+});
