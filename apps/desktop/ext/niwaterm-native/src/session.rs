@@ -67,12 +67,21 @@ pub struct Session {
     pub copy_cursor: Option<(u16, u64)>,
     /// コピーモードの検索に一致した箇所（履歴座標、両端を含む）
     pub copy_matches: Vec<((u16, u64), (u16, u64))>,
+    /// 選択・検索の一致を塗る色（テーマから。端末の既定の色とは別に持つ）
+    pub highlight: Highlight,
     /// Kitty graphicsの画像のdata URI（画像のkeyごと）。画面から消えた画像は捨てる
     pub images: HashMap<u64, String>,
     /// 中身が変わるたびに進む。描画部品がこれを見て描き直す
     changes: watch::Sender<u64>,
     /// PTYを経由しない出来事（`pump`の外で起きたもの）。次の`pump`でJS側へ渡す
     pending: Vec<JsonValue>,
+}
+
+/// 選択・検索の一致を塗る色。指定が無ければ描画側が端末の色から決める
+#[derive(Clone, Copy, Default)]
+pub struct Highlight {
+    pub selection: Option<vt::Rgb>,
+    pub search_hit: Option<vt::Rgb>,
 }
 
 /// 描画部品と共有するセッション。閉じるとNoneになり、描画部品はそれを見て空を描く
@@ -342,6 +351,7 @@ impl TermSession {
             drag: None,
             copy_cursor: None,
             copy_matches: Vec::new(),
+            highlight: Highlight::default(),
             images: HashMap::new(),
             changes,
             pending: Vec::new(),
@@ -471,11 +481,22 @@ impl TermSession {
         self.with(|s| s.term.set_scrollback_limit(lines.max(0.0) as u64));
     }
 
-    /// 既定の色（テーマ）を`{ foreground, background, cursor?, ansiColors? }`（`#rrggbb`）で変える。
-    /// ansiColorsの0〜15で足りない分はxtermの色のまま。
+    /// 既定の色（テーマ）を`{ foreground, background, cursor?, ansiColors?, selection?, searchHit? }`
+    /// （`#rrggbb`）で変える。ansiColorsの0〜15で足りない分はxtermの色のまま。
     pub fn set_colors(&mut self, colors: JsonValue) -> Result<(), String> {
+        let highlight = Highlight {
+            selection: colors
+                .get("selection")
+                .and_then(JsonValue::as_str)
+                .and_then(vt::parse_hex),
+            search_hit: colors
+                .get("searchHit")
+                .and_then(JsonValue::as_str)
+                .and_then(vt::parse_hex),
+        };
         let colors = parse_colors(&colors)?;
         self.with(|s| {
+            s.highlight = highlight;
             s.term.set_default_colors(&colors);
             s.touch();
         });
@@ -575,9 +596,10 @@ impl TermSession {
         };
         self.with(|s| s.term.find_prompt(from.max(0.0) as u64, direction))
             .flatten()
-            .map_or(JsonValue::Null, |p| {
-                json!({ "row": p.row, "inputRow": p.input_row })
-            })
+            .map_or(
+                JsonValue::Null,
+                |p| json!({ "row": p.row, "inputRow": p.input_row }),
+            )
     }
 
     /// `needle`の一致を履歴座標の`[{ start: { x, y }, end: { x, y } }]`で返す。

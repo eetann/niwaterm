@@ -23,6 +23,29 @@ use crate::vt::{self, Scroll};
 use selection::Pos;
 use selection::Unit;
 
+/// 端へ寄せている間のスクロール：1回に進む行数（上は負）と、選択を伸ばす先のポインタの位置
+type AutoScroll = (f32, Point<Points>);
+
+/// 選択のドラッグで端へ寄せている間に、スクロールを進める間隔
+const AUTO_SCROLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// 選択のドラッグ中のポインタの高さ`y`から、1回にスクロールする行数（上は負）を決める。
+/// 上端・下端の半行ぶんの帯か、その外にあるときだけ動かし、外へ離れるほど速くする。
+/// 帯を内側にも取るのは、要素の外へ出たマウスの移動が届かないこともあるため
+fn auto_scroll_lines(y: f32, height: f32, line_height: f32) -> Option<f32> {
+    if line_height <= 0.0 || height <= 0.0 {
+        return None;
+    }
+    let edge = line_height / 2.0;
+    if y < edge {
+        Some(-(1.0 + ((edge - y) / line_height).floor()))
+    } else if y > height - edge {
+        Some(1.0 + ((y - (height - edge)) / line_height).floor())
+    } else {
+        None
+    }
+}
+
 /// The props of [`TerminalPane`].
 #[derive(Debug, Clone, PartialEq, Props)]
 pub struct TerminalPaneProps {
@@ -188,7 +211,7 @@ impl Session {
         let (x, y) = self.copy_cursor?;
         let h = self.term.history();
         let row = y.checked_sub(h.offset)?;
-        (row < h.len).then(|| (x, row as u16))
+        (row < h.len).then_some((x, row as u16))
     }
 
     fn set_selection(&mut self, span: (Pos, Pos), rectangle: bool) {
@@ -453,6 +476,8 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                         background_alpha,
                         width: w,
                         height: h,
+                        selection: s.highlight.selection,
+                        search_hit: s.highlight.search_hit,
                     };
                     let placements = s.update_images();
                     let images: Vec<paint::ImageDraw> = placements
@@ -466,14 +491,17 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                         .collect();
                     let copy_cursor = s.copy_cursor_on_screen();
                     let matched = s.matched_columns();
+                    let marks = paint::Marks {
+                        selected: &selected,
+                        matched: &matched,
+                        copy_cursor,
+                    };
                     let p = paint::draw(
                         s.term.frame(),
-                        &selected,
-                        &matched,
+                        &marks,
                         &composition,
                         &images,
                         focused,
-                        copy_cursor,
                         &metrics,
                     );
                     match scrollbar::thumb(s.term.history(), h) {
@@ -585,10 +613,52 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
         }
     };
 
+    // 選択のドラッグ中に上端・下端へ寄せている間は、一定の間隔でスクロールして選択を伸ばし続ける。
+    // マウスを止めていても進むよう、移動のたびではなくタイマーで動かす
+    let auto_scroll: Rc<Cell<Option<AutoScroll>>> = Rc::default();
+    let auto_scroll_task: Rc<RefCell<Option<Spawned<()>>>> = Rc::default();
+    let update_auto_scroll = {
+        let session = session.clone();
+        let auto_scroll = auto_scroll.clone();
+        let auto_scroll_task = auto_scroll_task.clone();
+        move |next: Option<AutoScroll>| {
+            auto_scroll.set(next);
+            if next.is_none() {
+                auto_scroll_task.borrow_mut().take();
+                return;
+            }
+            if auto_scroll_task.borrow().is_some() {
+                return;
+            }
+            let session = session.clone();
+            let auto_scroll = auto_scroll.clone();
+            let task = set_interval(AUTO_SCROLL_INTERVAL, move || {
+                let Some((lines, at)) = auto_scroll.get() else {
+                    return;
+                };
+                let mut guard = session.borrow_mut();
+                let Some(s) = guard.as_mut() else {
+                    return;
+                };
+                if s.drag.is_none() {
+                    auto_scroll.set(None);
+                    return;
+                }
+                s.term.scroll(Scroll::Delta(lines as isize));
+                s.extend_selection(cell_at(at));
+                drop(guard);
+                rev.update(|r| *r += 1);
+            });
+            *auto_scroll_task.borrow_mut() = Some(task);
+        }
+    };
+
     let on_mouse_move = {
         let session = session.clone();
         let dragging = dragging.clone();
         let bar_grab = bar_grab.clone();
+        let view_size = view_size.clone();
+        let update_auto_scroll = update_auto_scroll.clone();
         move |e: &MouseEvent| {
             let mut guard = session.borrow_mut();
             let Some(s) = guard.as_mut() else {
@@ -610,6 +680,9 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
             let left_held = e.pressed_button == Some(MouseButton::Left);
             // 要素の外で離したボタンは`on_mouse_up`に届かないため、ボタンの無い移動で終わりとみなす
             if !left_held {
+                if s.drag.is_some() {
+                    update_auto_scroll(None);
+                }
                 s.drag = None;
                 if let Some(b) = dragging.take() {
                     report(
@@ -627,6 +700,11 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
             } else if s.drag.is_some() {
                 s.extend_selection(cell_at(e.position));
                 drop(guard);
+                let (_, h) = view_size.get();
+                let lh = dims.get_untracked().lh;
+                update_auto_scroll(
+                    auto_scroll_lines(e.position.y.0, h, lh).map(|lines| (lines, e.position)),
+                );
                 rev.update(|r| *r += 1);
             } else if !e.modifiers.shift && s.term.dec_mode(1003) {
                 // ボタンを押していない間の移動を求めるのはDEC 1003だけ
@@ -635,9 +713,23 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
         }
     };
 
+    // 要素の外で離したボタンは`on_mouse_up`にも`on_mouse_move`にも届かない。ドラッグの終わりは
+    // 外で離しても届くので、端へ寄せたスクロールを止め、選択のドラッグを終える
+    let on_pan_end = {
+        let session = session.clone();
+        let stop_auto_scroll = update_auto_scroll.clone();
+        move |_: &PanEvent| {
+            stop_auto_scroll(None);
+            if let Some(s) = session.borrow_mut().as_mut() {
+                s.drag = None;
+            }
+        }
+    };
+
     // nshの押下（on_press_up）はポインタが少し動くと終わってしまうため、ドラッグの終わりはここで見る
     let on_mouse_up = {
         let session = session.clone();
+        let stop_auto_scroll = update_auto_scroll.clone();
         move |e: &MouseEvent| {
             let mut guard = session.borrow_mut();
             let Some(s) = guard.as_mut() else {
@@ -650,6 +742,7 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
             if button == vt::MouseButton::Left {
                 bar_grab.set(None);
                 s.drag = None;
+                stop_auto_scroll(None);
                 if let Some(b) = dragging.take() {
                     report(
                         s,
@@ -814,6 +907,7 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
             .on_press_down(on_press_down)
             .on_mouse_move(on_mouse_move)
             .on_mouse_up(on_mouse_up)
+            .on_pan_end(on_pan_end)
             .child(canvas(painter).absolute().inset_0())
             .child(
                 input()
@@ -878,5 +972,16 @@ mod tests {
         assert!(!is_openable_link("file:///etc/passwd"));
         assert!(!is_openable_link("ms-settings:"));
         assert!(!is_openable_link("example.com"));
+    }
+
+    #[test]
+    fn auto_scroll_only_near_the_edges_and_faster_further_out() {
+        let (h, lh) = (200.0, 20.0);
+        assert_eq!(auto_scroll_lines(100.0, h, lh), None);
+        assert_eq!(auto_scroll_lines(5.0, h, lh), Some(-1.0));
+        assert_eq!(auto_scroll_lines(-35.0, h, lh), Some(-3.0));
+        assert_eq!(auto_scroll_lines(195.0, h, lh), Some(1.0));
+        assert_eq!(auto_scroll_lines(240.0, h, lh), Some(3.0));
+        assert_eq!(auto_scroll_lines(5.0, 0.0, lh), None);
     }
 }

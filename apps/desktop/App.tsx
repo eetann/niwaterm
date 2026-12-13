@@ -38,8 +38,16 @@ const focusedWindows = new Set<string>(["main"]);
 /** UIと端末の配色を設定の`appearance`へ追従させる */
 function useAppTheme(config: AppConfig): void {
   effect(() => {
-    const { foreground, background, cursor, ansiColors } = config.resolved().appearance;
-    setTerminalColors({ foreground, background, cursor, ansiColors });
+    const { foreground, background, cursor, ansiColors, ui } = config.resolved().appearance;
+    // 選択と検索の一致はElectrobun版のコピーモードと同じ役割色で塗る
+    setTerminalColors({
+      foreground,
+      background,
+      cursor,
+      ansiColors,
+      selection: ui.accent,
+      searchHit: ui.warning,
+    });
   });
   effect(() => {
     try {

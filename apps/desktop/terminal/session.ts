@@ -60,6 +60,10 @@ export interface TerminalColors {
   background: string;
   cursor: string;
   ansiColors: readonly string[];
+  /** 選択範囲を塗る色。`#rrggbb`でなければ前景色で塗る */
+  selection?: string;
+  /** コピーモードの検索に一致した箇所を塗る色。`#rrggbb`でなければカーソルの色で塗る */
+  searchHit?: string;
 }
 
 let terminalColors: TerminalColors | null = null;

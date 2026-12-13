@@ -95,18 +95,35 @@ pub(super) struct Metrics<'a> {
     /// キャンバス全体の大きさ。グリッドの外（右端のスクロールバー・下の余り）も地の色で塗る
     pub width: f32,
     pub height: f32,
+    /// 選択範囲を塗る色。Noneなら前景色
+    pub selection: Option<Rgb>,
+    /// コピーモードの検索に一致した箇所を塗る色。Noneならカーソルの色
+    pub search_hit: Option<Rgb>,
+}
+
+/// 文字の上に重ねる印（ビューポートの行ごと）
+pub(super) struct Marks<'a> {
+    /// 選択範囲の両端の桁
+    pub selected: &'a [Option<(u16, u16)>],
+    /// コピーモードの検索に一致した箇所の両端の桁
+    pub matched: &'a [Vec<(u16, u16)>],
+    /// コピーモードのカーソル（桁, 行）。コピーモードでなければNone
+    pub copy_cursor: Option<(u16, u16)>,
 }
 
 pub(super) fn draw(
     frame: &Frame,
-    selected: &[Option<(u16, u16)>],
-    matched: &[Vec<(u16, u16)>],
+    marks: &Marks<'_>,
     composition: &str,
     images: &[ImageDraw],
     focused: bool,
-    copy_cursor: Option<(u16, u16)>,
     m: &Metrics<'_>,
 ) -> Painter {
+    let Marks {
+        selected,
+        matched,
+        copy_cursor,
+    } = *marks;
     let (cw, lh, glyph_height) = (m.cw, m.lh, m.glyph_height);
     let mut base = hsla(frame.background);
     base.a = m.background_alpha;
@@ -153,8 +170,11 @@ pub(super) fn draw(
     // 文字の下に置く画像（Kitty graphicsのzが負）
     p = draw_images(p, images.iter().filter(|i| i.placement.z < 0), m);
 
-    // コピーモードの検索に一致した箇所（カーソルの色を薄く重ねる）
-    let mut match_color = hsla(frame.cursor_color.unwrap_or(frame.foreground));
+    // コピーモードの検索に一致した箇所（選択と区別できる色を薄く重ねる）
+    let mut match_color = hsla(
+        m.search_hit
+            .unwrap_or(frame.cursor_color.unwrap_or(frame.foreground)),
+    );
     match_color.a = 0.35;
     for (y, ranges) in matched.iter().enumerate() {
         let top = y as f32 * lh;
@@ -168,10 +188,10 @@ pub(super) fn draw(
         }
     }
 
-    // 選択範囲（文字より先に、前景色を薄く重ねる）
+    // 選択範囲（文字より先に、テーマの強調色を薄く重ねる）
     for (y, cols) in selected.iter().enumerate() {
         if let Some((from, to)) = cols {
-            let mut c = hsla(frame.foreground);
+            let mut c = hsla(m.selection.unwrap_or(frame.foreground));
             c.a = 0.3;
             let top = y as f32 * lh;
             p = p.fill_color(c).fill_rect(
@@ -191,15 +211,14 @@ pub(super) fn draw(
     } else {
         frame.cursor.position.filter(|_| frame.cursor.visible)
     };
-    let cursor = position
-        .map(|(x, y)| {
-            let wide = frame
-                .lines
-                .get(y as usize)
-                .and_then(|l| l.cells.get(x as usize))
-                .is_some_and(|c| c.width == CellWidth::Wide);
-            (x, y, if wide { 2.0 } else { 1.0 })
-        });
+    let cursor = position.map(|(x, y)| {
+        let wide = frame
+            .lines
+            .get(y as usize)
+            .and_then(|l| l.cells.get(x as usize))
+            .is_some_and(|c| c.width == CellWidth::Wide);
+        (x, y, if wide { 2.0 } else { 1.0 })
+    });
     let cursor_color = frame.cursor_color.unwrap_or(frame.foreground);
     let shape = if copying {
         CursorShape::Block
