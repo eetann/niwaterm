@@ -105,6 +105,7 @@ export interface AppStateOptions {
     | "getBoardNaming"
     | "getMaxScrollback"
     | "resolveResumeCommand"
+    | "isWorktreeMissing"
     | "onBell"
   >;
   /** `popup open --capture-stdout`の標準出力を受け渡すファイル。省略時は受け取れない */

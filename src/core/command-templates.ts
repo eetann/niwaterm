@@ -245,6 +245,61 @@ export function createCommandTemplates(
   };
 }
 
+/** 保存先の読み書き。テキストの形式はcreateTextRememberedValuesStoreが決める */
+export interface RememberedValuesFile {
+  /** 中身。無ければnull。読めなければ投げてよい */
+  read(): string | null;
+  write(text: string): void;
+  /** 書けなかったときの知らせ */
+  log(message: string): void;
+}
+
+/**
+ * JSONのテキストとして保存するRememberedValuesStore。アプリを再起動しても前回の値を初期値にできるよう、
+ * 設定のホットリロードでは作り直さずアプリ起動中ずっと同じものを使う。
+ * 読めない・壊れている中身は空として扱い、例外を投げない
+ */
+export function createTextRememberedValuesStore(file: RememberedValuesFile): RememberedValuesStore {
+  let cache: Record<string, Record<string, string>> | null = null;
+
+  function load(): Record<string, Record<string, string>> {
+    if (cache !== null) return cache;
+    cache = {};
+    try {
+      const text = file.read();
+      const data: unknown = text === null ? null : JSON.parse(text);
+      if (typeof data === "object" && data !== null) {
+        for (const [id, values] of Object.entries(data)) {
+          if (typeof values !== "object" || values === null) continue;
+          cache[id] = Object.fromEntries(
+            Object.entries(values).filter((entry): entry is [string, string] => {
+              return typeof entry[1] === "string";
+            }),
+          );
+        }
+      }
+    } catch {
+      // 初回（保存が無い）・壊れた中身は空から始める
+    }
+    return cache;
+  }
+
+  return {
+    get(templateId) {
+      return load()[templateId];
+    },
+    set(templateId, values) {
+      const all = load();
+      all[templateId] = values;
+      try {
+        file.write(`${JSON.stringify(all, null, 2)}\n`);
+      } catch (err) {
+        file.log(`failed to save command template values: ${String(err)}`);
+      }
+    },
+  };
+}
+
 /** プロセス内だけで覚えるRememberedValuesStore。テストと、保存先を渡さない呼び出し用 */
 export function createMemoryRememberedValuesStore(): RememberedValuesStore {
   const all = new Map<string, Record<string, string>>();

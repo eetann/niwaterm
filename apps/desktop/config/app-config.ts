@@ -7,7 +7,10 @@ import {
   type ResolvedAppearanceConfig,
   scaleLineHeight,
 } from "../../../packages/config/src/appearance";
-import { createMemoryRememberedValuesStore } from "../../../src/core/command-templates";
+import {
+  createMemoryRememberedValuesStore,
+  type RememberedValuesStore,
+} from "../../../src/core/command-templates";
 import {
   type ConfigHost,
   type ResolvedConfig,
@@ -52,6 +55,12 @@ export interface AppConfigOptions {
    * 設定の`shell.profiles`と合わせて並べる
    */
   detectShellProfiles?: () => Promise<ShellProfile[]>;
+  /** ファイルとしてあるか（`customViews[].path`の診断）。省略時は無いものとする */
+  fileExists?: (path: string) => boolean;
+  /** コマンドテンプレートの前回入力値の保存先。省略時はプロセス内だけで覚える */
+  rememberedValues?: RememberedValuesStore;
+  /** `niwa.commandTemplate.open`。テンプレートが定義済みのときだけ呼ばれる */
+  openCommandTemplate?: (templateId: string) => void;
 }
 
 export interface AppConfig {
@@ -78,10 +87,14 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
     resolveBackgroundImage: (value) => value.trim() || "none",
     resolveConfigFile: (path) => {
       const full = `${options.configDir}/${path}`;
-      return { path: full, url: `file:///${full.replace(/\\/gu, "/")}`, exists: false };
+      return {
+        path: full,
+        url: `file:///${full.replace(/\\/gu, "/")}`,
+        exists: options.fileExists?.(full) ?? false,
+      };
     },
   };
-  const rememberedValues = createMemoryRememberedValuesStore();
+  const rememberedValues = options.rememberedValues ?? createMemoryRememberedValuesStore();
   // 設定VMが`niwa.*`を呼ぶ先。解決のたびに作り直されるniwaへ差し替える
   const vmHost = {
     niwa: {} as object,
@@ -114,7 +127,7 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
         openLinkExternal: (url) => void openUrl(url),
       },
       rememberedValues,
-      openCommandTemplate: () => {},
+      openCommandTemplate: (id) => options.openCommandTemplate?.(id),
     });
   }
 

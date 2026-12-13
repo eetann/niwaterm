@@ -9,6 +9,9 @@ import { resolveBoard, resolveTerminal } from "../../src/core/config-resolve";
 import { decideResumeCommand, isBoardResumeEnabled } from "../../src/core/resume-command";
 import { defaultWindowFrame } from "../../src/core/window-frame";
 import { bellEventOf } from "../../src/core/tab-context";
+import { createTextRememberedValuesStore } from "../../src/core/command-templates";
+import { createDirExistenceCache } from "../../src/core/dir-existence";
+import type { TabId } from "../../src/core/tile-layout";
 import { createAppConfig, type AppConfig } from "./config/app-config";
 import { createLayoutSource } from "./config/project-config";
 import { createAppIpcHandler } from "./ipc/app-ipc";
@@ -37,6 +40,12 @@ const variant = AppInfo.variant();
 
 /** フォーカスのあるOSウィンドウ。メインウィンドウは開いた直後に前面へ出るので、入れた状態から始める */
 const focusedWindows = new Set<string>(["main"]);
+
+/** 開いているOSウィンドウ。キーはWindowManagerのウィンドウid */
+const windowRefs = new Map<string, WindowRef>();
+
+/** コマンドテンプレートの前回入力値の保存先（状態ディレクトリ。Electrobun版と同じファイル） */
+const REMEMBERED_VALUES_FILE = "command-template-values.json";
 
 /** UIと端末の配色を設定の`appearance`へ追従させる */
 function useAppTheme(config: AppConfig): void {
@@ -87,6 +96,7 @@ function useIpcServer(
   statusBarOps: StatusBarOps,
   sidebar: SidebarState,
   sendNotification: (options: NiwaNotifyOptions) => void,
+  activateWindow: (windowId?: string | null) => void,
 ): void {
   const log = (message: string) => console.log(`[ipc] ${message}`);
   try {
@@ -101,6 +111,7 @@ function useIpcServer(
         statusBarOps,
         sidebar,
         sendNotification,
+        activateWindow,
       }),
       log,
     });
@@ -143,11 +154,18 @@ function App() {
   // WorkspaceManagerと設定はお互いを引くので、設定は後から作ってここで受け取る
   let config: AppConfig | null = null;
   const resolved = () => config?.resolved() ?? null;
+  // 描き直すたびに問い合わせるので、statは裏で間隔を空けて回す（dir-existence.ts）
+  const worktreeExistence = createDirExistenceCache({
+    onChange: () => app.refresh(),
+    dirExists: async (path) => AppInfo.dirExists(path),
+  });
+  cleanup(() => worktreeExistence.dispose());
+  const isFocused = (windowId: string) =>
+    focusedWindows.has(windowId === app.manager.mainWindowId ? "main" : windowId);
   const app = createAppState({
     restoreFrom: persisted.kind === "restored" ? persisted.state : null,
     persist: persisted.kind === "unreadable" ? undefined : (state) => savePersistedState(state),
-    isWindowFocused: (windowId) =>
-      focusedWindows.has(windowId === app.manager.mainWindowId ? "main" : windowId),
+    isWindowFocused: isFocused,
     popupCaptureFiles,
     configured: {
       getDefaultShell: () => resolved()?.defaultShell,
@@ -165,10 +183,12 @@ function App() {
         const decision = decideResumeCommand(command, resume.allow);
         return decision.ok ? decision.command : null;
       },
+      isWorktreeMissing: (worktreePath) => worktreeExistence.isMissing(worktreePath),
       onBell: (tabId) => {
         const current = resolved();
         if (!current) return;
-        const event = bellEventOf(app.manager, tabId, true);
+        const windowId = app.manager.windowIdOfTab(tabId);
+        const event = bellEventOf(app.manager, tabId, windowId !== null && isFocused(windowId));
         if (!event) return;
         if (!current.bellHandler) {
           current.runDefaultBell(event);
@@ -188,7 +208,21 @@ function App() {
     },
   });
   cleanup(() => app.dispose());
-  const notifier = createNotifier({ showTab: (tabId) => void app.manager.showTab(tabId) });
+  // キーバインド・設定に頼まれたダイアログと、それを開くウィンドウ（頼まれた時点でフォーカスしていたもの）
+  const uiRequest = signal<{ windowId: string; request: UiRequest } | null>(null);
+  const openUi = (request: UiRequest) =>
+    uiRequest.set({ windowId: app.manager.getFocusedWindowId(), request });
+  /** OSウィンドウを前面へ出す。省略時はフォーカス中のウィンドウ */
+  const activateWindow = (windowId?: string | null) => {
+    windowRefs.get(windowId ?? app.manager.getFocusedWindowId())?.focus();
+  };
+  const notifier = createNotifier({
+    showTab: (tabId) => {
+      // 閉じたタブの通知なら何もしない
+      if (!app.manager.showTab(tabId)) return;
+      activateWindow(app.manager.windowIdOfTab(tabId as TabId));
+    },
+  });
   const appConfig = createAppConfig({
     manager: app.manager,
     sendNotification: (n) => notifier.send(n),
@@ -196,6 +230,13 @@ function App() {
     configDir: AppInfo.configDir(),
     packageEntry: AppInfo.configPackageEntry(),
     detectShellProfiles: hostPlatform() === "win32" ? detectShellProfiles : undefined,
+    fileExists: (path) => AppInfo.fileExists(path),
+    rememberedValues: createTextRememberedValuesStore({
+      read: () => AppInfo.readStateFile(REMEMBERED_VALUES_FILE),
+      write: (text) => AppInfo.writeStateFile(REMEMBERED_VALUES_FILE, text),
+      log: (message) => console.error(`[commandTemplates] ${message}`),
+    }),
+    openCommandTemplate: (templateId) => openUi({ kind: "commandTemplate", templateId }),
     getShellRunEnv: () => ({
       NIWATERM_SOCKET: AppInfo.socketPath(),
       NIWATERM_APP_VARIANT: variant,
@@ -207,19 +248,17 @@ function App() {
   const statusBar = useStatusBar(app, appConfig, () => AppInfo.homeDir());
   const sidebar = createSidebarState(appConfig);
   const sidebarToolbar = useSidebarToolbar(app, appConfig, () => AppInfo.homeDir());
-  useIpcServer(app, appConfig, statusBar.ops, sidebar, (n) => notifier.send(n));
+  useIpcServer(app, appConfig, statusBar.ops, sidebar, (n) => notifier.send(n), activateWindow);
   const quit = () => {
     app.dispose();
     exit(0);
   };
-  // キーバインドに頼まれたダイアログと、それを開くウィンドウ（頼まれた時点でフォーカスしていたもの）
-  const uiRequest = signal<{ windowId: string; request: UiRequest } | null>(null);
   const keys = useKeybindings(
     app,
     appConfig,
     {
       quit: () => quit(),
-      openUi: (request) => uiRequest.set({ windowId: app.manager.getFocusedWindowId(), request }),
+      openUi,
       newWindow: () => void app.manager.newWindow(),
       closeWindow: () => {
         const windowId = app.manager.getFocusedWindowId();
@@ -262,6 +301,10 @@ function App() {
       {(windowId) => {
         const isMain = () => windowId() === app.manager.mainWindowId;
         const windowRef = signal<WindowRef | null>(null);
+        cleanup(() => {
+          const ref = untracked(windowRef);
+          for (const [id, r] of windowRefs) if (r === ref) windowRefs.delete(id);
+        });
         // 一時ウィンドウの中身は、OSのウィンドウが出てから描く。nshは開く途中で中身をメインウィンドウの
         // 大きさで一度並べるため、先に描くとターミナルがその大きさでPTYを起動・リサイズしてしまう
         const shown = () => isMain() || windowRef()?.state() != null;
@@ -280,7 +323,10 @@ function App() {
             frame={frameless() ? "none" : "default"}
             // 背景を透かすときは、ウィンドウ自体を透明にして地はwindowトークンで塗る
             transparent={appearance().backgroundOpacity < 1}
-            ref={(ref) => windowRef.set(ref)}
+            ref={(ref) => {
+              windowRef.set(ref);
+              windowRefs.set(windowId(), ref);
+            }}
             onFocusChange={(e) => onFocusChange(windowId(), e.focused)}
             onOpenChange={(e) => {
               if (e.open) return;

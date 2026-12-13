@@ -7,6 +7,7 @@ import { TerminalPane } from "niwaterm-native";
 import { CopyModeBadge, inCopyMode } from "../ui/copy-mode-badge";
 import { hintActive } from "../ui/hint-mode";
 import type { PopupRenderState } from "../../../src/core/popup";
+import type { TabId } from "../../../src/core/tile-layout";
 import {
   clampPopupGeometry,
   type PopupDragMode,
@@ -34,6 +35,8 @@ export interface PopupViewProps {
   onRefocus?: () => void;
   /** ツールバーの出し方（appearance.popupToolbar）。省略時は常に出す */
   toolbarMode?: () => PopupToolbarMode;
+  /** 端末`sessionId`（タブ`tabId`）でマウスの選択を終えた */
+  onSelectionEnd?: (tabId: TabId, sessionId: number) => void;
 }
 
 /** hoverのツールバーを呼び出す、枠の上端からの帯の高さ(px)。太いと端末の1行目の操作を吸う */
@@ -209,6 +212,9 @@ function PopupBox(props: PopupViewProps & { popup: PopupRenderState }) {
               onResize={(e) =>
                 app.manager.handleResize(tabId, e.cols, e.rows, e.cellWidth, e.cellHeight)
               }
+              onSelectionEnd={() => {
+                if (id() !== 0) props.onSelectionEnd?.(tabId, id());
+              }}
             />
           )}
         </Each>

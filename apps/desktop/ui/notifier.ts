@@ -1,5 +1,5 @@
 // OSのデスクトップ通知（`niwa notify`・設定の`niwa.notify`・アプリ自身の知らせ）。
-// 通知元のタブを渡したものは、押すとそのタブを出す。
+// 通知元のタブを渡したものは、押すとそのタブを出し、載っているウィンドウを前面へ出す。
 
 import { cleanup, Notifications } from "nsh";
 import type { NiwaNotifyOptions } from "@niwaterm/config";
@@ -12,7 +12,7 @@ export interface Notifier {
 const TAB_PREFIX = "tab:";
 
 export interface NotifierOptions {
-  /** 押された通知の元のタブを出す */
+  /** 押された通知の元のタブを出し、そのウィンドウを前面へ出す */
   showTab(tabId: string): void;
 }
 

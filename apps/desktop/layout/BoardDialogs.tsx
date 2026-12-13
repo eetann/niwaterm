@@ -36,6 +36,7 @@ export type UiRequest =
   | { kind: "setBoardWorktree"; boardId: string }
   | { kind: "removeBoardWorktree"; boardId: string; worktreePath: string }
   | { kind: "showConfig" }
+  | { kind: "commandTemplate"; templateId: string }
   | {
       kind: "confirm";
       request: ConfirmRequest;
@@ -368,6 +369,9 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
         return;
       case "showConfig":
         if (options.config) configOpen.set(true);
+        return;
+      case "commandTemplate":
+        openTemplate(request.templateId);
         return;
       case "confirm":
         openConfirm(request.request, request.onResult);

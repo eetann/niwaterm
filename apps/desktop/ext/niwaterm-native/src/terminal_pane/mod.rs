@@ -80,6 +80,8 @@ pub enum TerminalPaneEvent {
     Focus,
     /// `holdInput`のあいだに文字・キーが打たれた（端末へは送っていない）
     HeldKey,
+    /// マウスでの選択を終えた（ボタンを離した時点で選択が残っているときだけ）
+    SelectionEnd,
 }
 
 #[cfg(windows)]
@@ -208,6 +210,11 @@ impl Session {
             return;
         }
         self.set_selection(selection::span((o0, o1), head, rectangle), rectangle);
+    }
+
+    /// 選択のドラッグを終える。ドラッグ中で、選択が残っていたらtrue
+    fn finish_drag(&mut self) -> bool {
+        self.drag.take().is_some() && self.selection_span().is_some()
     }
 
     /// 履歴座標の範囲を（矩形でなく）選ぶ。コピーモードの選択に使う
@@ -707,7 +714,9 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                 if s.drag.is_some() {
                     update_auto_scroll(None);
                 }
-                s.drag = None;
+                if s.finish_drag() {
+                    cx.emit(TerminalPaneEvent::SelectionEnd);
+                }
                 if let Some(b) = dragging.take() {
                     report(
                         s,
@@ -744,8 +753,12 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
         let stop_auto_scroll = update_auto_scroll.clone();
         move |_: &PanEvent| {
             stop_auto_scroll(None);
-            if let Some(s) = session.borrow_mut().as_mut() {
-                s.drag = None;
+            let finished = session
+                .borrow_mut()
+                .as_mut()
+                .is_some_and(|s| s.finish_drag());
+            if finished {
+                cx.emit(TerminalPaneEvent::SelectionEnd);
             }
         }
     };
@@ -765,7 +778,9 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
             let mods = mouse::mods(&e.modifiers);
             if button == vt::MouseButton::Left {
                 bar_grab.set(None);
-                s.drag = None;
+                if s.finish_drag() {
+                    cx.emit(TerminalPaneEvent::SelectionEnd);
+                }
                 stop_auto_scroll(None);
                 if let Some(b) = dragging.take() {
                     report(

@@ -24,6 +24,8 @@ export interface AppIpcOptions {
   sidebar: SidebarState;
   /** `niwa notify` */
   sendNotification: (options: NiwaNotifyOptions) => void;
+  /** OSウィンドウを前面へ出す（`tab show`・ポップアップの昇格）。省略時はフォーカス中のウィンドウ */
+  activateWindow: (windowId?: string | null) => void;
 }
 
 export function createAppIpcHandler(options: AppIpcOptions): IpcHandler {
@@ -41,7 +43,7 @@ export function createAppIpcHandler(options: AppIpcOptions): IpcHandler {
     pid: options.pid,
     workspaceManager,
     getCustomViews: () => config.resolved().customViews,
-    activateWindow: () => {},
+    activateWindow: (windowId) => options.activateWindow(windowId),
     browserBridge: createNshBrowserBridge(),
     // WebViewのページを画像にする手段がnshに無いので、CLIがBun.WebViewで開き直して撮る
     captureScreenshot: null,

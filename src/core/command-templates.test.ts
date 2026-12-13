@@ -6,6 +6,7 @@ import {
   type CommandTemplateFieldDef,
   createCommandTemplates,
   createMemoryRememberedValuesStore,
+  createTextRememberedValuesStore,
 } from "./command-templates";
 
 const CTX: CommandTemplateContext = { tabId: "tab-1", cwd: "/repo", vars: { cwd: "/repo" } };
@@ -323,5 +324,38 @@ describe("rememberLastValues", () => {
       store,
     );
     expect((await handle.prepare("t", CTX))?.fields[0]?.initial).toBe("ws-1");
+  });
+});
+
+describe("createTextRememberedValuesStore", () => {
+  test("保存が無ければ空から始め、書いた中身を別のstoreで読み戻せる", () => {
+    let saved: string | null = null;
+    const file = {
+      read: () => saved,
+      write: (text: string) => {
+        saved = text;
+      },
+      log: () => {},
+    };
+    const store = createTextRememberedValuesStore(file);
+    expect(store.get("t")).toBeUndefined();
+    store.set("t", { a: "1" });
+    expect(createTextRememberedValuesStore(file).get("t")).toEqual({ a: "1" });
+  });
+
+  test("書けなくても投げずに知らせ、プロセス内では覚えている", () => {
+    const logs: string[] = [];
+    const store = createTextRememberedValuesStore({
+      read: () => {
+        throw new Error("EACCES");
+      },
+      write: () => {
+        throw new Error("EROFS");
+      },
+      log: (message) => logs.push(message),
+    });
+    store.set("t", { a: "1" });
+    expect(store.get("t")).toEqual({ a: "1" });
+    expect(logs.length).toBe(1);
   });
 });

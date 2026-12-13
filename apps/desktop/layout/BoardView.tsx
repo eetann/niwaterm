@@ -9,6 +9,7 @@ import {
 } from "@niwaterm/config";
 import {
   AnimatedValue,
+  Clipboard,
   computed,
   effect,
   LayoutAnimation,
@@ -45,6 +46,7 @@ import {
 import type { BrowserKeySink } from "../browser/BrowserTab";
 import type { AppConfig } from "../config/app-config";
 import { createLayoutSource } from "../config/project-config";
+import { handleSelectionEnd, type SelectionEndHost } from "../terminal/select-actions";
 import { SIDEBAR_TOOLBAR_HEIGHT, type SidebarToolbarProps } from "../ui/sidebar-toolbar";
 
 interface BoardViewProps {
@@ -144,6 +146,13 @@ const TAB_BAR_HEIGHT = 24;
 function findLeaf(node: TileNode, tileId: string): TileLeaf | null {
   if (node.kind === "leaf") return node.id === tileId ? node : null;
   return findLeaf(node.first, tileId) ?? findLeaf(node.second, tileId);
+}
+
+function selectionHostOf(app: AppState): SelectionEndHost {
+  return {
+    writeClipboard: (text) => void Clipboard.writeText(text),
+    enterCopyMode: (tabId, selection) => app.manager.enterCopyMode(tabId, selection),
+  };
 }
 
 function TileView(props: TileProps & { tile: TileLeaf }) {
@@ -247,6 +256,12 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
                   onResize={(e) => resize(e.cols, e.rows, e.cellWidth, e.cellHeight)}
                   onFocus={() => {
                     if (app.manager.getFocusedTileId() !== tile.id) app.manager.focusTile(tile.id);
+                  }}
+                  onSelectionEnd={() => {
+                    const mouse = props.config?.resolved().mouse;
+                    if (mouse && id() !== 0) {
+                      handleSelectionEnd(mouse, selectionHostOf(app), tabId, id());
+                    }
                   }}
                 />
               </TerminalMenu>
@@ -766,6 +781,10 @@ export function BoardView(props: BoardViewProps) {
             refocusing={refocusing}
             onRefocus={refocus}
             toolbarMode={() => tileProps.look().popupToolbar}
+            onSelectionEnd={(tabId, sessionId) => {
+              const mouse = props.config?.resolved().mouse;
+              if (mouse) handleSelectionEnd(mouse, selectionHostOf(props.app), tabId, sessionId);
+            }}
           />
         </View>
       </View>
