@@ -202,6 +202,11 @@ impl Session {
         };
         let pos = self.history_pos(at);
         let head = self.expand(unit, pos);
+        // 押したセルの中で動いただけでは選び始めない。クリックで端末へフォーカスするときの
+        // わずかな手ぶれで、押したセル1つだけの選択が残るため
+        if unit == Unit::Cell && self.selection.is_none() && head == (o0, o1) {
+            return;
+        }
         self.set_selection(selection::span((o0, o1), head, rectangle), rectangle);
     }
 
