@@ -25,6 +25,12 @@ use crate::vt::{self, Scroll};
 use selection::Pos;
 use selection::Unit;
 
+/// 最後に`LinkHover`で知らせたセルと、その行の桁ごとの文字
+struct LinkHover {
+    cell: (u16, u16),
+    cells: Vec<String>,
+}
+
 /// 端へ寄せている間のスクロール：1回に進む行数（上は負）と、選択を伸ばす先のポインタの位置
 type AutoScroll = (f32, Point<Points>);
 
@@ -67,6 +73,12 @@ pub struct TerminalPaneProps {
     pub focus: Prop<bool>,
     /// trueのあいだ打った文字・キーを端末へ送らず、`HeldKey`で知らせる（prefixキーの後の2打目を待つ間）
     pub hold_input: Prop<bool>,
+    /// リンクを開くのに押しておく修飾キー（`cmd`・`ctrl`・`alt`・`shift`、link.modifier）。
+    /// 省略時はmacOSが`cmd`、他が`ctrl`
+    pub link_modifier: Prop<Option<String>>,
+    /// 下線を引く平文のリンクの位置（`[行, 開始桁, 終了桁]`、終了桁は含まない）。
+    /// `LinkHover`を受けたアプリが`link.rules`で見つけて返す
+    pub link_highlight: Prop<Option<Vec<f64>>>,
 }
 
 /// The events of a [`TerminalPane`].
@@ -85,6 +97,18 @@ pub enum TerminalPaneEvent {
     /// スクロールバックを遡っているか（最新の行から離れたか）が変わった
     #[args(scrolled)]
     ScrollChange(bool),
+    /// リンクの修飾キーを押したまま、ポインタがセルの上に来た（または乗っている行の文字が変わった）。
+    /// `cells`はその行の桁ごとの文字（全角文字の右半分は空文字列）。アプリは平文のリンクを探し、
+    /// 見つかれば`linkHighlight`で返す
+    #[args(cells, col, row)]
+    LinkHover(Vec<String>, f64, f64),
+    /// リンクの修飾キーを離した・ポインタが離れた。`linkHighlight`を消してよい
+    LinkLeave,
+    /// リンクの修飾キーを押しながらクリックした。`hyperlink`はそのセルのOSC 8のリンク先と、
+    /// 同じリンクが続く範囲の文字（無ければnullと空文字列）。`cells`・`col`は平文のリンクを探すため。
+    /// 開くかどうか（スキームの検証を含む）はアプリが決める
+    #[args(hyperlink, hyperlinkText, cells, col)]
+    LinkClick(Option<String>, String, Vec<String>, f64),
 }
 
 #[cfg(windows)]
@@ -321,12 +345,67 @@ impl Session {
         placements
     }
 
-    /// ビューポート上の位置（セル単位の小数）にあるOSC 8のリンク先
-    fn link_at(&mut self, (col, row): (f32, f32)) -> Option<String> {
+    /// ビューポート上のセルにあるOSC 8のリンク先と、同じリンク先が続く範囲の文字
+    fn link_at(&mut self, (col, row): (u16, u16)) -> Option<(String, String)> {
         let frame = self.term.frame();
-        let line = frame.lines.get(row.max(0.0) as usize)?;
-        line.cells.get(col.max(0.0) as usize)?.hyperlink.clone()
+        let line = frame.lines.get(usize::from(row))?;
+        let col = usize::from(col);
+        let uri = line.cells.get(col)?.hyperlink.clone()?;
+        let same = |c: &&vt::Cell| c.hyperlink.as_deref() == Some(uri.as_str());
+        let start = col - line.cells[..col].iter().rev().take_while(same).count();
+        let text = line.cells[start..]
+            .iter()
+            .take_while(same)
+            .map(|c| line.cell_text(c))
+            .collect();
+        Some((uri, text))
     }
+
+    /// ビューポートの行の、桁ごとの文字。平文のリンクをアプリ側で探すのに渡す
+    fn line_cells(&mut self, row: u16) -> Vec<String> {
+        let frame = self.term.frame();
+        frame
+            .lines
+            .get(usize::from(row))
+            .map(line_cells)
+            .unwrap_or_default()
+    }
+}
+
+/// 行の桁ごとの文字。空のセルは空白、全角文字の右半分と行末の空けたセルは空文字列にする
+/// （アプリ側は文字列の位置を桁へ戻すのに、要素の位置をそのまま桁として使う）
+fn line_cells(line: &vt::Line) -> Vec<String> {
+    line.cells
+        .iter()
+        .map(|c| match c.width {
+            vt::CellWidth::SpacerTail | vt::CellWidth::SpacerHead => String::new(),
+            _ => match line.cell_text(c) {
+                "" => " ".to_owned(),
+                t => t.to_owned(),
+            },
+        })
+        .collect()
+}
+
+/// `link.modifier`の修飾キーを押しているか。名前が無い・分からないときはOSの既定にする
+fn link_modifier_held(m: &nsh_core::keymap::Modifiers, name: Option<&str>) -> bool {
+    match name {
+        Some("cmd") => m.cmd,
+        Some("ctrl") => m.ctrl,
+        Some("alt") => m.alt,
+        Some("shift") => m.shift,
+        _ if apple_keys() => m.cmd,
+        _ => m.ctrl,
+    }
+}
+
+/// `linkHighlight`の値を（行, 開始桁, 終了桁）にする。形が違えばNone
+fn highlight_span(value: Option<&[f64]>) -> Option<(u16, u16, u16)> {
+    let &[row, start, end] = value? else {
+        return None;
+    };
+    let ok = |v: f64| v.is_finite() && v >= 0.0;
+    (ok(row) && ok(start) && end > start).then_some((row as u16, start as u16, end as u16))
 }
 
 /// ターミナル1枚。
@@ -339,6 +418,43 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
         .unwrap_or_default();
     let rev = signal(0u64);
     let hold = props.hold_input;
+    let link_modifier = props.link_modifier;
+    let link_highlight = props.link_highlight;
+    // リンクの修飾キーを押したままポインタが乗っているセル（ポインタの形に使う）と、
+    // 最後に`LinkHover`で知らせたセル・行の文字（同じものを何度も知らせない）
+    let hover_cell = signal(None::<(u16, u16)>);
+    let link_hover: Rc<RefCell<Option<LinkHover>>> = Rc::default();
+    let update_link_hover = {
+        let link_hover = link_hover.clone();
+        move |s: &mut Session, at: Option<(u16, u16)>| {
+            let Some(cell) = at else {
+                if link_hover.borrow_mut().take().is_some() {
+                    hover_cell.set(None);
+                    cx.emit(TerminalPaneEvent::LinkLeave);
+                }
+                return;
+            };
+            let cells = s.line_cells(cell.1);
+            let mut last = link_hover.borrow_mut();
+            let moved = last.as_ref().is_none_or(|l| l.cell != cell);
+            if !moved && last.as_ref().is_some_and(|l| l.cells == cells) {
+                return;
+            }
+            *last = Some(LinkHover {
+                cell,
+                cells: cells.clone(),
+            });
+            drop(last);
+            if moved {
+                hover_cell.set(Some(cell));
+            }
+            cx.emit(TerminalPaneEvent::LinkHover(
+                cells,
+                f64::from(cell.0),
+                f64::from(cell.1),
+            ));
+        }
+    };
     let focused = signal(false);
     // IMEで変換中の文字。確定するまで端末へは送らず、カーソルの位置に重ねて描く
     let composing = signal(String::new());
@@ -494,6 +610,8 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
         let session = session.clone();
         let view_size = view_size.clone();
         let background_opacity = props.background_opacity;
+        let link_hover = link_hover.clone();
+        let update_link_hover = update_link_hover.clone();
         move || {
             rev.get();
             let background_alpha = background_opacity.get().unwrap_or(1.0).clamp(0.0, 1.0);
@@ -504,6 +622,13 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                     if last_scrolled.replace(Some(scrolled)) != Some(scrolled) {
                         cx.emit(TerminalPaneEvent::ScrollChange(scrolled));
                     }
+                    // ポインタの下の行が出力で書き換わったら、平文のリンクを探し直してもらう
+                    let hovered = link_hover.borrow().as_ref().map(|l| l.cell);
+                    if hovered.is_some() {
+                        update_link_hover(s, hovered);
+                    }
+                    let link = highlight_span(link_highlight.get().as_deref())
+                        .filter(|_| hover_cell.get().is_some());
                     let selected = s.selected_columns();
                     let composition = composing.get();
                     let (w, h) = view_size.get();
@@ -536,6 +661,7 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                         selected: &selected,
                         matched: &matched,
                         copy_cursor,
+                        link,
                     };
                     let p = paint::draw(
                         s.term.frame(),
@@ -571,6 +697,10 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
         let d = dims.get_untracked();
         (p.x.0 / d.cw, p.y.0 / d.lh)
     };
+    let grid_cell = move |p: Point<Points>| {
+        let (col, row) = cell_at(p);
+        (col.max(0.0) as u16, row.max(0.0) as u16)
+    };
     let dragging: Rc<Cell<Option<vt::MouseButton>>> = Rc::default();
     let report = move |s: &mut Session,
                        action: vt::MouseAction,
@@ -601,20 +731,35 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
             let Some(s) = guard.as_mut() else {
                 return;
             };
-            // OSC 8のリンクは、Ctrl（macOSはCmd）を押しながらのクリックで開く
-            let link_modifier = if apple_keys() {
-                e.modifiers.cmd
-            } else {
-                e.modifiers.ctrl
-            };
-            if link_modifier
-                && let Some(uri) = s.link_at(cell_at(e.position))
-                && is_openable_link(&uri)
-            {
+            // リンクの修飾キーを押しながらのクリックは、アプリへ知らせて開いてもらう。
+            // OSC 8のリンクか下線を引いた平文のリンクの上なら、マウスレポート・選択には使わない。
+            // 平文のリンクはアプリ側でしか見つけられないので、下線がまだ無い（修飾キーを押してから
+            // ポインタを動かしていない）ときは知らせたうえで通常の押下としても扱う
+            if link_modifier_held(&e.modifiers, link_modifier.get_untracked().as_deref()) {
+                let cell = grid_cell(e.position);
+                let osc8 = s.link_at(cell);
+                let highlighted = highlight_span(link_highlight.get_untracked().as_deref())
+                    .is_some_and(|(row, start, end)| {
+                        row == cell.1 && (start..end).contains(&cell.0)
+                    });
+                let on_link = osc8.is_some() || highlighted;
+                let cells = s.line_cells(cell.1);
                 drop(guard);
-                drop(open_url(uri));
-                return;
+                let (uri, text) = osc8.unzip();
+                cx.emit(TerminalPaneEvent::LinkClick(
+                    uri,
+                    text.unwrap_or_default(),
+                    cells,
+                    f64::from(cell.0),
+                ));
+                if on_link {
+                    return;
+                }
+                guard = session.borrow_mut();
             }
+            let Some(s) = guard.as_mut() else {
+                return;
+            };
             // スクロールバー。つまみの外を押したら、つまみの中央をそこへ動かしてから掴む
             let (w, h) = view_size.get();
             if e.position.x.0 >= w - scrollbar::WIDTH
@@ -696,6 +841,7 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
 
     let on_mouse_move = {
         let session = session.clone();
+        let update_link_hover = update_link_hover.clone();
         let dragging = dragging.clone();
         let bar_grab = bar_grab.clone();
         let view_size = view_size.clone();
@@ -716,6 +862,10 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                 }
                 bar_grab.set(None);
             }
+            let link_held =
+                link_modifier_held(&e.modifiers, link_modifier.get_untracked().as_deref());
+            let hover = (link_held && e.pressed_button.is_none()).then(|| grid_cell(e.position));
+            update_link_hover(s, hover);
             let mods = mouse::mods(&e.modifiers);
             let motion = vt::MouseAction::Motion;
             let left_held = e.pressed_button == Some(MouseButton::Left);
@@ -944,12 +1094,23 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                 let session = session.clone();
                 move || {
                     rev.get();
-                    let shape = session
-                        .try_borrow()
-                        .ok()
-                        .and_then(|s| s.as_ref().map(|s| s.term.mouse_shape()))
-                        .unwrap_or(8);
-                    mouse::cursor(shape)
+                    let Ok(mut guard) = session.try_borrow_mut() else {
+                        return mouse::cursor(8);
+                    };
+                    let Some(s) = guard.as_mut() else {
+                        return mouse::cursor(8);
+                    };
+                    // リンクの修飾キーを押したままリンクの上にいる間は、開けることを指の形で示す
+                    if let Some(cell) = hover_cell.get() {
+                        let highlighted = highlight_span(link_highlight.get().as_deref())
+                            .is_some_and(|(row, start, end)| {
+                                row == cell.1 && (start..end).contains(&cell.0)
+                            });
+                        if highlighted || s.link_at(cell).is_some() {
+                            return Cursor::Pointer;
+                        }
+                    }
+                    mouse::cursor(s.term.mouse_shape())
                 }
             })
             .on_wheel(on_wheel)
@@ -982,7 +1143,19 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                         focused.set(true);
                         cx.emit(TerminalPaneEvent::Focus);
                     })
-                    .on_blur(move || focused.set(false)),
+                    .on_blur({
+                        let session = session.clone();
+                        move || {
+                            focused.set(false);
+                            // 後ろへ回ったウィンドウには修飾キーを離したことが届かないため、下線を消しておく
+                            // 押下などの処理中（セッションを借りている間）に届いたフォーカスの移動では触らない
+                            if let Ok(mut guard) = session.try_borrow_mut()
+                                && let Some(s) = guard.as_mut()
+                            {
+                                update_link_hover(s, None);
+                            }
+                        }
+                    }),
             ),
     )
 }
@@ -1002,26 +1175,17 @@ fn image_uri(img: &vt::KittyImage) -> Option<String> {
     Some(format!("data:image/png;base64,{data}"))
 }
 
-/// OSC 8のリンクのうち開いてよいもの。アプリが出力したリンクから任意のスキーム
-/// （file:や独自スキームのハンドラ）を起動させない
-fn is_openable_link(uri: &str) -> bool {
-    uri.split_once(':').is_some_and(|(scheme, _)| {
-        ["http", "https", "mailto"].contains(&scheme.to_ascii_lowercase().as_str())
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn only_web_and_mail_links_open() {
-        assert!(is_openable_link("https://example.com"));
-        assert!(is_openable_link("HTTP://example.com"));
-        assert!(is_openable_link("mailto:a@example.com"));
-        assert!(!is_openable_link("file:///etc/passwd"));
-        assert!(!is_openable_link("ms-settings:"));
-        assert!(!is_openable_link("example.com"));
+    fn highlight_needs_a_row_and_a_non_empty_span() {
+        assert_eq!(highlight_span(Some(&[2.0, 3.0, 8.0])), Some((2, 3, 8)));
+        assert_eq!(highlight_span(Some(&[2.0, 3.0, 3.0])), None);
+        assert_eq!(highlight_span(Some(&[-1.0, 0.0, 4.0])), None);
+        assert_eq!(highlight_span(Some(&[1.0, 2.0])), None);
+        assert_eq!(highlight_span(None), None);
     }
 
     #[test]

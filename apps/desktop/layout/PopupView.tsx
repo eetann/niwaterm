@@ -17,6 +17,8 @@ import {
 } from "../../../src/core/popup-geometry";
 import { Hint, ICON_BUTTON_CLASS } from "../ui/hint";
 import { ArrowUpToLine, Icon, Minus, X } from "../ui/icons";
+import type { AppConfig } from "../config/app-config";
+import { paneLinksOf } from "../terminal/links";
 import type { AppState } from "./app-state";
 
 /** 大きさ・位置を指定していないときの、ウィンドウに対する割合 */
@@ -24,6 +26,8 @@ const DEFAULT_SIZE_PERCENT = 80;
 
 export interface PopupViewProps {
   app: AppState;
+  /** 設定。端末の出力の中のリンクの扱い（`link`・`niwa.on("open-link")`）に使う */
+  config?: AppConfig;
   fontSize: () => number | null;
   lineHeight: () => number | null;
   /** CSSのfont-familyの並び。省略時はOSの等幅フォント */
@@ -204,24 +208,32 @@ function PopupBox(props: PopupViewProps & { popup: PopupRenderState }) {
           )}
         </If>
         <Each of={[sessionKey()]}>
-          {(id) => (
-            <TerminalPane
-              session={id() === 0 ? null : id()}
-              fontSize={props.fontSize()}
-              lineHeight={props.lineHeight()}
-              fontFamily={props.fontFamily?.() ?? null}
-              focus={!props.refocusing()}
-              holdInput={props.holdInput() || inCopyMode(id()) || hintActive()}
-              onHeldKey={() => props.onHeldKey()}
-              onResize={(e) =>
-                app.manager.handleResize(tabId, e.cols, e.rows, e.cellWidth, e.cellHeight)
-              }
-              onSelectionEnd={() => {
-                if (id() !== 0) props.onSelectionEnd?.(tabId, id());
-              }}
-              onScrollChange={(e) => scrolled.set(e.scrolled)}
-            />
-          )}
+          {(id) => {
+            const links = paneLinksOf(app.manager, props.config, tabId);
+            return (
+              <TerminalPane
+                session={id() === 0 ? null : id()}
+                fontSize={props.fontSize()}
+                lineHeight={props.lineHeight()}
+                fontFamily={props.fontFamily?.() ?? null}
+                focus={!props.refocusing()}
+                holdInput={props.holdInput() || inCopyMode(id()) || hintActive()}
+                onHeldKey={() => props.onHeldKey()}
+                onResize={(e) =>
+                  app.manager.handleResize(tabId, e.cols, e.rows, e.cellWidth, e.cellHeight)
+                }
+                onSelectionEnd={() => {
+                  if (id() !== 0) props.onSelectionEnd?.(tabId, id());
+                }}
+                onScrollChange={(e) => scrolled.set(e.scrolled)}
+                linkModifier={links.modifier()}
+                linkHighlight={links.highlight()}
+                onLinkHover={links.onLinkHover}
+                onLinkLeave={links.onLinkLeave}
+                onLinkClick={links.onLinkClick}
+              />
+            );
+          }}
         </Each>
         <Each of={[sessionKey()]}>
           {(id) => (

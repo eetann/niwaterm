@@ -71,7 +71,35 @@ export function applyLinkFormat(format: string, match: RegExpExecArray): string 
  */
 export function findLinkAt(line: string, col: number, rules: CompiledLinkRule[]): LinkSpan | null {
   if (col < 0 || line === "") return null;
-  const cols = columnByIndex(line);
+  return findLinkByColumns(line, columnByIndex(line), col, rules);
+}
+
+/**
+ * 桁ごとのセルの文字（cells[桁]）から、col桁に乗っているリンクを返す。全角文字の右半分のように
+ * 文字を持たない桁は空文字列で渡す。セルの区切りを呼び出し側が知っているときに使い、
+ * 文字列から桁を数え直さない（数え方が描画側とずれると下線とクリックの位置が食い違うため）
+ */
+export function findLinkInCells(
+  cells: readonly string[],
+  col: number,
+  rules: CompiledLinkRule[],
+): LinkSpan | null {
+  if (col < 0 || cells.length === 0) return null;
+  const cols: number[] = [];
+  cells.forEach((text, c) => {
+    for (let k = 0; k < text.length; k++) cols.push(c);
+  });
+  cols.push(cells.length);
+  return findLinkByColumns(cells.join(""), cols, col, rules);
+}
+
+/** cols[i]は文字列のUTF-16インデックスiの開始桁（末尾の要素は行全体の桁数） */
+function findLinkByColumns(
+  line: string,
+  cols: readonly number[],
+  col: number,
+  rules: CompiledLinkRule[],
+): LinkSpan | null {
   for (const { re, format } of rules) {
     re.lastIndex = 0;
     for (let match = re.exec(line); match !== null; match = re.exec(line)) {

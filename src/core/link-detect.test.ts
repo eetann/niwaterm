@@ -1,6 +1,6 @@
 import { defaultLinkRules, type ResolvedLinkRule, toResolvedLinkRule } from "@niwaterm/config";
 import { describe, expect, test } from "./testing";
-import { compileLinkRules, findLinkAt } from "./link-detect";
+import { compileLinkRules, findLinkAt, findLinkInCells } from "./link-detect";
 
 const resolvedDefaults = defaultLinkRules
   .map(toResolvedLinkRule)
@@ -102,5 +102,33 @@ describe("compileLinkRules", () => {
     const compiled = compileLinkRules([{ source: "todo", flags: "i", format: "$0" }]);
     expect(compiled[0]?.re.flags).toBe("gi");
     expect(findLinkAt("TODO", 0, compiled)?.text).toBe("TODO");
+  });
+});
+
+describe("findLinkInCells", () => {
+  test("全角文字の右半分（空文字列の桁）を挟んでも桁がずれない", () => {
+    const cells = ["見", "", "て", "", " ", ..."https://e.com".split(""), " "];
+    expect(findLinkInCells(cells, 9, rules)).toEqual({
+      url: "https://e.com",
+      text: "https://e.com",
+      startCol: 5,
+      endCol: 18,
+    });
+    expect(findLinkInCells(cells, 4, rules)).toBeNull();
+    expect(findLinkInCells(cells, 18, rules)).toBeNull();
+  });
+
+  test("ZWJ連結の絵文字のように1桁へ複数の文字が入っても桁で数える", () => {
+    const cells = ["👨‍👩‍👧", "", " ", ..."a@b.jp".split("")];
+    expect(findLinkInCells(cells, 3, rules)).toMatchObject({
+      url: "mailto:a@b.jp",
+      startCol: 3,
+      endCol: 9,
+    });
+  });
+
+  test("空の行・負の桁ではnull", () => {
+    expect(findLinkInCells([], 0, rules)).toBeNull();
+    expect(findLinkInCells(["a"], -1, rules)).toBeNull();
   });
 });

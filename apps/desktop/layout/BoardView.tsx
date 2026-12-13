@@ -46,6 +46,7 @@ import {
 import type { BrowserKeySink } from "../browser/BrowserTab";
 import type { AppConfig } from "../config/app-config";
 import { createLayoutSource } from "../config/project-config";
+import { paneLinksOf } from "../terminal/links";
 import { handleSelectionEnd, type SelectionEndHost } from "../terminal/select-actions";
 import { SIDEBAR_TOOLBAR_HEIGHT, type SidebarToolbarProps } from "../ui/sidebar-toolbar";
 
@@ -233,6 +234,7 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
         <Each of={[sessionKey()]}>
           {(id) => {
             const scrolled = signal(false);
+            const links = paneLinksOf(app.manager, props.config, tabId);
             return (
               <>
                 <TerminalMenu
@@ -269,6 +271,11 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
                       }
                     }}
                     onScrollChange={(e) => scrolled.set(e.scrolled)}
+                    linkModifier={links.modifier()}
+                    linkHighlight={links.highlight()}
+                    onLinkHover={links.onLinkHover}
+                    onLinkLeave={links.onLinkLeave}
+                    onLinkClick={links.onLinkClick}
                   />
                 </TerminalMenu>
                 <TerminalBadges
@@ -789,6 +796,7 @@ export function BoardView(props: BoardViewProps) {
           </If>
           <PopupView
             app={props.app}
+            config={props.config}
             fontSize={props.fontSize}
             lineHeight={props.lineHeight}
             fontFamily={props.fontFamily}

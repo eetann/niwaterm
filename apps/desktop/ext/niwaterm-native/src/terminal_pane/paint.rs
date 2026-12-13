@@ -109,6 +109,8 @@ pub(super) struct Marks<'a> {
     pub matched: &'a [Vec<(u16, u16)>],
     /// コピーモードのカーソル（桁, 行）。コピーモードでなければNone
     pub copy_cursor: Option<(u16, u16)>,
+    /// 下線を引く平文のリンク（行, 開始桁, 終了桁）。終了桁は含まない
+    pub link: Option<(u16, u16, u16)>,
 }
 
 pub(super) fn draw(
@@ -123,6 +125,7 @@ pub(super) fn draw(
         selected,
         matched,
         copy_cursor,
+        link,
     } = *marks;
     let (cw, lh, glyph_height) = (m.cw, m.lh, m.glyph_height);
     let mut base = hsla(frame.background);
@@ -352,15 +355,21 @@ pub(super) fn draw(
     }
 
     // 下線・取り消し線
+    let on_link = |x: usize, y: usize| {
+        link.is_some_and(|(row, start, end)| {
+            y == usize::from(row) && (usize::from(start)..usize::from(end)).contains(&x)
+        })
+    };
     for (y, line) in frame.lines.iter().enumerate() {
         let top = y as f32 * lh;
         for (x, cell) in line.cells.iter().enumerate() {
-            if cell.style.underline == 0 && !cell.style.strikethrough && cell.hyperlink.is_none() {
+            let linked = cell.hyperlink.is_some() || on_link(x, y);
+            if cell.style.underline == 0 && !cell.style.strikethrough && !linked {
                 continue;
             }
             let (fg, _) = cell_colors(frame, cell);
             p = p.global_alpha(1.0).fill_color(hsla(fg));
-            if cell.style.underline != 0 || cell.hyperlink.is_some() {
+            if cell.style.underline != 0 || linked {
                 p = p.fill_rect(x as f32 * cw, top + lh - 3.0, cw, 1.0);
             }
             if cell.style.strikethrough {
