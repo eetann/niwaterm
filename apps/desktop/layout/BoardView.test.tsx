@@ -192,3 +192,18 @@ test("タブを別のタイルの右端へドラッグして離すと、その�
   // 左右の分割の境目は縦に長い
   expect(divider.height > divider.width).toBe(true);
 });
+
+test("名前の入力欄は1回のEscで閉じる", async () => {
+  const app = await open("./fixtures/board.tsx", { width: 800, height: 600, platform: "windows" });
+  await app.wait(50);
+  const [first] = tabNames(app);
+  if (!first) throw new Error("タブがありません");
+  await app.rightClick(`text:${first}`);
+  await app.press("text:名前を変更");
+  await app.waitFor("id:rename-tab-input");
+  await app.type("id:rename-tab-input", "x");
+  await app.keyboard.press("Escape");
+  await app.wait(50);
+  expect(app.count("id:rename-tab-input")).toBe(0);
+  expect(tabNames(app)).toContain(first);
+});

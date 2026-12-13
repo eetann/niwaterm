@@ -2,7 +2,7 @@
 // キーバインド・パレット・タブバー・サイドバーから開き、閉じたら端末へフォーカスを返す。
 
 import { type KeybindAction, resolveBoardPhase, type ShellProfile } from "@niwaterm/config";
-import { Clipboard, signal, Text, View as Box } from "nsh";
+import { Clipboard, effect, type InputRef, keymap, signal, Text, View as Box } from "nsh";
 import { AppInfo } from "niwaterm-native";
 import { Checkbox, Command, Dialog, Input } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
@@ -121,6 +121,7 @@ function RemoveOption(props: {
 export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
   const { app, refocus } = options;
   const prompt = signal<Prompt | null>(null);
+  const promptInput = signal<InputRef | null>(null);
   const picker = signal<Picker | null>(null);
   const paletteOpen = signal(false);
   const templateDialog = signal<OpenTemplate | null>(null);
@@ -144,6 +145,11 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
     if (commit) current.onCommit(current.value.trim());
     refocus();
   };
+  // 入力欄にフォーカスがある間、DialogはEscを入力欄に譲るので、1回目のEscで閉じない。開いている間だけ割り当てる
+  effect(() => {
+    if (prompt() === null) return;
+    return keymap.bind("escape", () => closePrompt(false), { when: "always", overFocused: true });
+  });
   const closePicker = () => {
     if (picker() === null) return;
     picker.set(null);
@@ -515,10 +521,18 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
             onOpenChange={(e) => {
               if (!e.open) closePrompt(false);
             }}
+            // autoFocusだけでは、キーバインドで開いたときに入力欄へフォーカスが移らないことがある（Windows）。
+            // 出終わってからもう一度フォーカスする
+            onOpen={() => {
+              const input = promptInput();
+              input?.focus();
+              input?.setSelection(0, current().value.length);
+            }}
           >
             <Text class="text-sm text-popover-foreground">{current().title}</Text>
             <Text class="text-xs text-muted-foreground">{current().description}</Text>
             <Input
+              ref={(ref) => promptInput.set(ref)}
               testID={current().testID}
               class="h-8 rounded-md border border-input px-2 text-sm text-foreground"
               defaultValue={current().value}
