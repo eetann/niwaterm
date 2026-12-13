@@ -29,6 +29,7 @@ import { HintLabel } from "../ui/hint-mode";
 import { Bell, Check, ChevronRight, Icon } from "../ui/icons";
 import { SidebarToolbar, type SidebarToolbarProps } from "../ui/sidebar-toolbar";
 import type { AppState } from "./app-state";
+import { createSidebarDrop, type SidebarDrop, type SidebarDropWorkspace } from "./sidebar-drop";
 
 /** ワークスペース一覧のビューのid（customViewsのidとは重ならない。コアのWORKSPACES_VIEW_IDと同じ） */
 export const WORKSPACES_VIEW_ID = "workspaces";
@@ -127,13 +128,40 @@ function statusText(line: SidebarBoardStatusLine): string {
   return `${line.prefix ?? ""}${line.value}`;
 }
 
-function BoardRow(
-  props: SidebarProps & { workspace: () => SidebarWorkspaceItem; board: () => SidebarBoardItem },
-) {
+type SectionProps = SidebarProps & {
+  workspace: () => SidebarWorkspaceItem;
+  drop: SidebarDrop;
+  /** 並び替えの計算に使う、今のワークスペースとBoardの並び */
+  order: () => readonly SidebarDropWorkspace[];
+};
+
+function BoardRow(props: SectionProps & { board: () => SidebarBoardItem }) {
   const { app, workspace, board } = props;
+  const drag = new AnimatedValue(0);
+  const dragging = signal(false);
   const row = (
     <View
       testID="sidebar-board"
+      pan={{ y: drag }}
+      onPanStart={() => dragging.set(true)}
+      onPanEnd={(e) => {
+        dragging.set(false);
+        drag.set(0);
+        if (e.cancelled) return;
+        const boardId = board().boardId;
+        const target = props.drop.boardTarget(
+          props.order(),
+          workspace().workspaceId,
+          boardId,
+          e.translation.y,
+        );
+        if (!target) return;
+        if (target.workspaceId === workspace().workspaceId) {
+          app.manager.moveBoard(boardId, target.index);
+        } else {
+          app.manager.moveBoardToWorkspace(boardId, target.workspaceId, target.index);
+        }
+      }}
       class={
         board().active
           ? "gap-0.5 rounded-md bg-sidebar-accent px-2 py-1"
@@ -195,158 +223,186 @@ function BoardRow(
     );
   };
   return (
-    <ContextMenu trigger={row} popupClass={MENU_CLASS}>
-      <MenuItem
-        class={MENU_ITEM_CLASS}
-        onSelect={() => props.actions.renameBoard(board().boardId, board().label)}
-      >
-        <MenuText>名前を変更</MenuText>
-      </MenuItem>
-      <MenuItem
-        class={MENU_ITEM_CLASS}
-        onSelect={() => props.actions.setBoardWorktree(board().boardId)}
-      >
-        <MenuText>ワークツリーを設定</MenuText>
-      </MenuItem>
-      <If when={board().worktreeMissing ? null : board().worktreePath}>
-        {(path) => (
-          <MenuItem
-            class={MENU_ITEM_CLASS}
-            destructive
-            disabled={popupBusy()}
-            onSelect={() => props.actions.removeBoardWorktree(board().boardId, path())}
-          >
-            <MenuText>
-              {popupBusy()
-                ? "ワークツリーを削除（ポップアップを閉じてから）"
-                : "ワークツリーを削除"}
-            </MenuText>
-          </MenuItem>
-        )}
-      </If>
-      <Submenu trigger={<SubmenuTrigger>フェーズ</SubmenuTrigger>}>
-        <If when={phases().length === 0 && customPhase() === null}>
-          {() => <MenuNote>設定のboard.phasesで候補を定義できます</MenuNote>}
-        </If>
-        <Each of={phases()} key={(p) => p.id}>
-          {(phase) => (
-            <CheckItem
-              checked={board().phase?.value === phase().id}
-              onSelect={() => app.manager.setBoardPhase(board().boardId, phase().id)}
+    <View
+      class={dragging() ? "rounded-md bg-sidebar-accent/60" : ""}
+      style={{ transform: [{ translateY: drag }], zIndex: dragging() ? 1 : 0 }}
+      onLayout={(e) =>
+        props.drop.setBoardSpan(board().boardId, {
+          top: e.bounds.origin.y,
+          height: e.bounds.size.height,
+        })
+      }
+    >
+      <ContextMenu trigger={row} popupClass={MENU_CLASS}>
+        <MenuItem
+          class={MENU_ITEM_CLASS}
+          onSelect={() => props.actions.renameBoard(board().boardId, board().label)}
+        >
+          <MenuText>名前を変更</MenuText>
+        </MenuItem>
+        <MenuItem
+          class={MENU_ITEM_CLASS}
+          onSelect={() => props.actions.setBoardWorktree(board().boardId)}
+        >
+          <MenuText>ワークツリーを設定</MenuText>
+        </MenuItem>
+        <If when={board().worktreeMissing ? null : board().worktreePath}>
+          {(path) => (
+            <MenuItem
+              class={MENU_ITEM_CLASS}
+              destructive
+              disabled={popupBusy()}
+              onSelect={() => props.actions.removeBoardWorktree(board().boardId, path())}
             >
-              <View
-                class="size-2 rounded-full bg-accent"
-                style={phase().color ? { backgroundColor: phase().color ?? undefined } : undefined}
-              />
-              <MenuText>{phase().label}</MenuText>
-            </CheckItem>
-          )}
-        </Each>
-        <If when={customPhase()}>
-          {(current) => (
-            <CheckItem
-              checked
-              onSelect={() => app.manager.setBoardPhase(board().boardId, current().value)}
-            >
-              <MenuText>{current().label}</MenuText>
-            </CheckItem>
+              <MenuText>
+                {popupBusy()
+                  ? "ワークツリーを削除（ポップアップを閉じてから）"
+                  : "ワークツリーを削除"}
+              </MenuText>
+            </MenuItem>
           )}
         </If>
-        <If when={board().phase !== null}>
-          {() => (
-            <>
-              <MenuSeparator class={MENU_SEPARATOR_CLASS} />
-              <MenuItem
-                class={MENU_ITEM_CLASS}
-                onSelect={() => app.manager.setBoardPhase(board().boardId, null)}
+        <Submenu trigger={<SubmenuTrigger>フェーズ</SubmenuTrigger>}>
+          <If when={phases().length === 0 && customPhase() === null}>
+            {() => <MenuNote>設定のboard.phasesで候補を定義できます</MenuNote>}
+          </If>
+          <Each of={phases()} key={(p) => p.id}>
+            {(phase) => (
+              <CheckItem
+                checked={board().phase?.value === phase().id}
+                onSelect={() => app.manager.setBoardPhase(board().boardId, phase().id)}
               >
-                <MenuText>フェーズを解除</MenuText>
-              </MenuItem>
-            </>
-          )}
-        </If>
-      </Submenu>
-      <Submenu
-        trigger={<SubmenuTrigger>起動時レイアウト</SubmenuTrigger>}
-        onOpenChange={(e) => {
-          if (e.open) loadLayouts();
-        }}
-      >
-        <MenuNote>選ぶと今すぐ適用し、次回の起動時も同じ構成にする</MenuNote>
-        <If when={layouts() === null}>{() => <MenuNote>読み込み中</MenuNote>}</If>
-        <If when={layouts()?.length === 0}>{() => <MenuNote>プリセットがありません</MenuNote>}</If>
-        <Each of={layouts() ?? []} key={(e) => `${e.projectRoot ?? ""}\u0000${e.name}`}>
-          {(entry) => (
-            <CheckItem
-              checked={board().startup?.preset === entry().name}
-              onSelect={() =>
-                props.actions.applyBoardLayout(board().boardId, board().label, entry())
-              }
-            >
-              <View class="flex-1">
-                <View class="flex-row items-center gap-2">
-                  <Text class="flex-1 text-xs text-popover-foreground">{entry().name}</Text>
-                  <If when={entry().projectRoot !== null}>
-                    {() => <Text class="text-xs text-muted-foreground">project</Text>}
+                <View
+                  class="size-2 rounded-full bg-accent"
+                  style={
+                    phase().color ? { backgroundColor: phase().color ?? undefined } : undefined
+                  }
+                />
+                <MenuText>{phase().label}</MenuText>
+              </CheckItem>
+            )}
+          </Each>
+          <If when={customPhase()}>
+            {(current) => (
+              <CheckItem
+                checked
+                onSelect={() => app.manager.setBoardPhase(board().boardId, current().value)}
+              >
+                <MenuText>{current().label}</MenuText>
+              </CheckItem>
+            )}
+          </If>
+          <If when={board().phase !== null}>
+            {() => (
+              <>
+                <MenuSeparator class={MENU_SEPARATOR_CLASS} />
+                <MenuItem
+                  class={MENU_ITEM_CLASS}
+                  onSelect={() => app.manager.setBoardPhase(board().boardId, null)}
+                >
+                  <MenuText>フェーズを解除</MenuText>
+                </MenuItem>
+              </>
+            )}
+          </If>
+        </Submenu>
+        <Submenu
+          trigger={<SubmenuTrigger>起動時レイアウト</SubmenuTrigger>}
+          onOpenChange={(e) => {
+            if (e.open) loadLayouts();
+          }}
+        >
+          <MenuNote>選ぶと今すぐ適用し、次回の起動時も同じ構成にする</MenuNote>
+          <If when={layouts() === null}>{() => <MenuNote>読み込み中</MenuNote>}</If>
+          <If when={layouts()?.length === 0}>
+            {() => <MenuNote>プリセットがありません</MenuNote>}
+          </If>
+          <Each of={layouts() ?? []} key={(e) => `${e.projectRoot ?? ""}\u0000${e.name}`}>
+            {(entry) => (
+              <CheckItem
+                checked={board().startup?.preset === entry().name}
+                onSelect={() =>
+                  props.actions.applyBoardLayout(board().boardId, board().label, entry())
+                }
+              >
+                <View class="flex-1">
+                  <View class="flex-row items-center gap-2">
+                    <Text class="flex-1 text-xs text-popover-foreground">{entry().name}</Text>
+                    <If when={entry().projectRoot !== null}>
+                      {() => <Text class="text-xs text-muted-foreground">project</Text>}
+                    </If>
+                  </View>
+                  <If when={entry().description}>
+                    {(description) => (
+                      <Text class="text-xs text-muted-foreground">{description()}</Text>
+                    )}
+                  </If>
+                  <If when={entry().projectRoot}>
+                    {(root) => (
+                      <Text class="text-xs text-muted-foreground">{`${root()}/.niwaterm/config.ts`}</Text>
+                    )}
                   </If>
                 </View>
-                <If when={entry().description}>
-                  {(description) => (
-                    <Text class="text-xs text-muted-foreground">{description()}</Text>
-                  )}
-                </If>
-                <If when={entry().projectRoot}>
-                  {(root) => (
-                    <Text class="text-xs text-muted-foreground">{`${root()}/.niwaterm/config.ts`}</Text>
-                  )}
-                </If>
-              </View>
-            </CheckItem>
-          )}
-        </Each>
-        <If when={board().startup !== null}>
-          {() => (
-            <>
-              <MenuSeparator class={MENU_SEPARATOR_CLASS} />
-              <MenuItem
-                class={MENU_ITEM_CLASS}
-                onSelect={() => app.manager.setBoardStartup(board().boardId, null)}
+              </CheckItem>
+            )}
+          </Each>
+          <If when={board().startup !== null}>
+            {() => (
+              <>
+                <MenuSeparator class={MENU_SEPARATOR_CLASS} />
+                <MenuItem
+                  class={MENU_ITEM_CLASS}
+                  onSelect={() => app.manager.setBoardStartup(board().boardId, null)}
+                >
+                  <MenuText>紐づけを解除</MenuText>
+                </MenuItem>
+              </>
+            )}
+          </If>
+        </Submenu>
+        <Submenu trigger={<SubmenuTrigger>起動時にコマンドを再実行</SubmenuTrigger>}>
+          <Each of={RESUME_CHOICES}>
+            {(choice) => (
+              <CheckItem
+                checked={board().resume === choice().value}
+                onSelect={() => app.manager.setBoardResume(board().boardId, choice().value)}
               >
-                <MenuText>紐づけを解除</MenuText>
-              </MenuItem>
-            </>
-          )}
-        </If>
-      </Submenu>
-      <Submenu trigger={<SubmenuTrigger>起動時にコマンドを再実行</SubmenuTrigger>}>
-        <Each of={RESUME_CHOICES}>
-          {(choice) => (
-            <CheckItem
-              checked={board().resume === choice().value}
-              onSelect={() => app.manager.setBoardResume(board().boardId, choice().value)}
-            >
-              <MenuText>{choice().label}</MenuText>
-            </CheckItem>
-          )}
-        </Each>
-      </Submenu>
-      <MenuSeparator class={MENU_SEPARATOR_CLASS} />
-      <MenuItem
-        class={MENU_ITEM_CLASS}
-        destructive
-        onSelect={() => props.actions.closeBoard(board().boardId, board().label)}
-      >
-        <MenuText>Boardを削除</MenuText>
-      </MenuItem>
-    </ContextMenu>
+                <MenuText>{choice().label}</MenuText>
+              </CheckItem>
+            )}
+          </Each>
+        </Submenu>
+        <MenuSeparator class={MENU_SEPARATOR_CLASS} />
+        <MenuItem
+          class={MENU_ITEM_CLASS}
+          destructive
+          onSelect={() => props.actions.closeBoard(board().boardId, board().label)}
+        >
+          <MenuText>Boardを削除</MenuText>
+        </MenuItem>
+      </ContextMenu>
+    </View>
   );
 }
 
-function WorkspaceSection(props: SidebarProps & { workspace: () => SidebarWorkspaceItem }) {
+function WorkspaceSection(props: SectionProps) {
   const { app, workspace } = props;
+  const drag = new AnimatedValue(0);
+  const dragging = signal(false);
   const header = (
     <View
+      testID="sidebar-workspace"
       class="px-2 pt-2 pb-1"
+      pan={{ y: drag }}
+      onPanStart={() => dragging.set(true)}
+      onPanEnd={(e) => {
+        dragging.set(false);
+        drag.set(0);
+        if (e.cancelled) return;
+        const ids = props.order().map((w) => w.workspaceId);
+        const index = props.drop.workspaceIndex(ids, workspace().workspaceId, e.translation.y);
+        if (index !== null) app.manager.moveWorkspace(workspace().workspaceId, index);
+      }}
       onPress={() => app.manager.switchWorkspace(workspace().workspaceId)}
     >
       <Text
@@ -362,7 +418,16 @@ function WorkspaceSection(props: SidebarProps & { workspace: () => SidebarWorksp
     </View>
   );
   return (
-    <View class="gap-0.5">
+    <View
+      class={dragging() ? "gap-0.5 rounded-md bg-sidebar-accent/60" : "gap-0.5"}
+      style={{ transform: [{ translateY: drag }], zIndex: dragging() ? 1 : 0 }}
+      onLayout={(e) =>
+        props.drop.setWorkspaceSpan(workspace().workspaceId, {
+          top: e.bounds.origin.y,
+          height: e.bounds.size.height,
+        })
+      }
+    >
       <ContextMenu trigger={header} popupClass={MENU_CLASS}>
         <MenuItem
           class={MENU_ITEM_CLASS}
@@ -385,7 +450,7 @@ function WorkspaceSection(props: SidebarProps & { workspace: () => SidebarWorksp
         </MenuItem>
       </ContextMenu>
       <Each of={workspace().boards} key={(b) => b.boardId}>
-        {(board) => <BoardRow {...props} workspace={workspace} board={board} />}
+        {(board) => <BoardRow {...props} board={board} />}
       </Each>
       <If when={workspace().popup}>
         {(popup) => (
@@ -434,6 +499,12 @@ function SidebarResizer(props: SidebarProps & { onResize: (width: number) => voi
 export function Sidebar(props: SidebarProps) {
   const { app, config } = props;
   // ビュー切り替えのタブは横に並べてはみ出た分をスクロールする。マウスの縦のホイールでも横へ送る
+  const drop = createSidebarDrop();
+  const dropOrder = () =>
+    untracked(workspaces).map((w) => ({
+      workspaceId: w.workspaceId,
+      boardIds: w.boards.map((b) => b.boardId),
+    }));
   const viewTabs = signal<ScrollRef | null>(null);
   const viewTabsScroll = signal({ x: 0, max: 0 });
   const scrollViewTabs = (e: WheelEvent) => {
@@ -506,7 +577,14 @@ export function Sidebar(props: SidebarProps) {
             id() === WORKSPACES_VIEW_ID ? (
               <View class="flex-1 gap-1 p-1">
                 <Each of={workspaces()} key={(w) => w.workspaceId}>
-                  {(workspace) => <WorkspaceSection {...props} workspace={workspace} />}
+                  {(workspace) => (
+                    <WorkspaceSection
+                      {...props}
+                      workspace={workspace}
+                      drop={drop}
+                      order={dropOrder}
+                    />
+                  )}
                 </Each>
               </View>
             ) : (

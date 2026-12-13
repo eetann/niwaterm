@@ -72,6 +72,19 @@ test("サイドバーの右端の境目をドラッグすると、離したと�
   expect(app.layout("id:sidebar-resizer")?.width).toBeGreaterThan(0);
 });
 
+test("Boardの行をドラッグして離すと、その位置へ並び替える", async () => {
+  const app = await open("./fixtures/sidebar.tsx", { width: 900, height: 600 });
+  await app.wait(50);
+  const before = app.texts().find((t) => t.startsWith("order:")) ?? "";
+  const [first, second] = before.slice("order:".length).split(",");
+  await app.drag("id:sidebar-board >> nth=0", { y: 60 });
+  await app.wait(50);
+  expect(app.texts()).toContain(`order:${second},${first}`);
+  await app.drag("id:sidebar-board >> nth=1", { y: -60 });
+  await app.wait(50);
+  expect(app.texts()).toContain(`order:${first},${second}`);
+});
+
 test("Boardの右クリックからワークツリーを削除すると、ポップアップでCLIを走らせる", async () => {
   const app = await open("./fixtures/sidebar.tsx", { width: 900, height: 600, platform: "macos" });
   await app.wait(50);

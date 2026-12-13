@@ -35,6 +35,10 @@ function App() {
     <View class="flex-1">
       <Text>{`action:${lastAction()}`}</Text>
       <Text>{`width:${width()}`}</Text>
+      <Text>{`order:${app
+        .view()
+        .workspaces.map((w) => w.boards.map((b) => b.boardId).join(","))
+        .join("|")}`}</Text>
       <Text>{`command:${lastCommand()}`}</Text>
       <Text>{`startup:${firstBoard()?.startup?.preset ?? "none"}`}</Text>
       <Text>{`resume:${String(firstBoard()?.resume ?? "default")}`}</Text>
