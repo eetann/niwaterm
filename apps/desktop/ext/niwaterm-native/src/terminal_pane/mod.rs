@@ -424,20 +424,26 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
     // 最後に`LinkHover`で知らせたセル・行の文字（同じものを何度も知らせない）
     let hover_cell = signal(None::<(u16, u16)>);
     let link_hover: Rc<RefCell<Option<LinkHover>>> = Rc::default();
+    // 呼び出し元（ポインタの移動・描画）はセッションを借りたままなので、知らせるのは次のフレームに回す。
+    // その場で知らせると、受けたアプリが`linkHighlight`を変えて描き直しが走り、セッションを借り直して落ちる
     let update_link_hover = {
         let link_hover = link_hover.clone();
         move |s: &mut Session, at: Option<(u16, u16)>| {
             let Some(cell) = at else {
                 if link_hover.borrow_mut().take().is_some() {
-                    hover_cell.set(None);
-                    cx.emit(TerminalPaneEvent::LinkLeave);
+                    drop(request_animation_frame(move |_| {
+                        hover_cell.set(None);
+                        cx.emit(TerminalPaneEvent::LinkLeave);
+                    }));
                 }
                 return;
             };
             let cells = s.line_cells(cell.1);
             let mut last = link_hover.borrow_mut();
-            let moved = last.as_ref().is_none_or(|l| l.cell != cell);
-            if !moved && last.as_ref().is_some_and(|l| l.cells == cells) {
+            let unchanged = last
+                .as_ref()
+                .is_some_and(|l| l.cell == cell && l.cells == cells);
+            if unchanged {
                 return;
             }
             *last = Some(LinkHover {
@@ -445,14 +451,14 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                 cells: cells.clone(),
             });
             drop(last);
-            if moved {
+            drop(request_animation_frame(move |_| {
                 hover_cell.set(Some(cell));
-            }
-            cx.emit(TerminalPaneEvent::LinkHover(
-                cells,
-                f64::from(cell.0),
-                f64::from(cell.1),
-            ));
+                cx.emit(TerminalPaneEvent::LinkHover(
+                    cells,
+                    f64::from(cell.0),
+                    f64::from(cell.1),
+                ));
+            }));
         }
     };
     let focused = signal(false);
