@@ -30,6 +30,7 @@ import { themeRevision } from "./ui/icons";
 import { StatusBar, useStatusBar } from "./ui/status-bar";
 import { createSidebarState, type SidebarState } from "./ui/sidebar-state";
 import { SIDEBAR_TOOLBAR_HEIGHT, useSidebarToolbar } from "./ui/sidebar-toolbar";
+import { WindowResizeEdges } from "./ui/window-resize-edges";
 import type { StatusBarOps } from "../../src/core/ipc-handler";
 
 const variant = AppInfo.variant();
@@ -244,6 +245,9 @@ function App() {
   const appearance = appConfig.appearance;
   // タイトルバーを隠すと、移動はサイドバーのツールバーのドラッグで行う
   const titleBarHidden = () => appearance().titleBar === "hidden";
+  // Windowsはタイトルバーを隠してもOSのウィンドウ操作ボタンが右上へ残り、タイルに重なる。
+  // ボタンを消す手段は枠ごと外すことしかないため、枠なしにしてリサイズの取っ手を自前で置く
+  const frameless = () => titleBarHidden() && hostPlatform() === "win32";
   const background = () => backgroundLayerOf(appearance().backgroundImage);
   const backgroundGradient = () => {
     const layer = background();
@@ -273,6 +277,7 @@ function App() {
                 ? { style: "hidden", height: SIDEBAR_TOOLBAR_HEIGHT }
                 : { style: "default" }
             }
+            frame={frameless() ? "none" : "default"}
             // 背景を透かすときは、ウィンドウ自体を透明にして地はwindowトークンで塗る
             transparent={appearance().backgroundOpacity < 1}
             ref={(ref) => windowRef.set(ref)}
@@ -327,9 +332,6 @@ function App() {
                         // macOSはウィンドウ操作ボタンがツールバーの左端へ重なる
                         controlsInset: () =>
                           titleBarHidden() ? (windowRef()?.titleBar().left ?? 0) : 0,
-                        // Windowsは右端へ重なる
-                        controlsInsetRight: () =>
-                          titleBarHidden() ? (windowRef()?.titleBar().right ?? 0) : 0,
                       }}
                       runAction={(action) => keys.runAction(action)}
                       uiRequest={() => {
@@ -344,6 +346,7 @@ function App() {
                 </If>
               </View>
               <StatusBar state={statusBar} mode={() => (keys.awaiting() ? "prefix" : "normal")} />
+              <If when={frameless()}>{() => <WindowResizeEdges />}</If>
             </View>
           </Window>
         );

@@ -31,8 +31,6 @@ function App() {
   const lastAction = signal("none");
   const width = signal(208);
   const collapsed = signal<ReadonlySet<string>>(new Set());
-  // タイトルバーを隠したWindowsの見た目（右端にウィンドウ操作ボタンが重なる）へ切り替える
-  const titleBarHidden = signal(false);
   const firstBoard = () => app.view().workspaces[0]?.boards[0];
   return (
     <View class="flex-1">
@@ -45,7 +43,6 @@ function App() {
       <Text>{`command:${lastCommand()}`}</Text>
       <Text>{`startup:${firstBoard()?.startup?.preset ?? "none"}`}</Text>
       <Text>{`resume:${String(firstBoard()?.resume ?? "default")}`}</Text>
-      <View testID="hide-title-bar" class="h-2 w-2" onPress={() => titleBarHidden.set(true)} />
       <BoardView
         app={app}
         config={config}
@@ -66,9 +63,8 @@ function App() {
         sidebarToolbar={{
           state: toolbar,
           onAction: (action) => lastAction.set(action),
-          windowDrag: titleBarHidden,
+          windowDrag: () => false,
           controlsInset: () => 0,
-          controlsInsetRight: () => (titleBarHidden() ? 138 : 0),
         }}
       />
     </View>

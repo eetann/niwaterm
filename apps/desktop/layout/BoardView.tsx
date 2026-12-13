@@ -679,7 +679,6 @@ export function BoardView(props: BoardViewProps) {
   const controlsOverBoard = () => {
     const toolbar = props.sidebarToolbar;
     if (!toolbar?.windowDrag()) return false;
-    if ((toolbar.controlsInsetRight?.() ?? 0) > 0) return true;
     return toolbar.controlsInset() > 0 && !(props.sidebarVisible?.() ?? false);
   };
   const sidebarActions: SidebarActions = {
@@ -723,7 +722,7 @@ export function BoardView(props: BoardViewProps) {
         )}
       </If>
       <View class="flex-1">
-        {/* タイトルバーを隠すと、ウィンドウ操作ボタンがタイルの上へ重なる（Windowsは右端、サイドバーを閉じたmacOSは左端）。
+        {/* サイドバーを閉じたmacOSでタイトルバーを隠すと、ウィンドウ操作ボタンが左上のタイルへ重なる。
             サイドバーのツールバーと同じ高さの帯を置いてボタンの場所を空け、帯はウィンドウを動かす取っ手にする */}
         <If when={controlsOverBoard()}>
           {() => (

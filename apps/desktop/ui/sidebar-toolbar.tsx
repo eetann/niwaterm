@@ -113,8 +113,6 @@ export interface SidebarToolbarProps {
   windowDrag: () => boolean;
   /** 左端に重なるウィンドウ操作ボタンの幅（macOSでタイトルバーを隠しているとき）。それ以外は0 */
   controlsInset: () => number;
-  /** 右端に重なるウィンドウ操作ボタンの幅（Windowsでタイトルバーを隠しているとき）。それ以外は0 */
-  controlsInsetRight?: () => number;
 }
 
 const ITEM_CLASS = "h-6 min-w-6 flex-row items-center justify-center gap-1 rounded-sm px-1";
