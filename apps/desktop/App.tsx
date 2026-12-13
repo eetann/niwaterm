@@ -301,6 +301,8 @@ function App() {
                       config={appConfig}
                       sidebarVisible={sidebar.visible}
                       sidebarView={sidebar.view}
+                      sidebarWidth={sidebar.width}
+                      onResizeSidebar={(width) => sidebar.setWidth(width)}
                       onSelectSidebarView={(id) => sidebar.show(id)}
                       sidebarToolbar={{
                         state: sidebarToolbar,

@@ -1,7 +1,7 @@
 // ウィンドウ左のサイドバー。ワークスペースとBoardの一覧（ブランチ・エージェント状態・フェーズ・ベル）と、
 // 設定のcustomViewsを切り替えて出す。並べる中身の組み立てはコアのbuildSidebarWorkspaceItems。
 
-import { computed, signal, Text, View } from "nsh";
+import { AnimatedValue, computed, signal, Text, View } from "nsh";
 import { ContextMenu, MenuItem, MenuSeparator, Submenu } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { type LayoutListEntry, listResolvedLayouts } from "../../../src/core/layout-presets";
@@ -48,7 +48,13 @@ export interface SidebarProps {
   actions: SidebarActions;
   /** 上端のツールバー。省略時は出さない */
   toolbar?: SidebarToolbarProps;
+  /** 幅。省略時はDEFAULT_SIDEBAR_WIDTH */
+  width?: () => number;
+  /** 右端の境目をドラッグして幅を変えた。省略時は境目を出さない */
+  onResize?: (width: number) => void;
 }
+
+export const DEFAULT_SIDEBAR_WIDTH = 208;
 
 function MenuText(props: { children: string }) {
   return <Text class="text-xs text-popover-foreground">{props.children}</Text>;
@@ -365,6 +371,32 @@ function WorkspaceSection(props: SidebarProps & { workspace: () => SidebarWorksp
   );
 }
 
+/**
+ * サイドバーの右端の境目。nshではドラッグ中にレイアウトの幅を動かせないので、ドラッグ中は線だけを
+ * 追従させ、離したときに幅を決める
+ */
+function SidebarResizer(props: SidebarProps & { onResize: (width: number) => void }) {
+  const drag = new AnimatedValue(0);
+  const dragging = signal(false);
+  return (
+    <View
+      testID="sidebar-resizer"
+      class="absolute inset-y-0 right-0 w-2 items-end"
+      style={{ cursor: "col-resize", transform: [{ translateX: drag }] }}
+      pan={{ x: drag }}
+      onPanStart={() => dragging.set(true)}
+      onPanEnd={(e) => {
+        dragging.set(false);
+        drag.set(0);
+        if (e.cancelled) return;
+        props.onResize((props.width?.() ?? DEFAULT_SIDEBAR_WIDTH) + e.translation.x);
+      }}
+    >
+      <View class={dragging() ? "h-full w-0.5 bg-primary" : "h-full w-0.5 hover:bg-primary/40"} />
+    </View>
+  );
+}
+
 export function Sidebar(props: SidebarProps) {
   const { app, config } = props;
   // 一覧はタブ変数の変化でも組み直す（ブランチ・エージェント状態）
@@ -387,7 +419,10 @@ export function Sidebar(props: SidebarProps) {
   ];
   const customView = () => config.resolved().customViews.find((v) => v.id === props.view());
   return (
-    <View class="w-52 border-r border-sidebar-border bg-chrome">
+    <View
+      class="border-r border-sidebar-border bg-chrome"
+      style={{ width: props.width?.() ?? DEFAULT_SIDEBAR_WIDTH }}
+    >
       <If when={props.toolbar}>{(toolbar) => <SidebarToolbar {...toolbar()} />}</If>
       <If when={views().length > 1}>
         {() => (
@@ -430,6 +465,9 @@ export function Sidebar(props: SidebarProps) {
           }
         </Each>
       </View>
+      <If when={props.onResize}>
+        {(onResize) => <SidebarResizer {...props} onResize={onResize()} />}
+      </If>
     </View>
   );
 }

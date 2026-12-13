@@ -4,12 +4,12 @@
 
 import type { ResolvedStatusBarConfig, StatusBarSection, StatusBarValue } from "@niwaterm/config";
 import { cleanup, effect, signal, Text, untracked, View } from "nsh";
-import { AppInfo } from "niwaterm-native";
 import type { StatusBarOps } from "../../../src/core/ipc-handler";
 import { createStatusBar, type StatusBarHandle } from "../../../src/core/status-bar";
 import { statusBarContextOf } from "../../../src/core/tab-context";
 import type { AppConfig } from "../config/app-config";
 import type { AppState } from "../layout/app-state";
+import { loadUiState, saveUiState } from "./ui-state";
 
 /** builtin:modeで出すキー入力のモード */
 export type StatusBarMode = "normal" | "prefix" | "copy";
@@ -25,30 +25,10 @@ const SECTIONS: readonly StatusBarSection[] = ["left", "center", "right"];
 /** nsh版は1ウィンドウなので、部品の評価もこの1つの窓口で行う */
 const WINDOW_ID = "main";
 
-/** キーバインド・CLIで切り替えた表示状態。設定の値ではないので、状態ディレクトリへ別に残す */
-const UI_STATE_FILE = "ui-state.json";
-
 const STATUS_BAR_DISABLED_ERROR = "statusBar is disabled in config (statusBar: false)";
 
-function loadHidden(): boolean {
-  try {
-    const text = AppInfo.readStateFile(UI_STATE_FILE);
-    if (text === null) return false;
-    const data = JSON.parse(text) as Record<string, unknown>;
-    return data["version"] === 1 && data["statusBarHidden"] === true;
-  } catch {
-    return false;
-  }
-}
-
-function saveHidden(hidden: boolean): void {
-  try {
-    const text = `${JSON.stringify({ version: 1, statusBarHidden: hidden }, null, 2)}\n`;
-    AppInfo.writeStateFile(UI_STATE_FILE, text);
-  } catch (err) {
-    console.error(`[statusBar] 表示状態を保存できませんでした: ${String(err)}`);
-  }
-}
+const loadHidden = () => loadUiState().statusBarHidden === true;
+const saveHidden = (hidden: boolean) => saveUiState({ statusBarHidden: hidden });
 
 /** nshはHTMLを描けないので、htmlを返す部品はタグを除いた文字で出す */
 export function stripTags(html: string): string {

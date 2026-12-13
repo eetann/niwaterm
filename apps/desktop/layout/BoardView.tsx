@@ -47,6 +47,9 @@ interface BoardViewProps {
   sidebarVisible?: () => boolean;
   /** サイドバーに出すビュー（`workspaces`かcustomViewのid） */
   sidebarView?: () => string;
+  /** サイドバーの幅。省略時は既定の幅で、境目をドラッグしても変わらない */
+  sidebarWidth?: () => number;
+  onResizeSidebar?: (width: number) => void;
   onSelectSidebarView?: (viewId: string) => void;
   /** サイドバー上端のツールバー。省略時は出さない */
   sidebarToolbar?: SidebarToolbarProps;
@@ -445,6 +448,8 @@ export function BoardView(props: BoardViewProps) {
             onSelectView={(id) => props.onSelectSidebarView?.(id)}
             actions={sidebarActions}
             toolbar={props.sidebarToolbar}
+            width={props.sidebarWidth}
+            onResize={props.onResizeSidebar}
           />
         )}
       </If>

@@ -62,3 +62,12 @@ test("Boardの右クリックから起動時にコマンドを再実行するか
   await app.wait(50);
   expect(app.shows("text:resume:false")).toBe(true);
 });
+
+test("サイドバーの右端の境目をドラッグすると、離したところで幅が変わる", async () => {
+  const app = await open("./fixtures/sidebar.tsx", { width: 900, height: 600 });
+  expect(app.texts()).toContain("width:208");
+  await app.drag("id:sidebar-resizer", { x: 60 });
+  await app.wait(50);
+  expect(app.texts()).toContain("width:268");
+  expect(app.layout("id:sidebar-resizer")?.width).toBeGreaterThan(0);
+});

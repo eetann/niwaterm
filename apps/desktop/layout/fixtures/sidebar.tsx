@@ -21,10 +21,12 @@ function App() {
   const toolbar = useSidebarToolbar(app, config, () => "");
   // ツールバーのボタンが頼んだアクション
   const lastAction = signal("none");
+  const width = signal(208);
   const firstBoard = () => app.view().workspaces[0]?.boards[0];
   return (
     <View class="flex-1">
       <Text>{`action:${lastAction()}`}</Text>
+      <Text>{`width:${width()}`}</Text>
       <Text>{`startup:${firstBoard()?.startup?.preset ?? "none"}`}</Text>
       <Text>{`resume:${String(firstBoard()?.resume ?? "default")}`}</Text>
       <BoardView
@@ -35,6 +37,8 @@ function App() {
         holdInput={() => false}
         onHeldKey={() => {}}
         sidebarVisible={() => true}
+        sidebarWidth={width}
+        onResizeSidebar={(w) => width.set(Math.round(w))}
         sidebarToolbar={{
           state: toolbar,
           onAction: (action) => lastAction.set(action),
