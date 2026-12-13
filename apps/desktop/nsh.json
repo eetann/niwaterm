@@ -3,6 +3,10 @@
   "id": "dev.eetann.niwaterm-wip",
   "version": "0.0.1",
   "build": 1,
+  "icon": {
+    "macos": "../../assets/icon/icon.iconset/icon_512x512@2x.png",
+    "windows": "../../assets/icon/icon.png"
+  },
   "nsh": "=0.9.0",
   "dependencies": {
     "niwaterm-native": {
