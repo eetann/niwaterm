@@ -1,6 +1,7 @@
 // 設定のキーバインドをアプリへ割り当てる。設定を読み直したら割り当て直す。
 
 import { Clipboard, effect, keymap, signal } from "nsh";
+import { copyToClipboard } from "../terminal/clipboard";
 import type { KeybindAction, ParsedKeyBinding } from "@niwaterm/config";
 import { compileKeybindings } from "../../../packages/config/src/keybindings";
 import {
@@ -76,7 +77,7 @@ export function useKeybindings(
       return id === null ? null : rowsOf(id);
     },
     readClipboard: () => Clipboard.readText(),
-    writeClipboard: (text) => void Clipboard.writeText(text),
+    writeClipboard: (text) => copyToClipboard(text),
     // フォーカス中のウィンドウに確認ダイアログを出す
     confirm: (title, description) =>
       new Promise((resolve) =>

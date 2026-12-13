@@ -1,12 +1,13 @@
 // 端末の右クリックメニュー。選択があるときだけ開き、コピーと設定のmouse.selectionMenuの項目を並べる。
 // 選択が無いときは開かず、右クリックはマウスを掴むTUIへそのまま渡る。
 
-import { Clipboard, signal, Text, untracked } from "nsh";
+import { signal, Text, untracked } from "nsh";
 import { ContextMenu, MenuItem, MenuSeparator } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import type { SelectionMenuEntry } from "../../../src/core/selection-menu";
 import { tileIdForTabOrFocused } from "../../../src/core/tab-context";
 import type { AppConfig } from "../config/app-config";
+import { copyToClipboard } from "../terminal/clipboard";
 import { selectedTextOf, selectionRangeOf } from "../terminal/session";
 import type { AppState } from "./app-state";
 
@@ -86,7 +87,7 @@ export function TerminalMenu(props: TerminalMenuProps) {
         else close();
       }}
     >
-      <MenuItem class={MENU_ITEM_CLASS} onSelect={() => void Clipboard.writeText(text())}>
+      <MenuItem class={MENU_ITEM_CLASS} onSelect={() => copyToClipboard(text())}>
         <MenuText>コピー</MenuText>
       </MenuItem>
       <If when={range()}>

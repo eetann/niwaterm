@@ -82,6 +82,9 @@ pub enum TerminalPaneEvent {
     HeldKey,
     /// マウスでの選択を終えた（ボタンを離した時点で選択が残っているときだけ）
     SelectionEnd,
+    /// スクロールバックを遡っているか（最新の行から離れたか）が変わった
+    #[args(scrolled)]
+    ScrollChange(bool),
 }
 
 #[cfg(windows)]
@@ -484,6 +487,9 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
         }
     };
 
+    // 遡り始める経路（ホイール・スクロールバー・選択の端寄せ・アプリ側の操作）と戻る経路（打鍵・出力）が
+    // ばらばらなので、どれを通っても必ず描き直す描画の中で見て、変わったときだけ知らせる
+    let last_scrolled: Rc<Cell<Option<bool>>> = Rc::default();
     let painter = {
         let session = session.clone();
         let view_size = view_size.clone();
@@ -494,6 +500,10 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
             let focused = focused.get();
             match session.borrow_mut().as_mut() {
                 Some(s) => {
+                    let scrolled = !s.term.viewport_pinned();
+                    if last_scrolled.replace(Some(scrolled)) != Some(scrolled) {
+                        cx.emit(TerminalPaneEvent::ScrollChange(scrolled));
+                    }
                     let selected = s.selected_columns();
                     let composition = composing.get();
                     let (w, h) = view_size.get();

@@ -9,7 +9,6 @@ import {
 } from "@niwaterm/config";
 import {
   AnimatedValue,
-  Clipboard,
   computed,
   effect,
   LayoutAnimation,
@@ -34,7 +33,8 @@ import { createPanWatcher } from "../ui/pointer-drag";
 import { Sidebar, type SidebarActions, WORKSPACES_VIEW_ID } from "./Sidebar";
 import { TabBar } from "./TabBar";
 import { TerminalMenu } from "./TerminalMenu";
-import { CopyModeBadge, inCopyMode } from "../ui/copy-mode-badge";
+import { inCopyMode, TerminalBadges } from "../ui/copy-mode-badge";
+import { copiedNotice, copyToClipboard } from "../terminal/clipboard";
 import { HintLabel, hintActive } from "../ui/hint-mode";
 import { HoverButtons } from "../ui/hover-buttons";
 import {
@@ -51,6 +51,8 @@ import { SIDEBAR_TOOLBAR_HEIGHT, type SidebarToolbarProps } from "../ui/sidebar-
 
 interface BoardViewProps {
   app: AppState;
+  /** このBoardを描くOSウィンドウ（WindowManagerのid）。コピー完了バッジを出す先の判定に使う */
+  windowId?: string;
   /** ブラウザタブのページで押されたprefixと2打目の受け口 */
   browserKeys?: BrowserKeySink;
   fontSize: () => number | null;
@@ -150,7 +152,7 @@ function findLeaf(node: TileNode, tileId: string): TileLeaf | null {
 
 function selectionHostOf(app: AppState): SelectionEndHost {
   return {
-    writeClipboard: (text) => void Clipboard.writeText(text),
+    writeClipboard: copyToClipboard,
     enterCopyMode: (tabId, selection) => app.manager.enterCopyMode(tabId, selection),
   };
 }
@@ -229,56 +231,70 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
       <If when={!overlaid()}>{() => tabBar()}</If>
       <View class="flex-1">
         <Each of={[sessionKey()]}>
-          {(id) => (
-            <>
-              <TerminalMenu
-                app={app}
-                config={props.config}
-                tabId={() => tile.activeTabId}
-                sessionId={() => (id() === 0 ? null : id())}
-                onClose={() => props.onRefocus()}
-              >
-                <TerminalPane
-                  session={id() === 0 ? null : id()}
-                  fontSize={props.fontSize()}
-                  lineHeight={props.lineHeight()}
-                  fontFamily={props.fontFamily?.() ?? null}
-                  // 背景画像はウィンドウの地に敷くので、端末の既定の地は塗らずに見せる
-                  backgroundOpacity={
-                    props.look().backgroundImage === "none" ? props.look().backgroundOpacity : 0
-                  }
-                  focus={
-                    focused() && !props.refocusing() && !props.popupVisible() && !browserActive()
-                  }
-                  // コピーモード中は打った文字をシェルへ送らず、コピーモードのキーに回す
-                  holdInput={props.holdInput() || inCopyMode(id()) || hintActive()}
-                  onHeldKey={() => props.onHeldKey()}
-                  onResize={(e) => resize(e.cols, e.rows, e.cellWidth, e.cellHeight)}
-                  onFocus={() => {
-                    if (app.manager.getFocusedTileId() !== tile.id) app.manager.focusTile(tile.id);
-                  }}
-                  onSelectionEnd={() => {
-                    const mouse = props.config?.resolved().mouse;
-                    if (mouse && id() !== 0) {
-                      handleSelectionEnd(mouse, selectionHostOf(app), tabId, id());
+          {(id) => {
+            const scrolled = signal(false);
+            return (
+              <>
+                <TerminalMenu
+                  app={app}
+                  config={props.config}
+                  tabId={() => tile.activeTabId}
+                  sessionId={() => (id() === 0 ? null : id())}
+                  onClose={() => props.onRefocus()}
+                >
+                  <TerminalPane
+                    session={id() === 0 ? null : id()}
+                    fontSize={props.fontSize()}
+                    lineHeight={props.lineHeight()}
+                    fontFamily={props.fontFamily?.() ?? null}
+                    // 背景画像はウィンドウの地に敷くので、端末の既定の地は塗らずに見せる
+                    backgroundOpacity={
+                      props.look().backgroundImage === "none" ? props.look().backgroundOpacity : 0
                     }
-                  }}
-                />
-              </TerminalMenu>
-              <CopyModeBadge sessionId={id} />
-              <If when={browserActive() ? undefined : props.config}>
-                {(config) => (
-                  <HoverButtons
-                    app={app}
-                    config={config()}
-                    tabId={() => tile.activeTabId}
-                    onClose={() => props.onRefocus()}
+                    focus={
+                      focused() && !props.refocusing() && !props.popupVisible() && !browserActive()
+                    }
+                    // コピーモード中は打った文字をシェルへ送らず、コピーモードのキーに回す
+                    holdInput={props.holdInput() || inCopyMode(id()) || hintActive()}
+                    onHeldKey={() => props.onHeldKey()}
+                    onResize={(e) => resize(e.cols, e.rows, e.cellWidth, e.cellHeight)}
+                    onFocus={() => {
+                      if (app.manager.getFocusedTileId() !== tile.id)
+                        app.manager.focusTile(tile.id);
+                    }}
+                    onSelectionEnd={() => {
+                      const mouse = props.config?.resolved().mouse;
+                      if (mouse && id() !== 0) {
+                        handleSelectionEnd(mouse, selectionHostOf(app), tabId, id());
+                      }
+                    }}
+                    onScrollChange={(e) => scrolled.set(e.scrolled)}
                   />
-                )}
-              </If>
-              <HintLabel id={`tile:${tile.id}`} center />
-            </>
-          )}
+                </TerminalMenu>
+                <TerminalBadges
+                  sessionId={id}
+                  scrolled={scrolled}
+                  // ポップアップを出している間は、操作しているのはポップアップの端末
+                  showCopied={() =>
+                    copiedNotice()?.windowId === (props.windowId ?? null) &&
+                    focused() &&
+                    !props.popupVisible()
+                  }
+                />
+                <If when={browserActive() ? undefined : props.config}>
+                  {(config) => (
+                    <HoverButtons
+                      app={app}
+                      config={config()}
+                      tabId={() => tile.activeTabId}
+                      onClose={() => props.onRefocus()}
+                    />
+                  )}
+                </If>
+                <HintLabel id={`tile:${tile.id}`} center />
+              </>
+            );
+          }}
         </Each>
         <If when={browserActive()}>
           {() => <BrowserSlot app={app} layer={props.browserLayer} tabId={tabId} />}
@@ -781,6 +797,7 @@ export function BoardView(props: BoardViewProps) {
             refocusing={refocusing}
             onRefocus={refocus}
             toolbarMode={() => tileProps.look().popupToolbar}
+            windowId={props.windowId}
             onSelectionEnd={(tabId, sessionId) => {
               const mouse = props.config?.resolved().mouse;
               if (mouse) handleSelectionEnd(mouse, selectionHostOf(props.app), tabId, sessionId);

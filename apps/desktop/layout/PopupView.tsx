@@ -4,7 +4,8 @@
 import type { PopupToolbarMode } from "@niwaterm/config";
 import { AnimatedValue, computed, type PanEvent, signal, Text, View } from "nsh";
 import { TerminalPane } from "niwaterm-native";
-import { CopyModeBadge, inCopyMode } from "../ui/copy-mode-badge";
+import { inCopyMode, TerminalBadges } from "../ui/copy-mode-badge";
+import { copiedNotice } from "../terminal/clipboard";
 import { hintActive } from "../ui/hint-mode";
 import type { PopupRenderState } from "../../../src/core/popup";
 import type { TabId } from "../../../src/core/tile-layout";
@@ -35,6 +36,8 @@ export interface PopupViewProps {
   onRefocus?: () => void;
   /** ツールバーの出し方（appearance.popupToolbar）。省略時は常に出す */
   toolbarMode?: () => PopupToolbarMode;
+  /** このポップアップを描くOSウィンドウ（WindowManagerのid）。コピー完了バッジを出す先の判定に使う */
+  windowId?: string;
   /** 端末`sessionId`（タブ`tabId`）でマウスの選択を終えた */
   onSelectionEnd?: (tabId: TabId, sessionId: number) => void;
 }
@@ -153,6 +156,7 @@ function PopupBox(props: PopupViewProps & { popup: PopupRenderState }) {
   const tabId = popup.tabId;
   // セッションが起動したら（番号が変わったら）端末の部品を作り直す
   const sessionKey = computed(() => app.view().sessionIds[tabId] ?? 0);
+  const scrolled = signal(false);
   const hoverMode = () => props.toolbarMode?.() === "hover";
   // 呼び出しの帯とツールバーのどちらかにマウスがあれば出す
   const edgeHovered = signal(false);
@@ -215,10 +219,19 @@ function PopupBox(props: PopupViewProps & { popup: PopupRenderState }) {
               onSelectionEnd={() => {
                 if (id() !== 0) props.onSelectionEnd?.(tabId, id());
               }}
+              onScrollChange={(e) => scrolled.set(e.scrolled)}
             />
           )}
         </Each>
-        <Each of={[sessionKey()]}>{(id) => <CopyModeBadge sessionId={id} />}</Each>
+        <Each of={[sessionKey()]}>
+          {(id) => (
+            <TerminalBadges
+              sessionId={id}
+              scrolled={scrolled}
+              showCopied={() => copiedNotice()?.windowId === (props.windowId ?? null)}
+            />
+          )}
+        </Each>
         <If when={hoverMode()}>
           {() => (
             <View

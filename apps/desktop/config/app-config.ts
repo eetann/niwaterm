@@ -19,6 +19,7 @@ import {
 import { buildConfigSummary, type ConfigSummary } from "../../../src/core/config-summary";
 import type { HostPlatform } from "../../../src/core/host-platform";
 import type { WorkspaceManager } from "../../../src/core/workspace-manager";
+import { copyToClipboard } from "../terminal/clipboard";
 import { runShellCommand } from "../terminal/shell-run";
 import { watchUserConfig } from "./user-config";
 
@@ -114,7 +115,7 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
         workspaceManager: options.manager,
         clipboard: {
           read: () => Clipboard.readText(),
-          write: (text) => void Clipboard.writeText(text),
+          write: (text) => copyToClipboard(text),
         },
         runShell: runShellCommand,
         now: () => Date.now(),

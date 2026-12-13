@@ -16,6 +16,7 @@ import { createAppConfig, type AppConfig } from "./config/app-config";
 import { createLayoutSource } from "./config/project-config";
 import { createAppIpcHandler } from "./ipc/app-ipc";
 import { createNotifier } from "./ui/notifier";
+import { setCopiedWindowSource } from "./terminal/clipboard";
 import { serveIpc } from "./ipc/ipc-server";
 import type { UiRequest } from "./layout/BoardDialogs";
 import { setLayoutKeystroke } from "./keys/keystroke";
@@ -208,6 +209,7 @@ function App() {
     },
   });
   cleanup(() => app.dispose());
+  setCopiedWindowSource(() => app.manager.getFocusedWindowId());
   // キーバインド・設定に頼まれたダイアログと、それを開くウィンドウ（頼まれた時点でフォーカスしていたもの）
   const uiRequest = signal<{ windowId: string; request: UiRequest } | null>(null);
   const openUi = (request: UiRequest) =>
@@ -358,6 +360,7 @@ function App() {
                   {() => (
                     <BoardView
                       app={app.forWindow(windowId())}
+                      windowId={windowId()}
                       fontSize={() => appearance().fontSize}
                       lineHeight={() => appearance().lineHeight}
                       fontFamily={() => appearance().fontFamily}

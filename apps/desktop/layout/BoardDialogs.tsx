@@ -2,7 +2,7 @@
 // キーバインド・パレット・タブバー・サイドバーから開き、閉じたら端末へフォーカスを返す。
 
 import { type KeybindAction, resolveBoardPhase, type ShellProfile } from "@niwaterm/config";
-import { Clipboard, effect, type InputRef, keymap, signal, Text, View as Box } from "nsh";
+import { effect, type InputRef, keymap, signal, Text, View as Box } from "nsh";
 import { AppInfo } from "niwaterm-native";
 import { Command, Dialog, Input } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
@@ -19,6 +19,7 @@ import { commandTemplateContextOf } from "../../../src/core/tab-context";
 import { buildWorktreeRemoveInvocation } from "../../../src/core/worktree-remove-command";
 import type { AppConfig } from "../config/app-config";
 import { hostPlatform } from "../host-platform";
+import { copyToClipboard } from "../terminal/clipboard";
 import { CommandPalette } from "../ui/command-palette";
 import { buildPaletteItems, type PaletteItem } from "../ui/command-palette-items";
 import { CommandTemplateDialog } from "../ui/command-template-dialog";
@@ -339,7 +340,7 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
     }
     closeTemplate();
     if (action === "copy") {
-      void Clipboard.writeText(result.text);
+      copyToClipboard(result.text);
       return;
     }
     if (current.tabId === null) return;

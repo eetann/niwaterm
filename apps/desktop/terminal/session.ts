@@ -14,6 +14,7 @@ import type {
 } from "../../../src/core/terminal-session";
 import { applyWslCdArg } from "../../../src/core/wsl-cwd";
 import { hostPlatform } from "../host-platform";
+import { copyToClipboard } from "./clipboard";
 import { type CopyModeStatus, createCopyMode } from "./copy-mode";
 
 /**
@@ -114,13 +115,18 @@ export function rowsOf(sessionId: number): number | null {
 }
 
 export interface NshSessionHost {
-  /** OSC 52でアプリが書いた文字と、コピーモードでyankした文字。省略時はOSのクリップボードへ書く */
+  /** OSC 52でアプリが書いた文字。省略時はOSのクリップボードへ書く */
   writeClipboard?(text: string): void;
+  /** コピーモードでyankした文字。省略時はコピー完了バッジを出して写す */
+  copy?(text: string): void;
 }
 
 export function createNshSession(
   opts: TerminalSessionOptions,
-  host: NshSessionHost = { writeClipboard: (text) => void Clipboard.writeText(text) },
+  host: NshSessionHost = {
+    writeClipboard: (text) => void Clipboard.writeText(text),
+    copy: copyToClipboard,
+  },
 ): TerminalSession {
   const argv = shellCommand(opts.shell, hostPlatform());
   const cwd = applyWslCdArg(argv, opts.cwd, hostPlatform());
@@ -151,7 +157,7 @@ export function createNshSession(
   let deadline: ReturnType<typeof setTimeout> | null = null;
   let bracketedWaitSince: number | null = null;
   const copyMode = createCopyMode(native, {
-    writeClipboard: (text) => host.writeClipboard?.(text),
+    writeClipboard: (text) => host.copy?.(text),
     onChange: () => setCopyModeStatus(sessionId, copyMode.status()),
   });
 
