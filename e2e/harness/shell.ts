@@ -37,6 +37,16 @@ export function echoAndStayCommand(marker: string): string {
   return isWindows ? `echo ${marker}; Start-Sleep 300` : `echo ${marker}; sleep 300`;
 }
 
+/**
+ * 子プロセスを1つ起こして居座り、シェルと子のPIDを`<label>=[シェル,子]`の形で出すコマンド。
+ * タブを閉じたときに、シェルだけでなく実行中のコマンドまで止まるかを確かめるのに使う
+ */
+export function spawnChildAndReportCommand(label: string): string {
+  return isWindows
+    ? `$c = Start-Process powershell.exe -ArgumentList '-NoProfile','-Command','Start-Sleep 300' -NoNewWindow -PassThru; echo "${label}=[$PID,$($c.Id)]"; $c.WaitForExit()`
+    : `sleep 300 & echo "${label}=[$$,$!]"; wait`;
+}
+
 /** secondsだけ待ってからmarkerを出力して終わるコマンド */
 export function sleepThenEchoCommand(seconds: number, marker: string): string {
   return isWindows ? `Start-Sleep ${seconds}; echo ${marker}` : `sleep ${seconds}; echo ${marker}`;

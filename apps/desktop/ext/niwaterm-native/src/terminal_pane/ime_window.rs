@@ -68,13 +68,44 @@ fn originals() -> &'static Originals {
     ORIGINALS.get_or_init(Default::default)
 }
 
-/// IMEの文脈が外れた（ウィンドウが非アクティブになった）まま、まだ戻っていないか。UIスレッドだけが触る
-#[cfg(windows)]
-static DEACTIVATED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// ウィンドウのメッセージの並びから、アクティブに戻ったこととその直前のIMEのオン/オフを読み取る
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Debug, Default)]
+struct Reactivation {
+    /// IMEの文脈が外れた（ウィンドウが非アクティブになった）まま、まだ戻っていないか
+    deactivated: bool,
+    /// フォーカスが外れる直前にIMEがオンだったか
+    was_open: bool,
+}
 
-/// 非アクティブになる直前にIMEがオンだったか
+#[cfg_attr(not(windows), allow(dead_code))]
+impl Reactivation {
+    const NEW: Self = Self {
+        deactivated: false,
+        was_open: false,
+    };
+
+    /// フォーカスが外れる（`WM_KILLFOCUS`）。非アクティブになって戻ったときにはオフにされていて、
+    /// IMEの文脈が外れる知らせの頃にはもうオフとして読めるので、ここで読んだオン/オフを覚える
+    fn focus_lost(&mut self, open: bool) {
+        self.was_open = open;
+    }
+
+    /// IMEの文脈が付いた・外れた（`WM_IME_SETCONTEXT`）。外れてから付いたとき（アクティブに戻ったとき）だけtrue。
+    /// 起動直後や、アクティブなままのフォーカスの移動で付いたときはIMEを付け直さない
+    fn context_changed(&mut self, active: bool) -> bool {
+        if active {
+            std::mem::take(&mut self.deactivated)
+        } else {
+            self.deactivated = true;
+            false
+        }
+    }
+}
+
+/// UIスレッドだけが触る
 #[cfg(windows)]
-static WAS_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static REACTIVATION: std::sync::Mutex<Reactivation> = std::sync::Mutex::new(Reactivation::NEW);
 
 #[cfg(windows)]
 fn hook(hwnd: windows_sys::Win32::Foundation::HWND) {
@@ -100,7 +131,6 @@ unsafe extern "system" fn window_proc(
     wparam: windows_sys::Win32::Foundation::WPARAM,
     lparam: windows_sys::Win32::Foundation::LPARAM,
 ) -> windows_sys::Win32::Foundation::LRESULT {
-    use std::sync::atomic::Ordering;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CallWindowProcW, DefWindowProcW, PostMessageW, WNDPROC,
     };
@@ -117,27 +147,25 @@ unsafe extern "system" fn window_proc(
         reset_input_processor(hwnd);
         return 0;
     }
-    // フォーカスが外れる直前のオン/オフを覚えておく。非アクティブになって戻ったときにはオフにされていて、
-    // IMEの文脈が外れる知らせ（WM_IME_SETCONTEXT）の頃にはもうオフとして読める
     if msg == WM_KILLFOCUS {
-        WAS_OPEN.store(
-            input_method_open(hwnd),
-            std::sync::atomic::Ordering::Relaxed,
-        );
+        let open = input_method_open(hwnd);
+        if let Ok(mut state) = REACTIVATION.lock() {
+            state.focus_lost(open);
+        }
     }
     // SAFETY: SetWindowLongPtrWが返した元のプロシージャのアドレス
     let previous: WNDPROC = unsafe { std::mem::transmute::<isize, WNDPROC>(previous) };
     // SAFETY: 受け取ったメッセージをそのまま元のプロシージャ（nsh）へ渡す
     let result = unsafe { CallWindowProcW(previous, hwnd, msg, wparam, lparam) };
-    if msg == WM_IME_SETCONTEXT {
-        if wparam == 0 {
-            DEACTIVATED.store(true, Ordering::Relaxed);
-        } else if DEACTIVATED.swap(false, Ordering::Relaxed) {
-            // 切り替えはこのメッセージの処理を終えてから行う（処理の途中でIMEを入れ替えない）
-            // SAFETY: このウィンドウ宛てに、後で切り替えるよう頼む
-            unsafe {
-                PostMessageW(hwnd, reset_message(), 0, 0);
-            }
+    if msg == WM_IME_SETCONTEXT
+        && REACTIVATION
+            .lock()
+            .is_ok_and(|mut state| state.context_changed(wparam != 0))
+    {
+        // 切り替えはこのメッセージの処理を終えてから行う（処理の途中でIMEを入れ替えない）
+        // SAFETY: このウィンドウ宛てに、後で切り替えるよう頼む
+        unsafe {
+            PostMessageW(hwnd, reset_message(), 0, 0);
         }
     }
     if msg == WM_NCDESTROY
@@ -242,7 +270,7 @@ fn reset_input_processor(hwnd: windows_sys::Win32::Foundation::HWND) {
         {
             return;
         }
-        let was_open = WAS_OPEN.load(std::sync::atomic::Ordering::Relaxed);
+        let was_open = REACTIVATION.lock().is_ok_and(|state| state.was_open);
         let _ = profiles.DeactivateProfile(
             TF_PROFILETYPE_INPUTPROCESSOR,
             active.langid,
@@ -285,5 +313,43 @@ fn reset_input_processor(hwnd: windows_sys::Win32::Foundation::HWND) {
                 Some(reopen_later),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Reactivation;
+
+    #[test]
+    fn does_not_reset_when_the_context_is_first_set() {
+        let mut state = Reactivation::default();
+        assert!(!state.context_changed(true));
+    }
+
+    #[test]
+    fn resets_once_when_the_context_comes_back() {
+        let mut state = Reactivation::default();
+        assert!(!state.context_changed(false));
+        assert!(state.context_changed(true));
+        // アクティブなままフォーカスが移って文脈がもう一度付いても、付け直さない
+        assert!(!state.context_changed(true));
+    }
+
+    #[test]
+    fn resets_once_even_if_the_context_is_lost_twice() {
+        let mut state = Reactivation::default();
+        assert!(!state.context_changed(false));
+        assert!(!state.context_changed(false));
+        assert!(state.context_changed(true));
+        assert!(!state.context_changed(true));
+    }
+
+    #[test]
+    fn remembers_the_open_state_at_the_last_focus_loss() {
+        let mut state = Reactivation::default();
+        state.focus_lost(true);
+        assert!(state.was_open);
+        state.focus_lost(false);
+        assert!(!state.was_open);
     }
 }
