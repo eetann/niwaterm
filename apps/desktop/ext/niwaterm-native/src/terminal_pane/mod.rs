@@ -6,6 +6,7 @@
 //! 部品の大きさに入る桁数・行数は`onResize`で知らせ、セッションの大きさはアプリ側（Board）が合わせる。
 
 mod font;
+mod ime_window;
 mod keys;
 mod mouse;
 mod paint;
@@ -947,6 +948,7 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                     .paste_behavior(PasteBehavior::Report)
                     .on_paste(on_paste)
                     .on_focus(move || {
+                        ime_window::install();
                         focused.set(true);
                         cx.emit(TerminalPaneEvent::Focus);
                     })

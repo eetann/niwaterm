@@ -4,6 +4,8 @@
 //! 並び（`"HackGen Console NF", Menlo, monospace`）は見つからずに既定のUIフォント（プロポーショナル）で
 //! 描かれる一方、`measure_text`は並びを解いて測るので、セルの幅と描いた文字がずれる。
 //! そこでWindowsでは、インストール済みの最初の1つを選んで1つの名前で渡す。macOSのcanvasは並びを解けるのでそのまま渡す
+//!
+//! 詳細: docs/known-issues/nsh-windows-canvas-ignores-font-family-list.md
 
 /// `family`（CSSのfont-familyの並び）のうち、canvasへ渡すもの。Windowsで1つも見つからなければ`fallback`
 pub(super) fn canvas_family(family: &str, fallback: &str) -> String {

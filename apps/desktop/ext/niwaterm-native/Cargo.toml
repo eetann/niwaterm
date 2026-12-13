@@ -38,6 +38,14 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_LibraryLoader",
   "Win32_System_Pipes",
   "Win32_System_Threading",
+  "Win32_UI_Input_Ime",
+  "Win32_UI_WindowsAndMessaging",
 ] }
-# canvasへ渡すフォントがインストール済みかをDirectWriteで調べる（src/terminal_pane/font.rs）
-windows = { version = "0.62", features = ["Win32_Graphics_DirectWrite"] }
+# canvasへ渡すフォントがインストール済みかをDirectWriteで調べる（src/terminal_pane/font.rs）。
+# IMEを切り替え直してIMEの候補を出し直す（src/terminal_pane/ime_window.rs）
+windows = { version = "0.62", features = [
+  "Win32_Graphics_DirectWrite",
+  "Win32_System_Com",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_TextServices",
+] }
