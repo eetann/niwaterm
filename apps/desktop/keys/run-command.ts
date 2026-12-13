@@ -27,6 +27,8 @@ export interface CommandTarget {
   quit(): void;
   /** フォーカス中のウィンドウに入力欄・候補の一覧・コマンドパレットを開く */
   openUi(request: UiRequest): void;
+  /** タイル・タブ・サイドバーの行へラベルを出し、打ったラベルの先へジャンプする */
+  jumpHint(): void;
   /** 設定ファイルを今すぐ読み直す */
   reloadConfig(): void;
   /** 新しいウィンドウを開く */
@@ -303,6 +305,9 @@ export function runTileCommand(command: TileCommand, target: CommandTarget): voi
       if (tabId === null) return;
       if (command.edge === "top") manager.handleScrollToTop(tabId);
       else manager.handleScrollToBottom(tabId);
+      return;
+    case "jumpHint":
+      target.jumpHint();
       return;
     case "jumpPrompt":
       if (tabId !== null) manager.handleJumpPrompt(tabId, command.direction);

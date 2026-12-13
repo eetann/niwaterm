@@ -47,6 +47,7 @@ function App() {
           .workspaces.flatMap((w) => w.boards.map((b) => b.name ?? ""))
           .join(",")}`}
       </Text>
+      <Text>{`focused:${app.view().focusedTileId ?? ""}`}</Text>
       <BoardView
         app={app}
         fontSize={() => null}

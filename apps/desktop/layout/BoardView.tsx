@@ -22,6 +22,7 @@ import { Sidebar, type SidebarActions, WORKSPACES_VIEW_ID } from "./Sidebar";
 import { TabBar } from "./TabBar";
 import { TerminalMenu } from "./TerminalMenu";
 import { CopyModeBadge, inCopyMode } from "../ui/copy-mode-badge";
+import { HintLabel, hintActive } from "../ui/hint-mode";
 import { BrowserTab } from "../browser/BrowserTab";
 import type { AppConfig } from "../config/app-config";
 import { createLayoutSource } from "../config/project-config";
@@ -198,7 +199,7 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
                     focused() && !props.refocusing() && !props.popupVisible() && !browserActive()
                   }
                   // コピーモード中は打った文字をシェルへ送らず、コピーモードのキーに回す
-                  holdInput={props.holdInput() || inCopyMode(id())}
+                  holdInput={props.holdInput() || inCopyMode(id()) || hintActive()}
                   onHeldKey={() => props.onHeldKey()}
                   onResize={(e) => resize(e.cols, e.rows, e.cellWidth, e.cellHeight)}
                   onFocus={() => {
@@ -207,6 +208,7 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
                 />
               </TerminalMenu>
               <CopyModeBadge sessionId={id} />
+              <HintLabel id={`tile:${tile.id}`} center />
             </>
           )}
         </Each>

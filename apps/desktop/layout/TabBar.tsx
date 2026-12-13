@@ -7,6 +7,7 @@ import type { ShellProfile } from "@niwaterm/config";
 import { resolveShellProfileCommand } from "../../../src/core/shell-profiles";
 import type { TabId, TileLeaf } from "../../../src/core/tile-layout";
 import { Hint, ICON_BUTTON_CLASS } from "../ui/hint";
+import { HintLabel } from "../ui/hint-mode";
 import { Bell, ChevronDown, Icon, Plus, X } from "../ui/icons";
 import type { AppState } from "./app-state";
 
@@ -63,6 +64,7 @@ function TabItem(props: TabBarProps & { tabId: TabId }) {
       >
         <Icon icon={X} color="muted-foreground" size={12} />
       </View>
+      <HintLabel id={`tab:${tabId}`} />
     </View>
   );
   return (

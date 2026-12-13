@@ -12,6 +12,7 @@ import type { SidebarState } from "../ui/sidebar-state";
 import type { AppConfig } from "../config/app-config";
 import type { AppState } from "../layout/app-state";
 import { rowsOf, selectedTextOf } from "../terminal/session";
+import { bindHintKeys, collectHintTargets, enterHints, hintActive } from "../ui/hint-mode";
 import { useCopyModeKeys } from "./copy-mode-keys";
 import { toKeystroke } from "./keystroke";
 import { createPrefixKeys, type PrefixKeys } from "./prefix-keys";
@@ -80,6 +81,9 @@ export function useKeybindings(
     },
     quit: window.quit,
     reloadConfig: () => config.reload(),
+    jumpHint: () => {
+      enterHints(collectHintTargets({ app, sidebarVisible: sidebar.visible }));
+    },
     openUi: window.openUi,
     newWindow: window.newWindow,
     closeWindow: window.closeWindow,
@@ -121,6 +125,11 @@ export function useKeybindings(
       keys.dispose();
       if (current === keys) current = null;
     };
+  });
+
+  effect(() => {
+    if (!hintActive()) return;
+    return bindHintKeys();
   });
 
   useCopyModeKeys({

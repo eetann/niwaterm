@@ -170,3 +170,40 @@ test("パレットから今効いている設定の一覧を開き、Escapeで�
   await app.wait(50);
   expect(app.shows("label:設定")).toBe(false);
 });
+
+test("prefixの後のfでタイルにラベルを出し、ラベルを打つとそのタイルへ移る", async () => {
+  const app = await open("./fixtures/keys.tsx", { width: 800, height: 600 });
+  const focused = async () => {
+    await app.wait(50);
+    return app.texts().find((t) => t.startsWith("focused:"));
+  };
+  const first = await focused();
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("d");
+  const second = await focused();
+  expect(second).not.toBe(first);
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("f");
+  await app.wait(50);
+  expect(app.texts()).toContain("a");
+  expect(app.texts()).toContain("s");
+  await app.keyboard.press("a");
+  expect(await focused()).toBe(first);
+  expect(app.texts()).not.toContain("s");
+});
+
+test("ラベルを出している間にEscapeを押すと、どこへも移らずに消える", async () => {
+  const app = await open("./fixtures/keys.tsx", { width: 800, height: 600 });
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("d");
+  await app.wait(50);
+  const before = app.texts().find((t) => t.startsWith("focused:"));
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("f");
+  await app.wait(50);
+  expect(app.texts()).toContain("a");
+  await app.keyboard.press("escape");
+  await app.wait(50);
+  expect(app.texts()).not.toContain("a");
+  expect(app.texts().find((t) => t.startsWith("focused:"))).toBe(before);
+});

@@ -15,6 +15,7 @@ import {
 import { BrowserTab } from "../browser/BrowserTab";
 import type { AppConfig } from "../config/app-config";
 import { createLayoutSource } from "../config/project-config";
+import { HintLabel } from "../ui/hint-mode";
 import { Bell, Check, ChevronRight, Icon } from "../ui/icons";
 import { SidebarToolbar, type SidebarToolbarProps } from "../ui/sidebar-toolbar";
 import type { AppState } from "./app-state";
@@ -144,6 +145,7 @@ function BoardRow(
           </Text>
         )}
       </Each>
+      <HintLabel id={`board:${board().boardId}`} />
     </View>
   );
   const phases = () => props.config.resolved().board.phases;
@@ -316,6 +318,7 @@ function WorkspaceSection(props: SidebarProps & { workspace: () => SidebarWorksp
       >
         {workspace().label}
       </Text>
+      <HintLabel id={`workspace:${workspace().workspaceId}`} />
     </View>
   );
   return (
@@ -354,6 +357,7 @@ function WorkspaceSection(props: SidebarProps & { workspace: () => SidebarWorksp
             }}
           >
             <Text class="text-xs text-muted-foreground">{popup().label}</Text>
+            <HintLabel id={`popup:${workspace().workspaceId}`} />
           </View>
         )}
       </If>
