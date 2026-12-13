@@ -144,6 +144,7 @@ export function StatusBar(props: { state: StatusBarState; mode: () => StatusBarM
                       <If when={text() !== ""}>
                         {() => (
                           <View
+                            class={item().clickable ? "cursor-pointer" : undefined}
                             accessibilityLabel={value()?.tooltip || undefined}
                             onPress={
                               item().clickable

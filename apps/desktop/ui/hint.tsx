@@ -18,4 +18,5 @@ export function Hint(props: { label: string; shortcut?: string }) {
 }
 
 /** ツールバーに並べるアイコンだけのボタンの見た目 */
-export const ICON_BUTTON_CLASS = "size-5 items-center justify-center rounded-sm hover:bg-accent";
+export const ICON_BUTTON_CLASS =
+  "cursor-pointer size-5 items-center justify-center rounded-sm hover:bg-accent";

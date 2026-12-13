@@ -177,3 +177,22 @@ test("サイドバーの境目はドラッグしている間も幅が追従し�
   await app.wait(50);
   expect(app.texts()).toContain("width:268");
 });
+
+test("タイトルバーを隠したWindowsでは、ウィンドウ操作ボタンの分だけタイルを下げる", async () => {
+  const app = await open("./fixtures/sidebar.tsx", {
+    width: 900,
+    height: 600,
+    platform: "windows",
+  });
+  await app.wait(50);
+  expect(app.count("id:window-controls-strip")).toBe(0);
+  const toolbar = app.layout("id:sidebar-toolbar");
+  if (!toolbar) throw new Error("ツールバーがありません");
+  await app.press("id:hide-title-bar");
+  await app.wait(50);
+  const strip = app.layout("id:window-controls-strip");
+  if (!strip) throw new Error("帯が出ていません");
+  // サイドバーのツールバーと同じ高さで、盤面の上端に並ぶ
+  expect(strip.y).toBe(toolbar.y);
+  expect(strip.height).toBe(toolbar.height);
+});

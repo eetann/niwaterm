@@ -113,6 +113,8 @@ export interface SidebarToolbarProps {
   windowDrag: () => boolean;
   /** 左端に重なるウィンドウ操作ボタンの幅（macOSでタイトルバーを隠しているとき）。それ以外は0 */
   controlsInset: () => number;
+  /** 右端に重なるウィンドウ操作ボタンの幅（Windowsでタイトルバーを隠しているとき）。それ以外は0 */
+  controlsInsetRight?: () => number;
 }
 
 const ITEM_CLASS = "h-6 min-w-6 flex-row items-center justify-center gap-1 rounded-sm px-1";
@@ -122,7 +124,7 @@ function ToolbarItem(props: SidebarToolbarProps & { item: ResolvedSidebarToolbar
   if (item.builtin === "command-palette") {
     return (
       <View
-        class={`${ITEM_CLASS} hover:bg-sidebar-accent`}
+        class={`${ITEM_CLASS} cursor-pointer hover:bg-sidebar-accent`}
         accessibilityLabel="コマンドパレットを開く"
         tooltip={<Hint label="コマンドパレットを開く" />}
         onPress={() => props.onAction("command-palette")}
@@ -138,7 +140,7 @@ function ToolbarItem(props: SidebarToolbarProps & { item: ResolvedSidebarToolbar
       {(d) => (
         <View
           testID={`sidebar-toolbar-${item.id}`}
-          class={pressable ? `${ITEM_CLASS} hover:bg-sidebar-accent` : ITEM_CLASS}
+          class={pressable ? `${ITEM_CLASS} cursor-pointer hover:bg-sidebar-accent` : ITEM_CLASS}
           accessibilityLabel={d().tooltip || d().text || item.icon || item.id}
           tooltip={d().tooltip !== "" ? <Hint label={d().tooltip} /> : undefined}
           onPress={

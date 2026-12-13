@@ -459,7 +459,7 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
               searchBarClass="border-b border-border px-3 py-2"
               searchClass="text-sm text-popover-foreground"
               listClass="max-h-72 p-1"
-              itemClass="rounded-sm px-2 py-1.5 text-sm text-popover-foreground focus:bg-accent checked:text-primary"
+              itemClass="cursor-pointer rounded-sm px-2 py-1.5 text-sm text-popover-foreground focus:bg-accent checked:text-primary"
               onSelect={(e) => {
                 const onPick = current().onPick;
                 closePicker();
@@ -512,7 +512,7 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
             <Box class="flex-row justify-end gap-2 pt-2">
               <Box
                 testID="prompt-cancel"
-                class="h-8 justify-center rounded-md border border-input px-3 hover:bg-accent"
+                class="cursor-pointer h-8 justify-center rounded-md border border-input px-3 hover:bg-accent"
                 accessibilityLabel="キャンセル"
                 onPress={() => closePrompt(false)}
               >
@@ -520,7 +520,7 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
               </Box>
               <Box
                 testID="prompt-ok"
-                class="h-8 justify-center rounded-md border border-primary bg-primary px-3"
+                class="cursor-pointer h-8 justify-center rounded-md border border-primary bg-primary px-3"
                 accessibilityLabel="確定"
                 onPress={() => closePrompt(true)}
               >

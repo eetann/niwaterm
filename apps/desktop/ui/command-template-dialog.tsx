@@ -34,7 +34,8 @@ function initialFocusName(template: PreparedCommandTemplate): string | null {
   return (template.fields.find((field) => field.focus) ?? template.fields[0])?.name ?? null;
 }
 
-const BUTTON_CLASS = "h-7 flex-row items-center gap-1 rounded-md border border-border px-2";
+const BUTTON_CLASS =
+  "cursor-pointer h-7 flex-row items-center gap-1 rounded-md border border-border px-2";
 
 function FieldRow(props: {
   field: PreparedCommandTemplateField;
@@ -71,7 +72,7 @@ function FieldRow(props: {
           placeholder={field.placeholder || "選択..."}
           inputClass={inputClass()}
           popupClass="max-h-64 rounded-md border border-border bg-popover p-1 shadow-md"
-          itemClass="rounded-sm px-2 py-1 text-sm text-popover-foreground focus:bg-accent"
+          itemClass="cursor-pointer rounded-sm px-2 py-1 text-sm text-popover-foreground focus:bg-accent"
           empty={<Text class="px-2 py-1 text-sm text-muted-foreground">候補がありません</Text>}
           onChange={(e) => props.onChange(e.value[0] ?? "")}
           onOpen={() => props.onFocus()}

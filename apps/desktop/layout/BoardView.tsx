@@ -45,7 +45,7 @@ import {
 import type { BrowserKeySink } from "../browser/BrowserTab";
 import type { AppConfig } from "../config/app-config";
 import { createLayoutSource } from "../config/project-config";
-import type { SidebarToolbarProps } from "../ui/sidebar-toolbar";
+import { SIDEBAR_TOOLBAR_HEIGHT, type SidebarToolbarProps } from "../ui/sidebar-toolbar";
 
 interface BoardViewProps {
   app: AppState;
@@ -676,6 +676,12 @@ export function BoardView(props: BoardViewProps) {
       entry.projectRoot ? "信頼して適用" : "適用",
     );
   };
+  const controlsOverBoard = () => {
+    const toolbar = props.sidebarToolbar;
+    if (!toolbar?.windowDrag()) return false;
+    if ((toolbar.controlsInsetRight?.() ?? 0) > 0) return true;
+    return toolbar.controlsInset() > 0 && !(props.sidebarVisible?.() ?? false);
+  };
   const sidebarActions: SidebarActions = {
     renameBoard: (id) => dialogs.open({ kind: "rename", target: "board", id }),
     renameWorkspace: (id) => dialogs.open({ kind: "rename", target: "workspace", id }),
@@ -716,39 +722,53 @@ export function BoardView(props: BoardViewProps) {
           />
         )}
       </If>
-      <View class="flex-1" style={{ padding: tileProps.look().tileGap }}>
-        <Each of={pending()} key={(entry) => entry.boardId}>
-          {(entry) => (
+      <View class="flex-1">
+        {/* タイトルバーを隠すと、ウィンドウ操作ボタンがタイルの上へ重なる（Windowsは右端、サイドバーを閉じたmacOSは左端）。
+            サイドバーのツールバーと同じ高さの帯を置いてボタンの場所を空け、帯はウィンドウを動かす取っ手にする */}
+        <If when={controlsOverBoard()}>
+          {() => (
             <View
-              class="absolute inset-0 opacity-0"
-              style={{ pointerEvents: "none", padding: tileProps.look().tileGap }}
-            >
-              <NodeView {...tileProps} node={entry().layout} pending={entry().pendingTabIds} />
-            </View>
-          )}
-        </Each>
-        <TileArea {...tileProps} tree={tree} />
-        <If when={props.config}>
-          {(config) => (
-            <BrowserLayer
-              app={props.app}
-              config={config()}
-              layer={browserLayer}
-              keys={props.browserKeys}
+              testID="window-controls-strip"
+              class="border-b border-sidebar-border bg-chrome"
+              style={{ height: SIDEBAR_TOOLBAR_HEIGHT }}
+              desktop={{ windowDrag: true }}
             />
           )}
         </If>
-        <PopupView
-          app={props.app}
-          fontSize={props.fontSize}
-          lineHeight={props.lineHeight}
-          fontFamily={props.fontFamily}
-          holdInput={props.holdInput}
-          onHeldKey={props.onHeldKey}
-          refocusing={refocusing}
-          onRefocus={refocus}
-          toolbarMode={() => tileProps.look().popupToolbar}
-        />
+        <View class="flex-1" style={{ padding: tileProps.look().tileGap }}>
+          <Each of={pending()} key={(entry) => entry.boardId}>
+            {(entry) => (
+              <View
+                class="absolute inset-0 opacity-0"
+                style={{ pointerEvents: "none", padding: tileProps.look().tileGap }}
+              >
+                <NodeView {...tileProps} node={entry().layout} pending={entry().pendingTabIds} />
+              </View>
+            )}
+          </Each>
+          <TileArea {...tileProps} tree={tree} />
+          <If when={props.config}>
+            {(config) => (
+              <BrowserLayer
+                app={props.app}
+                config={config()}
+                layer={browserLayer}
+                keys={props.browserKeys}
+              />
+            )}
+          </If>
+          <PopupView
+            app={props.app}
+            fontSize={props.fontSize}
+            lineHeight={props.lineHeight}
+            fontFamily={props.fontFamily}
+            holdInput={props.holdInput}
+            onHeldKey={props.onHeldKey}
+            refocusing={refocusing}
+            onRefocus={refocus}
+            toolbarMode={() => tileProps.look().popupToolbar}
+          />
+        </View>
       </View>
       <dialogs.View />
     </View>

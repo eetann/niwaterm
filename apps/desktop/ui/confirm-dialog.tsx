@@ -36,7 +36,7 @@ export interface ConfirmDialogProps extends ConfirmRequest {
 }
 
 const BUTTON_CLASS =
-  "h-8 flex-row items-center gap-1.5 rounded-md border px-3 focus:ring-2 focus:ring-ring";
+  "cursor-pointer h-8 flex-row items-center gap-1.5 rounded-md border px-3 focus:ring-2 focus:ring-ring";
 
 /** ボタン・選択肢に添える、対応するキー */
 function Kbd(props: { label: string; tone?: "muted" | "destructive" }) {
@@ -93,7 +93,7 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
                 <Checkbox
                   testID={`confirm-option-${option().id}`}
                   focusable={false}
-                  class="flex-row items-start gap-2"
+                  class="cursor-pointer flex-row items-start gap-2"
                   indicatorClass="mt-0.5 size-4 items-center justify-center rounded-sm border border-input checked:border-primary"
                   indicator={
                     checked()[option().id] ? (

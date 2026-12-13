@@ -37,7 +37,7 @@ export const WORKSPACES_VIEW_ID = "workspaces";
 
 const MENU_CLASS = "min-w-40 max-w-80 rounded-md border border-border bg-popover p-1 shadow-md";
 const MENU_ITEM_CLASS =
-  "flex-row items-center gap-1.5 rounded-sm px-2 py-1 hover:bg-accent focus:bg-accent";
+  "cursor-pointer flex-row items-center gap-1.5 rounded-sm px-2 py-1 hover:bg-accent focus:bg-accent";
 const MENU_SEPARATOR_CLASS = "my-1 h-px bg-border";
 
 /** サイドバーから頼む、入力欄・確認が要る操作 */
@@ -235,8 +235,8 @@ function BoardRow(
       }}
       class={
         board().active
-          ? "gap-0.5 rounded-md bg-sidebar-accent px-1.5 py-1"
-          : "gap-0.5 rounded-md px-1.5 py-1 hover:bg-sidebar-accent"
+          ? "cursor-pointer gap-0.5 rounded-md bg-sidebar-accent px-1.5 py-1"
+          : "cursor-pointer gap-0.5 rounded-md px-1.5 py-1 hover:bg-sidebar-accent"
       }
       onPress={() => {
         app.manager.switchWorkspace(workspace().workspaceId);
@@ -507,8 +507,8 @@ function WorkspaceSection(props: SectionProps) {
       testID="sidebar-workspace"
       class={
         headerIsTarget()
-          ? "flex-row items-center gap-1 rounded-md border border-primary bg-primary/20 py-1 pr-2 pl-1"
-          : "flex-row items-center gap-1 rounded-md border border-transparent py-1 pr-2 pl-1"
+          ? "cursor-pointer flex-row items-center gap-1 rounded-md border border-primary bg-primary/20 py-1 pr-2 pl-1"
+          : "cursor-pointer flex-row items-center gap-1 rounded-md border border-transparent py-1 pr-2 pl-1"
       }
       pan={{ y: drag }}
       onPanStart={() => {
@@ -534,7 +534,7 @@ function WorkspaceSection(props: SectionProps) {
       <View
         testID="sidebar-workspace-toggle"
         accessibilityLabel={collapsed() ? "展開" : "折りたたむ"}
-        class="size-4 items-center justify-center rounded-sm hover:bg-sidebar-accent"
+        class="cursor-pointer size-4 items-center justify-center rounded-sm hover:bg-sidebar-accent"
         onPress={() => props.onToggleCollapsed?.(workspace().workspaceId)}
       >
         <Icon icon={collapsed() ? ChevronRight : ChevronDown} color="muted-foreground" size={12} />
@@ -601,7 +601,7 @@ function WorkspaceSection(props: SectionProps) {
             <If when={workspace().popup}>
               {(popup) => (
                 <View
-                  class="rounded-md px-1.5 py-1 hover:bg-sidebar-accent"
+                  class="cursor-pointer rounded-md px-1.5 py-1 hover:bg-sidebar-accent"
                   onPress={() => {
                     app.manager.switchWorkspace(workspace().workspaceId);
                     if (!popup().visible) app.manager.togglePopupVisibility();
@@ -768,8 +768,8 @@ export function Sidebar(props: SidebarProps) {
                   <View
                     class={
                       v().id === props.view()
-                        ? "justify-center border-b-2 border-primary px-2"
-                        : "justify-center px-2"
+                        ? "cursor-pointer justify-center border-b-2 border-primary px-2"
+                        : "cursor-pointer justify-center px-2"
                     }
                     onPress={() => props.onSelectView(v().id)}
                   >

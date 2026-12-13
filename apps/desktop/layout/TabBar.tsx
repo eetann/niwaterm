@@ -33,7 +33,7 @@ export interface TabBarProps {
 }
 
 const MENU_CLASS = "min-w-40 rounded-md border border-border bg-popover p-1 shadow-md";
-const MENU_ITEM_CLASS = "rounded-sm px-2 py-1 hover:bg-accent";
+const MENU_ITEM_CLASS = "cursor-pointer rounded-sm px-2 py-1 hover:bg-accent";
 /** シェルの選択メニューの「既定のシェル」の項目 */
 const DEFAULT_SHELL_ID = "";
 /** シェルの選択メニューの「ブラウザ」の項目。シェルプロファイルのidと重ならない */
@@ -70,8 +70,8 @@ function TabItem(props: TabBarProps & { tabId: TabId }) {
       }}
       class={
         active()
-          ? "flex-row items-center gap-1 pl-3 pr-1 bg-background border-t-2 border-primary"
-          : "flex-row items-center gap-1 pl-3 pr-1"
+          ? "cursor-pointer flex-row items-center gap-1 pl-3 pr-1 bg-background border-t-2 border-primary"
+          : "cursor-pointer flex-row items-center gap-1 pl-3 pr-1"
       }
       onPress={() => {
         app.manager.switchTab(tile.id, tabId);

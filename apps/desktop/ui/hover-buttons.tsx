@@ -79,7 +79,7 @@ const STRIP_CLOSE_DELAY_MS = 300;
 
 const ELLIPSIS = lucideIcon("ellipsis") ?? Plus;
 const PANEL_CLASS = "min-w-32 max-w-80 rounded-md border border-border bg-popover p-1 shadow-md";
-const ITEM_CLASS = "rounded-sm px-2 py-1 hover:bg-accent";
+const ITEM_CLASS = "cursor-pointer rounded-sm px-2 py-1 hover:bg-accent";
 
 function Items(props: {
   entries: HoverButtonEntry[] | null;

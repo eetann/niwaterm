@@ -11,7 +11,7 @@ import { selectedTextOf, selectionRangeOf } from "../terminal/session";
 import type { AppState } from "./app-state";
 
 const MENU_CLASS = "min-w-40 rounded-md border border-border bg-popover p-1 shadow-md";
-const MENU_ITEM_CLASS = "rounded-sm px-2 py-1 hover:bg-accent focus:bg-accent";
+const MENU_ITEM_CLASS = "cursor-pointer rounded-sm px-2 py-1 hover:bg-accent focus:bg-accent";
 
 export interface TerminalMenuProps {
   app: AppState;

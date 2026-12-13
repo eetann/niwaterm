@@ -59,7 +59,7 @@ export function CommandPalette(props: CommandPaletteProps) {
         searchBarClass="border-b border-border px-3 py-2"
         searchClass="text-sm text-popover-foreground"
         listClass="max-h-96 p-1"
-        itemClass="rounded-sm px-2 py-1.5 focus:bg-accent"
+        itemClass="cursor-pointer rounded-sm px-2 py-1.5 focus:bg-accent"
         groupClass="px-2 pt-2 pb-1 text-xs text-muted-foreground"
         separatorClass="h-px bg-border"
         empty={

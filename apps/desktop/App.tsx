@@ -327,6 +327,9 @@ function App() {
                         // macOSはウィンドウ操作ボタンがツールバーの左端へ重なる
                         controlsInset: () =>
                           titleBarHidden() ? (windowRef()?.titleBar().left ?? 0) : 0,
+                        // Windowsは右端へ重なる
+                        controlsInsetRight: () =>
+                          titleBarHidden() ? (windowRef()?.titleBar().right ?? 0) : 0,
                       }}
                       runAction={(action) => keys.runAction(action)}
                       uiRequest={() => {
