@@ -24,7 +24,12 @@ import { TerminalMenu } from "./TerminalMenu";
 import { CopyModeBadge, inCopyMode } from "../ui/copy-mode-badge";
 import { HintLabel, hintActive } from "../ui/hint-mode";
 import { HoverButtons } from "../ui/hover-buttons";
-import { BrowserTab } from "../browser/BrowserTab";
+import {
+  BrowserLayer,
+  BrowserSlot,
+  createBrowserLayerState,
+  type BrowserLayerState,
+} from "../browser/BrowserLayer";
 import type { AppConfig } from "../config/app-config";
 import { createLayoutSource } from "../config/project-config";
 import type { SidebarToolbarProps } from "../ui/sidebar-toolbar";
@@ -81,6 +86,8 @@ async function confirmThen(
 
 /** BoardViewの中の部品へ配るもの */
 interface TileProps extends BoardViewProps {
+  /** ブラウザタブのWebViewを置く層。タイルは表示する場所を知らせるだけ */
+  browserLayer: BrowserLayerState;
   onRename(tabId: TabId, current: string): void;
   /** フォーカス中のタイルの端末へ入力を戻す */
   onRefocus(): void;
@@ -131,11 +138,6 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
   const focused = computed(() => app.view().focusedTileId === tile.id);
   // セッションが起動したら（番号が変わったら）端末の部品を作り直す
   const sessionKey = computed(() => app.view().sessionIds[tabId] ?? 0);
-  // タイルのブラウザタブ。CLIから中身を読めるよう、前面でないものも隠して描いておく
-  const browserTabIds = computed(
-    () => tile.tabIds.filter((id) => app.view().browserUrls[id] !== undefined),
-    { equals: (a, b) => a.join() === b.join() },
-  );
   const browserActive = () => app.view().browserUrls[tabId] !== undefined;
   // 背面のタブは描かないが、PTYの起動を待っているものには前面のタブと同じ大きさを配って起動させる
   const resize = (cols: number, rows: number, cellWidth: number, cellHeight: number) => {
@@ -226,20 +228,8 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
             </>
           )}
         </Each>
-        <If when={props.config}>
-          {(config) => (
-            <Each of={browserTabIds()}>
-              {(id) => (
-                <BrowserTab
-                  app={app}
-                  config={config()}
-                  tabId={id()}
-                  url={untracked(() => app.view().browserUrls[id()] ?? "")}
-                  visible={id() === tabId}
-                />
-              )}
-            </Each>
-          )}
+        <If when={browserActive()}>
+          {() => <BrowserSlot app={app} layer={props.browserLayer} tabId={tabId} />}
         </If>
       </View>
       <If when={overlaid()}>
@@ -367,11 +357,13 @@ export function BoardView(props: BoardViewProps) {
     refocus,
     runAction: props.runAction,
   });
+  const browserLayer = createBrowserLayerState();
   const tileProps: TileProps = {
     ...props,
     onRename: (tabId) => dialogs.open({ kind: "rename", target: "tab", id: tabId }),
     onRefocus: refocus,
     refocusing,
+    browserLayer,
     popupVisible: () => props.app.view().popup?.visible === true,
     look: () => props.config?.resolved().appearance ?? defaultAppearance,
   };
@@ -469,6 +461,9 @@ export function BoardView(props: BoardViewProps) {
         <Each of={[tree()]}>
           {(node) => <If when={node()}>{(n) => <NodeView {...tileProps} node={n()} />}</If>}
         </Each>
+        <If when={props.config}>
+          {(config) => <BrowserLayer app={props.app} config={config()} layer={browserLayer} />}
+        </If>
         <PopupView
           app={props.app}
           fontSize={props.fontSize}
