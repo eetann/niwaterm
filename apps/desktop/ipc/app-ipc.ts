@@ -14,8 +14,6 @@ import type { SidebarState } from "../ui/sidebar-state";
 import { createLayoutSource } from "../config/project-config";
 import { createNshBrowserBridge } from "../browser/browser-bridge";
 
-const UNAVAILABLE = { ok: false as const, error: "not available in this build yet" };
-
 export interface AppIpcOptions {
   appVariant: string;
   pid: number;
@@ -45,7 +43,8 @@ export function createAppIpcHandler(options: AppIpcOptions): IpcHandler {
     getCustomViews: () => config.resolved().customViews,
     activateWindow: () => {},
     browserBridge: createNshBrowserBridge(),
-    captureScreenshot: async () => UNAVAILABLE,
+    // WebViewのページを画像にする手段がnshに無いので、CLIがBun.WebViewで開き直して撮る
+    captureScreenshot: null,
     getShellProfiles: () => config.resolved().shellProfiles,
     getLayoutSource: () => createLayoutSource(config.resolved().layouts),
     increaseFontSize: () => config.increaseFontSize(),

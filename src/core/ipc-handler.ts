@@ -775,7 +775,11 @@ export interface IpcHandlerDeps {
   getCustomViews: () => ResolvedCustomViewConfig[];
   activateWindow: (windowId?: WindowId | null) => void;
   browserBridge: BrowserBridge;
-  captureScreenshot: CaptureScreenshot;
+  /**
+   * URLのページを開き直してPNGにする。nullなら撮らずに、撮るURLをCLIへ返す（`captureUrl`）。
+   * アプリ側に撮る手段が無いとき（nsh版）は、Bunで動くCLIが同じやり方で撮る
+   */
+  captureScreenshot: CaptureScreenshot | null;
   getShellProfiles: () => ShellProfile[];
   getLayoutSource: () => LayoutSource;
   increaseFontSize: () => number;
@@ -1755,6 +1759,16 @@ export function createIpcHandler(deps: IpcHandlerDeps): IpcHandler {
     }
     const urlResult = await browserBridge.getUrl(tabId);
     if (!urlResult.ok) return c.json({ ok: false, error: urlResult.error }, 409);
+    if (captureScreenshot === null) {
+      return c.json(
+        {
+          ok: false,
+          error: "the app cannot capture; capture captureUrl",
+          captureUrl: urlResult.url,
+        },
+        501,
+      );
+    }
     const shotResult = await captureScreenshot(urlResult.url);
     if (!shotResult.ok) return c.json({ ok: false, error: shotResult.error }, 409);
     return { status: 200, headers: { "content-type": "image/png" }, body: shotResult.data };

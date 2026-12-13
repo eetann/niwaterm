@@ -1544,7 +1544,10 @@ export async function browserGetHtml(
   }
 }
 
-export type BrowserScreenshotResult = { ok: true; data: Uint8Array } | { ok: false; error: string };
+export type BrowserScreenshotResult =
+  | { ok: true; data: Uint8Array }
+  // captureUrl: アプリに撮る手段が無い（nsh版）。CLIがこのURLを開き直して撮る
+  | { ok: false; error: string; captureUrl?: string };
 
 /**
  * ブラウザタブの現在URLをheadless WebViewで別途開き直してスクリーンショット(PNG)を取得する。
@@ -1565,8 +1568,13 @@ export async function browserScreenshot(
       const data = new Uint8Array(await res.arrayBuffer());
       return { ok: true, data };
     }
-    const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
+    const body = (await res.json().catch(() => null)) as {
+      error?: unknown;
+      captureUrl?: unknown;
+    } | null;
     const error = typeof body?.error === "string" ? body.error : `unexpected status ${res.status}`;
+    if (typeof body?.captureUrl === "string")
+      return { ok: false, error, captureUrl: body.captureUrl };
     return { ok: false, error };
   } catch (err) {
     return { ok: false, error: describeError(endpoint, err) };

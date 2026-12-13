@@ -37,7 +37,7 @@ function serve(
   getCustomViews: IpcHandlerDeps["getCustomViews"] = () => [],
   activateWindow: IpcHandlerDeps["activateWindow"] = () => {},
   browserBridge: BrowserBridge = UNAVAILABLE_BROWSER_BRIDGE,
-  captureScreenshot: CaptureScreenshot = createFakeCaptureScreenshot(),
+  captureScreenshot: CaptureScreenshot | null = createFakeCaptureScreenshot(),
   getShellProfiles: IpcHandlerDeps["getShellProfiles"] = () => [],
   getLayouts: () => LayoutsConfig = () => ({}),
   increaseFontSize: () => number = () => 0,
@@ -2260,6 +2260,29 @@ describe("GET /browser-screenshot", () => {
     expect(res.headers.get("content-type")).toBe("image/png");
     expect(await res.text()).toBe("fake-png-bytes");
     expect(receivedUrl).toBe("https://example.com/");
+  });
+
+  test("アプリに撮る手段が無ければ、撮るURLを501で返す", async () => {
+    const { mgr } = createTestWorkspaceManager();
+    const tileId = (mgr.snapshot().workspace.board!.layout as TileLeaf).id;
+    const tabId = mgr.newBrowserTab(tileId, "https://example.com") as string;
+    const bridge = createFakeBrowserBridge({
+      getUrl: async () => ({ ok: true, url: "https://example.com/now" }),
+    });
+    serve(
+      mgr,
+      () => [],
+      () => {},
+      bridge,
+      null,
+    );
+
+    const res = await request(`/browser-screenshot?tabId=${tabId}`, {});
+
+    expect(res.status).toBe(501);
+    expect(((await res.json()) as { captureUrl?: unknown }).captureUrl).toBe(
+      "https://example.com/now",
+    );
   });
 
   test("存在しないtabIdは404を返す", async () => {
