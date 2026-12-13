@@ -27,7 +27,15 @@ import type { AppConfig } from "../config/app-config";
 import { createLayoutSource } from "../config/project-config";
 import { HintLabel } from "../ui/hint-mode";
 import { createPanWatcher } from "../ui/pointer-drag";
-import { Bell, Check, ChevronDown, ChevronRight, Icon } from "../ui/icons";
+import {
+  Bell,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  CircleQuestionMark,
+  Icon,
+  lucideIcon,
+} from "../ui/icons";
 import { SidebarToolbar, type SidebarToolbarProps } from "../ui/sidebar-toolbar";
 import type { AppState } from "./app-state";
 import { createSidebarDrop, type SidebarDrop, type SidebarDropWorkspace } from "./sidebar-drop";
@@ -123,20 +131,96 @@ const RESUME_CHOICES: { value: boolean | null; label: string }[] = [
   { value: false, label: "再実行しない" },
 ];
 
-/** 設定（board.phases・sidebar.boardStatus）で利用者が決めた文字色。未指定はundefined */
-function lineColor(line: SidebarBoardStatusLine): string | undefined {
-  const color = line.kind === "phase" ? line.phase.color : line.color;
-  return color ?? undefined;
-}
+const TRIANGLE_ALERT = lucideIcon("triangle-alert") ?? CircleQuestionMark;
+const LOADER_CIRCLE = lucideIcon("loader-circle") ?? CircleQuestionMark;
+const BOT = lucideIcon("bot") ?? CircleQuestionMark;
+const LAYOUT_TEMPLATE = lucideIcon("layout-template") ?? CircleQuestionMark;
+const FOLDER_X = lucideIcon("folder-x") ?? CircleQuestionMark;
+const MAXIMIZE_2 = lucideIcon("maximize-2") ?? CircleQuestionMark;
 
-function statusText(line: SidebarBoardStatusLine): string {
-  if (line.kind === "phase") return line.phase.label;
-  if (line.kind === "agent") {
-    const label = agentStatusBadgeLabel(line.agent.status);
-    const text = line.agent.statusText ?? label ?? "";
-    return `${line.prefix ?? ""}${line.agent.agent}${text ? ` ${text}` : ""}`;
-  }
-  return `${line.prefix ?? ""}${line.value}`;
+/** ステータスラインの文字。端末と同じく等幅で、Board名より一段小さくする */
+const STATUS_TEXT_CLASS = "font-mono text-2xs";
+
+/**
+ * ステータスラインの1行。並び・取捨選択・接頭辞・文字色は設定（sidebar.boardStatus）で決まり、
+ * ここは渡された1行を描くだけ。色の指定が無い行はクラスで既定色を当てる
+ */
+function StatusLine(props: { line: () => SidebarBoardStatusLine }) {
+  const line = props.line;
+  return (
+    <Each of={[line()]}>
+      {(l) => {
+        const current = l();
+        if (current.kind === "phase") {
+          return (
+            <View class="flex-row">
+              <View
+                class="rounded-xs bg-accent px-1"
+                style={current.phase.color ? { backgroundColor: current.phase.color } : undefined}
+              >
+                <Text
+                  class={`${STATUS_TEXT_CLASS} font-semibold text-accent-foreground line-clamp-1`}
+                >
+                  {current.phase.label}
+                </Text>
+              </View>
+            </View>
+          );
+        }
+        if (current.kind === "agent") {
+          const blocked = current.agent.status === "blocked";
+          return (
+            <View class="flex-row gap-1.5">
+              {current.prefix === null ? (
+                <View class="pt-0.5">
+                  <Icon
+                    icon={
+                      blocked
+                        ? TRIANGLE_ALERT
+                        : current.agent.status === "working"
+                          ? LOADER_CIRCLE
+                          : BOT
+                    }
+                    color={
+                      blocked
+                        ? "warning"
+                        : current.agent.status === "working"
+                          ? "info"
+                          : "muted-foreground"
+                    }
+                    size={10}
+                  />
+                </View>
+              ) : (
+                <Text class={`${STATUS_TEXT_CLASS} ${blocked ? "text-warning" : "text-info"}`}>
+                  {current.prefix}
+                </Text>
+              )}
+              <Text
+                class={`${STATUS_TEXT_CLASS} flex-1 line-clamp-2 ${blocked ? "text-warning/90" : "text-muted-foreground"}`}
+                style={current.color === null ? undefined : { color: current.color }}
+              >
+                {current.agent.statusText ?? agentStatusBadgeLabel(current.agent.status) ?? ""}
+              </Text>
+            </View>
+          );
+        }
+        return (
+          <View class="flex-row items-center gap-1.5">
+            <If when={current.prefix}>
+              {(prefix) => <Text class={`${STATUS_TEXT_CLASS} text-info/80`}>{prefix()}</Text>}
+            </If>
+            <Text
+              class={`${STATUS_TEXT_CLASS} flex-1 line-clamp-1 text-muted-foreground`}
+              style={current.color === null ? undefined : { color: current.color }}
+            >
+              {current.value}
+            </Text>
+          </View>
+        );
+      }}
+    </Each>
+  );
 }
 
 /** ドラッグ中のもの */
@@ -165,6 +249,8 @@ type SectionProps = SidebarProps & {
   dnd: SidebarDnd;
   /** 並び替えの計算に使う、今のワークスペースとBoardの並び */
   order: () => readonly SidebarDropWorkspace[];
+  /** 先頭のワークスペースか。2つ目以降は見出しの上に区切り線を引く */
+  first?: () => boolean;
 };
 
 /** 並び替えの落とし先を示す線。行の高さを変えずに重ねて描く */
@@ -257,22 +343,41 @@ function BoardRow(
         >
           {board().label}
         </Text>
+        <If when={board().startup}>
+          {(startup) => (
+            // 起動時に組み直すBoardだけ色を付ける。プリセット名を覚えているだけのBoardは
+            // 起動時の見た目が変わらないため、区別が付く程度に落とす
+            <View
+              testID="sidebar-board-startup"
+              class={startup().restoreMode === "layout" ? "" : "opacity-40"}
+            >
+              <Icon
+                icon={LAYOUT_TEMPLATE}
+                color={startup().restoreMode === "layout" ? "info" : "muted-foreground"}
+                size={12}
+              />
+            </View>
+          )}
+        </If>
+        <If when={board().worktreeMissing}>
+          {() => <Icon icon={FOLDER_X} color="warning" size={12} />}
+        </If>
+        <If when={board().zoomed}>
+          {() => (
+            <View testID="sidebar-board-zoomed">
+              <Icon icon={MAXIMIZE_2} color="muted-foreground" size={12} />
+            </View>
+          )}
+        </If>
         <If when={board().bell}>{() => <Icon icon={Bell} color="warning" size={12} />}</If>
       </View>
       <If when={board().statusItems.length > 0}>
         {() => (
-          <View class="flex-row gap-1.5">
+          <View class="flex-row gap-1.5 pb-0.5">
             <View class="ml-0.5 w-0.5 rounded-full bg-muted-foreground/20" />
             <View class="flex-1">
-              <Each of={board().statusItems}>
-                {(line) => (
-                  <Text
-                    class="text-xs text-muted-foreground"
-                    style={lineColor(line()) ? { color: lineColor(line()) } : undefined}
-                  >
-                    {statusText(line())}
-                  </Text>
-                )}
+              <Each of={board().statusItems} key={(line) => line.id}>
+                {(line) => <StatusLine line={line} />}
               </Each>
             </View>
           </View>
@@ -566,6 +671,10 @@ function WorkspaceSection(props: SectionProps) {
       }
     >
       <If when={workspaceGuide()}>{(at) => <DropGuide at={at()} />}</If>
+      {/* 区切り線は区画の内側に置く。外へ出すとその分がどの区画にも属さない帯になり、ドロップ先の計算が途切れる */}
+      <If when={props.first?.() === false}>
+        {() => <View testID="sidebar-workspace-separator" class="mx-1 mb-1 h-px bg-border" />}
+      </If>
       <ContextMenu trigger={header} popupClass={MENU_CLASS}>
         <MenuItem
           class={MENU_ITEM_CLASS}
@@ -785,19 +894,22 @@ export function Sidebar(props: SidebarProps) {
         <Each of={[customView()?.id ?? WORKSPACES_VIEW_ID]}>
           {(id) =>
             id() === WORKSPACES_VIEW_ID ? (
-              <View class="flex-1 gap-1 p-1">
-                <Each of={workspaces()} key={(w) => w.workspaceId}>
-                  {(workspace) => (
-                    <WorkspaceSection
-                      {...props}
-                      workspace={workspace}
-                      drop={drop}
-                      dnd={dnd}
-                      order={dropOrder}
-                    />
-                  )}
-                </Each>
-              </View>
+              <Scroll testID="sidebar-workspaces" class="flex-1">
+                <View class="gap-1 p-1">
+                  <Each of={workspaces()} key={(w) => w.workspaceId}>
+                    {(workspace) => (
+                      <WorkspaceSection
+                        {...props}
+                        workspace={workspace}
+                        first={() => workspaces()[0]?.workspaceId === workspace().workspaceId}
+                        drop={drop}
+                        dnd={dnd}
+                        order={dropOrder}
+                      />
+                    )}
+                  </Each>
+                </View>
+              </Scroll>
             ) : (
               <BrowserTab
                 app={app}

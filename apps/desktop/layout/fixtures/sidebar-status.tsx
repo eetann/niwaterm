@@ -1,0 +1,51 @@
+// サイドバーの状態表示のテスト用のアプリ。PTYを起動せず、ワークスペースを2つにして、
+// 先頭のBoardをズーム中・起動時レイアウトに紐づけた状態で出す
+import { mount, View } from "nsh";
+import { Window } from "nsh/desktop";
+import { createAppConfig } from "../../config/app-config";
+import { hostPlatform } from "../../host-platform";
+import { createAppState } from "../app-state";
+import { BoardView } from "../BoardView";
+import { fakeSession } from "./fake-session";
+
+function App() {
+  const app = createAppState({
+    createSession: () => fakeSession(),
+    onAllWorkspacesClosed() {},
+  });
+  const config = createAppConfig({
+    manager: app.manager,
+    platform: hostPlatform(),
+    configDir: "",
+    packageEntry: null,
+    getShellRunEnv: () => ({}),
+  });
+  const firstWorkspace = app.manager.getActiveWorkspaceId();
+  const firstBoard = app.view().workspaces[0]?.boards[0]?.boardId;
+  const focusedTile = app.manager.getFocusedTileId();
+  if (firstBoard) {
+    app.manager.setBoardStartup(firstBoard, { preset: "dev", restoreMode: "layout" });
+  }
+  if (focusedTile) app.manager.toggleZoomTile(focusedTile);
+  app.manager.newWorkspace();
+  app.manager.switchWorkspace(firstWorkspace);
+  return (
+    <View class="flex-1">
+      <BoardView
+        app={app}
+        config={config}
+        fontSize={() => null}
+        lineHeight={() => null}
+        holdInput={() => false}
+        onHeldKey={() => {}}
+        sidebarVisible={() => true}
+      />
+    </View>
+  );
+}
+
+mount(() => (
+  <Window id="main" title="sidebar-status">
+    <App />
+  </Window>
+));

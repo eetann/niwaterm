@@ -13,6 +13,12 @@
       "path": "ext/niwaterm-native"
     }
   },
+  "tailwind": {
+    "fontSize": {
+      "2xs": [10, 1.625],
+      "3xs": 9
+    }
+  },
   "theme": {
     "cssVars": {
       "theme": {

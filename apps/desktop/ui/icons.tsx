@@ -45,7 +45,7 @@ export function lucideIcon(name: string): IconPaths | null {
  */
 export const themeRevision = signal(0);
 
-type ColorToken = "foreground" | "muted-foreground" | "warning" | "primary";
+type ColorToken = "foreground" | "muted-foreground" | "warning" | "info" | "primary";
 
 export function Icon(props: {
   icon: IconPaths;
