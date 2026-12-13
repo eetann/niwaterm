@@ -100,6 +100,7 @@ pub(super) struct Metrics<'a> {
 pub(super) fn draw(
     frame: &Frame,
     selected: &[Option<(u16, u16)>],
+    matched: &[Vec<(u16, u16)>],
     composition: &str,
     images: &[ImageDraw],
     focused: bool,
@@ -151,6 +152,21 @@ pub(super) fn draw(
 
     // 文字の下に置く画像（Kitty graphicsのzが負）
     p = draw_images(p, images.iter().filter(|i| i.placement.z < 0), m);
+
+    // コピーモードの検索に一致した箇所（カーソルの色を薄く重ねる）
+    let mut match_color = hsla(frame.cursor_color.unwrap_or(frame.foreground));
+    match_color.a = 0.35;
+    for (y, ranges) in matched.iter().enumerate() {
+        let top = y as f32 * lh;
+        for (from, to) in ranges {
+            p = p.fill_color(match_color).fill_rect(
+                f32::from(*from) * cw,
+                top,
+                f32::from(to - from + 1) * cw,
+                lh,
+            );
+        }
+    }
 
     // 選択範囲（文字より先に、前景色を薄く重ねる）
     for (y, cols) in selected.iter().enumerate() {

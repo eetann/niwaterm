@@ -247,6 +247,23 @@ impl Session {
             .collect()
     }
 
+    /// ビューポートの行ごとの、コピーモードの検索に一致した桁の範囲
+    fn matched_columns(&self) -> Vec<Vec<(u16, u16)>> {
+        if self.copy_matches.is_empty() {
+            return Vec::new();
+        }
+        let (cols, rows) = self.term.size();
+        let offset = self.term.history().offset;
+        (0..u64::from(rows))
+            .map(|y| {
+                self.copy_matches
+                    .iter()
+                    .filter_map(|&span| selection::columns_on_row(span, false, offset + y, cols))
+                    .collect()
+            })
+            .collect()
+    }
+
     /// ビューポートに掛かるKitty graphicsの配置を読み、新しい画像はdata URIにして持っておく
     fn update_images(&mut self) -> Vec<vt::KittyPlacement> {
         let cache = &self.images;
@@ -448,9 +465,11 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                         })
                         .collect();
                     let copy_cursor = s.copy_cursor_on_screen();
+                    let matched = s.matched_columns();
                     let p = paint::draw(
                         s.term.frame(),
                         &selected,
+                        &matched,
                         &composition,
                         &images,
                         focused,

@@ -65,6 +65,8 @@ pub struct Session {
     pub drag: Option<Drag>,
     /// コピーモードのカーソル（履歴座標の桁, 行）。コピーモードでなければNone
     pub copy_cursor: Option<(u16, u64)>,
+    /// コピーモードの検索に一致した箇所（履歴座標、両端を含む）
+    pub copy_matches: Vec<((u16, u64), (u16, u64))>,
     /// Kitty graphicsの画像のdata URI（画像のkeyごと）。画面から消えた画像は捨てる
     pub images: HashMap<u64, String>,
     /// 中身が変わるたびに進む。描画部品がこれを見て描き直す
@@ -339,6 +341,7 @@ impl TermSession {
             selection: None,
             drag: None,
             copy_cursor: None,
+            copy_matches: Vec::new(),
             images: HashMap::new(),
             changes,
             pending: Vec::new(),
@@ -601,7 +604,8 @@ impl TermSession {
         )
     }
 
-    /// コピーモードのカーソルと選択範囲を`{ cursor: { x, y } | null, range: { start, end } | null }`
+    /// コピーモードのカーソルと選択範囲、検索の一致箇所を
+    /// `{ cursor: { x, y } | null, range: { start, end } | null, matches?: [{ start, end }] }`
     /// （履歴座標、両端を含む）で描かせる。nullでコピーモードの表示をやめ、選択も外す
     pub fn set_copy_mode(&mut self, state: JsonValue) {
         let point = |v: Option<&JsonValue>| {
@@ -614,9 +618,19 @@ impl TermSession {
         self.with(|s| {
             if state.is_null() {
                 s.copy_cursor = None;
+                s.copy_matches.clear();
                 s.selection = None;
             } else {
                 s.copy_cursor = point(state.get("cursor"));
+                s.copy_matches = state
+                    .get("matches")
+                    .and_then(JsonValue::as_array)
+                    .map(|list| {
+                        list.iter()
+                            .filter_map(|m| Some((point(m.get("start"))?, point(m.get("end"))?)))
+                            .collect()
+                    })
+                    .unwrap_or_default();
                 let range = state.get("range");
                 match (
                     point(range.and_then(|r| r.get("start"))),

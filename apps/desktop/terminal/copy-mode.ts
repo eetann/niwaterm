@@ -105,8 +105,16 @@ export function createCopyMode(native: TermSession, host: CopyModeHost): CopyMod
       native.setCopyMode(null);
     } else {
       const range = copyModeRange(state, cols());
+      // 入力中は打ちかけの文字列で先に光らせ、確定後は直前の検索（n/Nで繰り返す分）を光らせ続ける
+      const query = state.searchInput?.query || state.lastSearch?.query || "";
+      const accept = exactCaseFilter(query);
+      const matches =
+        query === ""
+          ? []
+          : (native.search(query, "viewport") as Match[]).filter((m) => !accept || accept(m));
       native.setCopyMode({
         cursor: state.cursor,
+        matches,
         range: range
           ? {
               start: range.mode === "line" ? { x: 0, y: range.start.y } : range.start,
