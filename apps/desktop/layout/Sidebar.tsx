@@ -22,7 +22,7 @@ import {
   type SidebarBoardStatusLine,
   type SidebarWorkspaceItem,
 } from "../../../src/core/sidebar-props";
-import { BrowserTab } from "../browser/BrowserTab";
+import { type BrowserKeySink, BrowserTab } from "../browser/BrowserTab";
 import type { AppConfig } from "../config/app-config";
 import { createLayoutSource } from "../config/project-config";
 import { HintLabel } from "../ui/hint-mode";
@@ -54,6 +54,8 @@ export interface SidebarActions {
 
 export interface SidebarProps {
   app: AppState;
+  /** カスタムビューのページで押されたprefixと2打目の受け口 */
+  browserKeys?: BrowserKeySink | undefined;
   config: AppConfig;
   /** 出しているビュー（`workspaces`かcustomViewのid） */
   view: () => string;
@@ -594,6 +596,7 @@ export function Sidebar(props: SidebarProps) {
                 tabId={`sidebar-${id()}`}
                 url={customView()?.url ?? "about:blank"}
                 visible
+                keys={props.browserKeys}
               />
             )
           }

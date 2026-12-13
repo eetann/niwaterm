@@ -7,7 +7,7 @@ import { cleanup, computed, effect, signal, untracked, View, type ViewRef } from
 import type { TabId } from "../../../src/core/tile-layout";
 import type { AppConfig } from "../config/app-config";
 import type { AppState } from "../layout/app-state";
-import { BrowserTab } from "./BrowserTab";
+import { type BrowserKeySink, BrowserTab } from "./BrowserTab";
 
 /** ウィンドウの中での矩形（ルートのビューの左上から） */
 interface PageRect {
@@ -116,6 +116,7 @@ export function BrowserLayer(props: {
   app: AppState;
   config: AppConfig;
   layer: BrowserLayerState;
+  keys?: BrowserKeySink | undefined;
 }) {
   const { app, config, layer } = props;
   const kept = signal<Record<TabId, string>>({});
@@ -177,6 +178,7 @@ export function BrowserLayer(props: {
                 tabId={id()}
                 url={untracked(kept)[id()] ?? ""}
                 visible={placement() !== undefined}
+                keys={props.keys}
               />
             </View>
           );

@@ -21,11 +21,25 @@ export type BrowserKeyForwardMessage =
   | { kind: "reset" };
 
 /**
+ * ページからアプリへの送り方。`electrobun`はElectrobunのhost-message、`nsh`はnshのWebViewの
+ * `window.nsh.postMessage`（`onMessage`へ`{"niwatermKey": ...}`のJSONが届く）
+ */
+export type BrowserKeyForwardTransport = "electrobun" | "nsh";
+
+const NSH_POST_SOURCE = `if (window.nsh && window.nsh.postMessage) {
+        window.nsh.postMessage(JSON.stringify({ niwatermKey: message }));
+        return;
+      }`;
+
+/**
  * ページにキー転送のリスナを入れる。既に入っていればprefixだけ差し替える
  * （設定のホットリロードでprefixが変わったとき、リスナを二重に登録しないため）。
  * prefixがnullならprefix機能が無効なので、何も横取りしない
  */
-export function buildBrowserKeyForwardScript(prefix: ParsedKeyBinding | null): string {
+export function buildBrowserKeyForwardScript(
+  prefix: ParsedKeyBinding | null,
+  transport: BrowserKeyForwardTransport = "electrobun",
+): string {
   return `(() => {
     const __prefix = ${JSON.stringify(prefix)};
     const __state = window.__niwatermKeyForward;
@@ -37,6 +51,7 @@ export function buildBrowserKeyForwardScript(prefix: ParsedKeyBinding | null): s
     const state = { prefix: __prefix, armed: false };
     window.__niwatermKeyForward = state;
     const post = (message) => {
+      ${transport === "nsh" ? NSH_POST_SOURCE : ""}
       const bridge = window.__electrobunEventBridge || window.__electrobunInternalBridge;
       if (!bridge) return;
       // setTimeoutで包むのはBun FFIとの競合状態を避けるためのworkaround

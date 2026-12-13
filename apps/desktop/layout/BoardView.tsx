@@ -30,12 +30,15 @@ import {
   createBrowserLayerState,
   type BrowserLayerState,
 } from "../browser/BrowserLayer";
+import type { BrowserKeySink } from "../browser/BrowserTab";
 import type { AppConfig } from "../config/app-config";
 import { createLayoutSource } from "../config/project-config";
 import type { SidebarToolbarProps } from "../ui/sidebar-toolbar";
 
 interface BoardViewProps {
   app: AppState;
+  /** ブラウザタブのページで押されたprefixと2打目の受け口 */
+  browserKeys?: BrowserKeySink;
   fontSize: () => number | null;
   lineHeight: () => number | null;
   /** CSSのfont-familyの並び。省略時はOSの等幅フォント */
@@ -444,6 +447,7 @@ export function BoardView(props: BoardViewProps) {
             toolbar={props.sidebarToolbar}
             width={props.sidebarWidth}
             onResize={props.onResizeSidebar}
+            browserKeys={props.browserKeys}
           />
         )}
       </If>
@@ -462,7 +466,14 @@ export function BoardView(props: BoardViewProps) {
           {(node) => <If when={node()}>{(n) => <NodeView {...tileProps} node={n()} />}</If>}
         </Each>
         <If when={props.config}>
-          {(config) => <BrowserLayer app={props.app} config={config()} layer={browserLayer} />}
+          {(config) => (
+            <BrowserLayer
+              app={props.app}
+              config={config()}
+              layer={browserLayer}
+              keys={props.browserKeys}
+            />
+          )}
         </If>
         <PopupView
           app={props.app}

@@ -2,7 +2,13 @@
 // ページへ`window.niwaterm`（`call(name, payload)`で設定のhandlersを呼ぶ）を入れる。
 
 import type { ResolvedCustomViewConfig } from "@niwaterm/config";
-import { cleanup, token, View, WebView } from "nsh";
+import { cleanup, effect, token, untracked, View, WebView } from "nsh";
+import type { ParsedKeyBinding } from "@niwaterm/config";
+import type { KeyboardEventLike } from "../../../src/core/tile-keybindings";
+import {
+  buildBrowserKeyForwardScript,
+  parseBrowserKeyForwardMessage,
+} from "../../../src/mainview/browser-key-forward";
 import { AppInfo } from "niwaterm-native";
 import type { TabId } from "../../../src/core/tile-layout";
 import type { AppConfig } from "../config/app-config";
@@ -73,6 +79,13 @@ function parseCall(data: string): { callId: string; name: string; payload: unkno
   }
 }
 
+/** ページで押されたキーの受け口（prefixと2打目をアプリのキーの割り当てへ回す） */
+export interface BrowserKeySink {
+  prefix(): ParsedKeyBinding | null;
+  feedKey(e: KeyboardEventLike): void;
+  reset(): void;
+}
+
 export interface BrowserTabProps {
   app: AppState;
   config: AppConfig;
@@ -80,6 +93,7 @@ export interface BrowserTabProps {
   /** 開いたときのURL。部品を作ったときの値を使い、以降の移動はWebViewに任せる */
   url: string;
   visible: boolean;
+  keys?: BrowserKeySink | undefined;
 }
 
 export function BrowserTab(props: BrowserTabProps) {
@@ -91,7 +105,26 @@ export function BrowserTab(props: BrowserTabProps) {
   const slot = webViewSlot(tabId);
   cleanup(() => slot.dispose());
 
+  // prefixが変わったら、読み込み済みのページのリスナへも新しいprefixを渡す（スクリプトは二重に登録しない）
+  effect(() => {
+    const prefix = props.keys?.prefix() ?? null;
+    untracked(() => slot.get()?.injectJavaScript(buildBrowserKeyForwardScript(prefix, "nsh")));
+  });
+  const keyScript = () =>
+    props.keys
+      ? buildBrowserKeyForwardScript(
+          untracked(() => props.keys?.prefix() ?? null),
+          "nsh",
+        )
+      : "";
+
   const onMessage = (data: string) => {
+    const key = parseBrowserKeyForwardMessage(data);
+    if (key) {
+      if (key.kind === "reset") props.keys?.reset();
+      else props.keys?.feedKey(key.event);
+      return;
+    }
     if (!view) return;
     const call = parseCall(data);
     if (!call) return;
@@ -120,9 +153,10 @@ export function BrowserTab(props: BrowserTabProps) {
               // file:のbaseUrlは渡さない。インラインのHTMLはbaseUrlの生まれ（origin）で動き、
               // nshはWebViewにhttp・httpsしか許さないため、file:を渡すとページごと拒まれる
               html,
-              injectedJavaScriptBeforeContentLoaded: bootstrapScript(view?.handlerNames ?? []),
+              injectedJavaScriptBeforeContentLoaded:
+                bootstrapScript(view?.handlerNames ?? []) + keyScript(),
             }
-          : { src: url })}
+          : { src: url, injectedJavaScriptBeforeContentLoaded: keyScript() })}
         onMessage={(e) => onMessage(e.data)}
         onNavigationStateChange={(e) => {
           // カスタムビューはHTMLを渡して出すので、URLは設定のものから動かさない

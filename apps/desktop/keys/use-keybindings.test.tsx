@@ -16,6 +16,18 @@ test("prefixの後の2打目でタイルを分割する", async () => {
   expect(await tabBars(app)).toBe(3);
 });
 
+test("ブラウザタブのページから転送されたprefixと2打目でも、タイルを分割する", async () => {
+  const app = await open("./fixtures/keys.tsx", { width: 800, height: 600 });
+  await app.press("id:page-prefix");
+  await app.press("id:page-d");
+  expect(await tabBars(app)).toBe(2);
+  // 待ち中にもう一度prefixが来たら（ページがそのまま受け取る）、待ちをやめるだけ
+  await app.press("id:page-prefix");
+  await app.press("id:page-prefix");
+  await app.press("id:page-d");
+  expect(await tabBars(app)).toBe(2);
+});
+
 test("prefixの後にEscapeを押すと、2打目のキーは効かない", async () => {
   const app = await open("./fixtures/keys.tsx", { width: 800, height: 600 });
   await app.keyboard.press("ctrl+b");

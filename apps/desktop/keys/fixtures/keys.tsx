@@ -57,6 +57,35 @@ function App() {
       </Text>
       <Text>{`focused:${app.view().focusedTileId ?? ""}`}</Text>
       <Text>{`popup:${popupGeometryLabel(app.view().popup)}`}</Text>
+      {/* ブラウザタブのページから転送されたキー（ctrl+b・d・もう一度ctrl+b）の代わり */}
+      <View
+        testID="page-prefix"
+        class="h-2 w-2"
+        onPress={() =>
+          keys.feedKey({
+            key: "b",
+            code: "KeyB",
+            ctrlKey: true,
+            metaKey: false,
+            altKey: false,
+            shiftKey: false,
+          })
+        }
+      />
+      <View
+        testID="page-d"
+        class="h-2 w-2"
+        onPress={() =>
+          keys.feedKey({
+            key: "d",
+            code: "KeyD",
+            ctrlKey: false,
+            metaKey: false,
+            altKey: false,
+            shiftKey: false,
+          })
+        }
+      />
       <BoardView
         app={app}
         fontSize={() => null}

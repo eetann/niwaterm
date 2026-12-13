@@ -327,6 +327,7 @@ function App() {
                       }}
                       onUiRequestTaken={() => uiRequest.set(null)}
                       onHeldKey={keys.heldKey}
+                      browserKeys={keys}
                     />
                   )}
                 </If>

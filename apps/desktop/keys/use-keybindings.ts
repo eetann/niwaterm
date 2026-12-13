@@ -2,9 +2,13 @@
 
 import { Clipboard, effect, keymap, signal } from "nsh";
 import { AlertDialog } from "nsh/base";
-import type { KeybindAction } from "@niwaterm/config";
+import type { KeybindAction, ParsedKeyBinding } from "@niwaterm/config";
 import { compileKeybindings } from "../../../packages/config/src/keybindings";
-import { actionToTileCommand } from "../../../src/core/tile-keybindings";
+import {
+  actionToTileCommand,
+  keyBodyFromEvent,
+  type KeyboardEventLike,
+} from "../../../src/core/tile-keybindings";
 import { keyToBytes } from "../../../src/core/key-to-bytes";
 import type { StatusBarOps } from "../../../src/core/ipc-handler";
 import type { UiRequest } from "../layout/BoardDialogs";
@@ -27,6 +31,13 @@ export interface Keybindings {
   reset(): void;
   /** キーを介さずにアクションを行う（サイドバーのツールバーのボタンなど） */
   runAction(action: KeybindAction): void;
+  /**
+   * ブラウザタブのページから転送されたキーを、アプリで押したのと同じに扱う。WebViewにフォーカスが
+   * ある間はアプリのキーの割り当てが効かないため、ページがprefixと2打目を横取りして送ってくる
+   */
+  feedKey(e: KeyboardEventLike): void;
+  /** 設定のprefix。ページへ入れるキー転送のスクリプトが使う */
+  prefix(): ParsedKeyBinding | null;
 }
 
 /**
@@ -95,13 +106,24 @@ export function useKeybindings(
   };
 
   let current: PrefixKeys | null = null;
+  // 今割り当てているキーと、その処理。ページから転送されたキーを同じ処理へ回すため
+  const bound = new Map<string, () => void>();
   effect(() => {
     const compiled = compileKeybindings(config.resolved().keybindings);
     const keys = createPrefixKeys({
       compiled,
       // 端末の入力欄が自分で割り当てたキー（矢印・Ctrl+文字）より先に取る
-      bind: (keystroke, handler) =>
-        keymap.bind(keystroke, () => handler(), { when: "always", overFocused: true }),
+      bind: (keystroke, handler) => {
+        const unbind = keymap.bind(keystroke, () => handler(), {
+          when: "always",
+          overFocused: true,
+        });
+        bound.set(keystroke, handler);
+        return () => {
+          unbind();
+          if (bound.get(keystroke) === handler) bound.delete(keystroke);
+        };
+      },
       run: (command) => runTileCommand(command, target),
       sendPrefix: () => {
         const prefix = compiled.prefix;
@@ -148,5 +170,25 @@ export function useKeybindings(
     heldKey: () => current?.heldKey(),
     reset: () => current?.reset(),
     runAction: (action) => runTileCommand(actionToTileCommand(action), target),
+    feedKey: (e) => {
+      const keystroke = toKeystroke({
+        cmd: e.metaKey,
+        ctrl: e.ctrlKey,
+        alt: e.altKey,
+        shift: e.shiftKey,
+        key: keyBodyFromEvent(e),
+      });
+      // 待ち中にもう一度prefixが来たら、ページがそのキーをそのまま受け取っている（tmuxのsend-prefix）。
+      // 端末へprefixを送る割り当ては使わず、待ちをやめるだけにする
+      const prefix = compileKeybindings(config.resolved().keybindings).prefix;
+      if (awaiting() && prefix !== null && keystroke === toKeystroke(prefix)) {
+        current?.reset();
+        return;
+      }
+      const handler = bound.get(keystroke);
+      if (handler) handler();
+      else if (awaiting()) current?.heldKey();
+    },
+    prefix: () => compileKeybindings(config.resolved().keybindings).prefix,
   };
 }

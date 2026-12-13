@@ -136,7 +136,7 @@ function altKeyBodyFromCode(code: string): string | null {
 // @niwaterm/configのKeyBindingString表記（"up"/"["/"]"等）にキー本体を正規化する。
 // ブラケット・バッククォートのみcodeで判定する（Shiftで文字自体が変わる
 // （例: ` → ~）ためe.keyでは判定できない。toggle-popupの既定"`"がこれに該当する）。
-function keyBodyFromEvent(e: KeyboardEventLike): string {
+export function keyBodyFromEvent(e: KeyboardEventLike): string {
   if (e.code === "BracketRight") return "]";
   if (e.code === "BracketLeft") return "[";
   if (e.code === "Backquote") return "`";

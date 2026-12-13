@@ -32,6 +32,10 @@ function createFakePage() {
     },
   };
   const run = (script: string) => new Function("window", script)(win);
+  // nshのWebViewのwindow.nsh.postMessageの送り先
+  const setSink = (sink: (m: string) => void) => {
+    win["nsh"] = { postMessage: sink };
+  };
   const keydown = (k: string, opts: Partial<KeyboardEventLike> = {}): FakeKeydown => {
     const e: FakeKeydown = {
       key: k,
@@ -56,12 +60,24 @@ function createFakePage() {
     for (const fn of listeners.get("blur") ?? []) fn({});
   };
   const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
-  return { run, keydown, blur, flush, posted, listeners };
+  return { run, keydown, blur, flush, posted, listeners, setSink };
 }
 
 const ctrlS = parseKeyBindingString("ctrl+s");
 
 describe("buildBrowserKeyForwardScript", () => {
+  test("nshのWebViewでは、window.nsh.postMessageで送る", () => {
+    const page = createFakePage();
+    const raw: string[] = [];
+    page.setSink((m) => raw.push(m));
+    page.run(buildBrowserKeyForwardScript(ctrlS, "nsh"));
+    const first = page.keydown("s", { ctrlKey: true, code: "KeyS" });
+    expect(first.prevented).toBe(true);
+    expect(raw.map((m) => parseBrowserKeyForwardMessage(m)?.kind)).toEqual(["keydown"]);
+    // Electrobunのブリッジへは送らない
+    expect(page.posted).toEqual([]);
+  });
+
   test("prefixと2打目を横取りしてmainviewへ転送する", async () => {
     const page = createFakePage();
     page.run(buildBrowserKeyForwardScript(ctrlS));
