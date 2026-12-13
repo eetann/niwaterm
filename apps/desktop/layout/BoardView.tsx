@@ -7,7 +7,7 @@ import {
   type ResolvedAppearanceConfig,
   type ShellProfile,
 } from "@niwaterm/config";
-import { computed, effect, signal, untracked, View } from "nsh";
+import { computed, effect, LayoutAnimation, signal, untracked, View } from "nsh";
 import { AlertDialog } from "nsh/base";
 import { TerminalPane } from "niwaterm-native";
 import { applyAndBindStartupLayout } from "../../../src/core/board-startup";
@@ -18,6 +18,7 @@ import type { TabId, TileLeaf, TileNode } from "../../../src/core/tile-layout";
 import type { AppState } from "./app-state";
 import { type UiRequest, useBoardDialogs } from "./BoardDialogs";
 import { PopupView } from "./PopupView";
+import { tileRects } from "./tile-rects";
 import { Sidebar, type SidebarActions, WORKSPACES_VIEW_ID } from "./Sidebar";
 import { TabBar } from "./TabBar";
 import { TerminalMenu } from "./TerminalMenu";
@@ -333,6 +334,73 @@ function NodeView(props: TileProps & { node: TileNode; pending?: TabId[] }) {
   );
 }
 
+/** タイルが分割・ズーム・閉じるときに、位置と大きさを動かす時間(ms) */
+const TILE_ANIMATION_MS = 180;
+
+/** 木の形（分割の向き・比率とタイルのid）。タブの切り替えでは変わらない */
+function shapeOf(node: TileNode | null): string {
+  if (!node) return "";
+  if (node.kind === "leaf") return node.id;
+  return `(${node.direction}:${node.ratio}:${shapeOf(node.first)},${shapeOf(node.second)})`;
+}
+
+/**
+ * タイルを、木の入れ子ではなく平らに、idごとに置いたまま並べる。木が変わってもタイルのビューを
+ * 作り直さず位置と大きさだけを変えるので、appearance.tileAnimationのときはnshのレイアウトの
+ * アニメーションで動かせる（新しく出る・消えるタイルは不透明度で出し入れする）。
+ * タイルの中身（タブの並び・前面のタブ）が変わったタイルだけは作り直す
+ */
+function TileArea(props: TileProps & { tree: () => TileNode | null }) {
+  const size = signal({ width: 0, height: 0 });
+  const rects = computed(() => {
+    const tree = props.tree();
+    const { width, height } = size();
+    if (!tree || width <= 0 || height <= 0) return [];
+    return tileRects(tree, width, height, props.look().tileGap);
+  });
+  const leaves = computed(() => rects().map((r) => r.leaf), {
+    equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
+  });
+  const shape = computed(() => shapeOf(props.tree()));
+  let previousShape: string | null = null;
+  effect(() => {
+    const current = shape();
+    const animate =
+      previousShape !== null && previousShape !== current && props.look().tileAnimation;
+    previousShape = current;
+    if (animate) {
+      LayoutAnimation.configureNext(
+        LayoutAnimation.create(TILE_ANIMATION_MS, "easeInEaseOut", "opacity"),
+      );
+    }
+  });
+  return (
+    <View
+      class="flex-1"
+      onLayout={(e) => size.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
+    >
+      <Each of={leaves()} key={(leaf) => JSON.stringify(leaf)}>
+        {(leaf) => {
+          const rect = () => rects().find((r) => r.leaf.id === leaf().id);
+          return (
+            <View
+              class="absolute"
+              style={(() => {
+                const r = rect();
+                return r
+                  ? { left: r.x, top: r.y, width: r.width, height: r.height }
+                  : { left: 0, top: 0, width: 0, height: 0 };
+              })()}
+            >
+              <TileView {...props} tile={leaf()} />
+            </View>
+          );
+        }}
+      </Each>
+    </View>
+  );
+}
+
 export function BoardView(props: BoardViewProps) {
   // タイルの木が変わったときだけ組み直す（出力やフォーカスの移動では作り直さない）
   const tree = computed(
@@ -462,9 +530,7 @@ export function BoardView(props: BoardViewProps) {
             </View>
           )}
         </Each>
-        <Each of={[tree()]}>
-          {(node) => <If when={node()}>{(n) => <NodeView {...tileProps} node={n()} />}</If>}
-        </Each>
+        <TileArea {...tileProps} tree={tree} />
         <If when={props.config}>
           {(config) => (
             <BrowserLayer
