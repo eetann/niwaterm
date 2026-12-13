@@ -424,7 +424,7 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
         {(current) => (
           <Dialog
             animation="none"
-            class="w-96 overflow-hidden rounded-lg border border-border bg-popover shadow-lg"
+            class="m-auto w-96 overflow-hidden rounded-lg border border-border bg-popover shadow-lg"
             backdropClass="bg-background/40"
             accessibilityLabel={current().title}
             onOpenChange={(e) => {
@@ -455,7 +455,7 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
         {(current) => (
           <Dialog
             animation="none"
-            class="w-96 gap-3 rounded-lg border border-border bg-popover p-4 shadow-lg"
+            class="m-auto w-96 gap-3 rounded-lg border border-border bg-popover p-4 shadow-lg"
             backdropClass="bg-background/40"
             accessibilityLabel="ワークツリーの削除"
             onOpenChange={(e) => {
@@ -509,7 +509,7 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
         {(current) => (
           <Dialog
             animation="none"
-            class="w-80 gap-2 rounded-lg border border-border bg-popover p-4 shadow-lg"
+            class="m-auto w-80 gap-2 rounded-lg border border-border bg-popover p-4 shadow-lg"
             backdropClass="bg-background/40"
             accessibilityLabel={current().title}
             onOpenChange={(e) => {

@@ -22,7 +22,7 @@ export function ConfigSummaryDialog(props: ConfigSummaryDialogProps) {
   return (
     <Dialog
       animation="none"
-      class="h-4/5 w-2xl overflow-hidden rounded-lg border border-border bg-popover shadow-lg"
+      class="m-auto h-4/5 w-2xl overflow-hidden rounded-lg border border-border bg-popover shadow-lg"
       backdropClass="bg-background/40"
       accessibilityLabel="設定"
       onOpenChange={(e) => {

@@ -38,7 +38,7 @@ export function CommandPalette(props: CommandPaletteProps) {
   return (
     <Dialog
       animation="none"
-      class="w-xl overflow-hidden rounded-lg border border-border bg-popover shadow-lg"
+      class="m-auto w-xl overflow-hidden rounded-lg border border-border bg-popover shadow-lg"
       backdropClass="bg-background/40"
       accessibilityLabel="コマンドパレット"
       onOpenChange={(e) => {

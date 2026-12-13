@@ -164,7 +164,7 @@ export function CommandTemplateDialog(props: CommandTemplateDialogProps) {
   return (
     <Dialog
       animation="none"
-      class="w-2xl overflow-hidden rounded-lg border border-border bg-popover shadow-lg"
+      class="m-auto w-2xl overflow-hidden rounded-lg border border-border bg-popover shadow-lg"
       backdropClass="bg-background/40"
       accessibilityLabel="コマンドテンプレート"
       onOpenChange={(e) => {

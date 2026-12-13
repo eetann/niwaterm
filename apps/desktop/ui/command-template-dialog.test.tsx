@@ -31,3 +31,13 @@ test("Ctrl+Enterで貼り付ける", async () => {
   await app.wait(50);
   expect(app.shows("text:result:paste:main:x")).toBe(true);
 });
+
+test("ダイアログはウィンドウの左上ではなく中央に出る", async () => {
+  const app = await open("./fixtures/template-dialog.tsx", OPTIONS);
+  await app.wait(50);
+  const field = app.layout("id:template-field-path");
+  if (!field) throw new Error("入力欄が見つかりません");
+  // 幅2xl（672pt）のダイアログが中央にあれば、欄の左端はウィンドウの左端から離れる
+  expect(field.x > 80).toBe(true);
+  expect(Math.abs(field.x + field.width / 2 - 450) < 80).toBe(true);
+});
