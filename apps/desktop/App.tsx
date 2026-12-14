@@ -241,7 +241,11 @@ function App() {
     uiRequest.set({ windowId: app.manager.getFocusedWindowId(), request });
   /** OSウィンドウを前面へ出す。省略時はフォーカス中のウィンドウ */
   const activateWindow = (windowId?: string | null) => {
-    windowRefs.get(windowId ?? app.manager.getFocusedWindowId())?.focus();
+    const ref = windowRefs.get(windowId ?? app.manager.getFocusedWindowId());
+    if (!ref) return;
+    // Windowsでは他のアプリが前面にいると、focus()だけではOSに拒まれて前面へ出ない
+    AppInfo.takeForeground();
+    ref.focus();
   };
   const notifier = createNotifier({
     showTab: (tabId) => {

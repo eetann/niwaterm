@@ -3,6 +3,7 @@
 
 mod config_types;
 mod config_vm;
+mod foreground;
 mod ipc_server;
 mod keyboard_layout;
 mod paths;
@@ -103,6 +104,12 @@ impl AppInfo {
         let bytes = std::fs::read(&path).ok();
         let _ = std::fs::remove_file(&path);
         bytes
+    }
+
+    /// このアプリを前面のプロセスにする（Windowsのみ）。他のアプリが前面にいるときの`WindowRef.focus()`が
+    /// OSに拒まれないよう、その直前に呼ぶ。
+    pub fn take_foreground() {
+        foreground::take();
     }
 
     /// アプリのプロセスID（`niwa ping`が返す）。
