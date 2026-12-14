@@ -27,6 +27,8 @@ export interface SidebarToolbarEntry extends ComponentEntry {
   label: string;
   /** 未指定は空文字列 */
   html: string;
+  /** 未指定は空配列 */
+  content: ResolvedSidebarToolbarItem["content"];
   /** runを持つ部品ではnull */
   action: ResolvedSidebarToolbarItem["action"];
 }
@@ -59,6 +61,7 @@ export function createSidebarToolbar(
       icon: entry.icon,
       label: entry.label,
       html: entry.html,
+      content: entry.content,
       tooltip: entry.tooltip,
       color: entry.color,
       dynamic: entry.render !== undefined || entry.source !== null,

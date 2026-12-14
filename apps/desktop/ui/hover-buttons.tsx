@@ -1,8 +1,10 @@
 // タブの端に出すホバーボタン（設定のhoverButtons）。取っ手があれば押して開き、無ければ端の帯へ
 // マウスを寄せた間だけ開く。項目は開くたびに設定の関数で組み立て、押されたら設定の関数を呼ぶ。
-// nshではHTMLを差し込めないので、htmlの項目はタグを除いた文字で出し、設定のcssとicon（HTML）は使わない。
+// 項目のcontentはUI部品で描く。nshではHTMLを差し込めないので、htmlの項目はタグを除いた文字で出し、設定のcssは使わない。
+// floatingの取っ手のiconはlucideのアイコン名として描く。
 
 import type { HoverButtonPosition, ResolvedHoverButtonConfig } from "@niwaterm/config";
+import { DEFAULT_HOVER_HANDLE_ICON } from "../../../packages/config/src/hover-button";
 import { computed, effect, signal, Text, untracked, View } from "nsh";
 import { Popover } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
@@ -12,6 +14,7 @@ import type { AppConfig } from "../config/app-config";
 import type { AppState } from "../layout/app-state";
 import { Icon, lucideIcon, Plus } from "./icons";
 import { stripTags } from "./status-bar";
+import { UiContentView } from "./ui-node";
 
 /** `niwa tab hover reveal`で出したままにしている枠。nullなら無し */
 export const revealedHover = signal<{ tabId: string; position: HoverButtonPosition } | null>(null);
@@ -46,6 +49,13 @@ function placementOf(position: HoverButtonPosition): Placement {
   return position === "left" ? "right" : "left";
 }
 
+/** 枠を取っ手のどちら側へ揃えるか。右寄りの位置で始端に揃えると、枠がタイルの右へはみ出す */
+function alignOf(position: HoverButtonPosition): "start" | "center" | "end" {
+  if (position.endsWith("-right")) return "end";
+  if (position.endsWith("-left")) return "start";
+  return "center";
+}
+
 /**
  * 取っ手が無いときの見えない帯。辺なら辺に沿って伸ばし、角なら正方形にする。
  * 地も中身も無いViewはマウスの当たり判定に載らないので、自分でonMouseEnterを受ける
@@ -78,6 +88,20 @@ function Strip(props: {
 const STRIP_CLOSE_DELAY_MS = 300;
 
 const ELLIPSIS = lucideIcon("ellipsis") ?? Plus;
+const MENU = lucideIcon("menu") ?? ELLIPSIS;
+
+/**
+ * "floating"の取っ手の中身。handle.iconはlucideのアイコン名で、名前でなければ文字として出す。
+ * 既定値（DEFAULT_HOVER_HANDLE_ICON）はElectrobun版のHTML向けの文字なので、同じ形のアイコンに置き換える
+ */
+function FloatingHandleIcon(props: { icon: string }) {
+  const named = props.icon === DEFAULT_HOVER_HANDLE_ICON ? MENU : lucideIcon(props.icon);
+  return named ? (
+    <Icon icon={named} color="muted-foreground" size={12} />
+  ) : (
+    <Text class="text-xs text-muted-foreground">{stripTags(props.icon)}</Text>
+  );
+}
 const PANEL_CLASS = "min-w-32 max-w-80 rounded-md border border-border bg-popover p-1 shadow-md";
 const ITEM_CLASS = "cursor-pointer rounded-sm px-2 py-1 hover:bg-accent";
 
@@ -100,9 +124,20 @@ function Items(props: {
             accessibilityLabel={entry().tooltip || entry().label}
             onPress={() => props.onRun(entry())}
           >
-            <Text class="text-xs text-popover-foreground">
-              {entry().html !== "" ? stripTags(entry().html) : entry().label}
-            </Text>
+            <If
+              when={entry().content.length > 0 ? entry().content : null}
+              else={
+                <Text class="text-xs text-popover-foreground">
+                  {entry().html !== "" ? stripTags(entry().html) : entry().label}
+                </Text>
+              }
+            >
+              {(content) => (
+                <View class="flex-row items-center gap-1 text-xs text-popover-foreground">
+                  <UiContentView content={content} size="xs" />
+                </View>
+              )}
+            </If>
             <If when={entry().tooltip !== "" && entry().tooltip !== entry().label}>
               {() => <Text class="text-xs text-muted-foreground">{entry().tooltip}</Text>}
             </If>
@@ -186,6 +221,7 @@ function HoverButton(props: {
           testID={`hover-button-${button.id}`}
           open={open()}
           placement={placement}
+          align={alignOf(button.position)}
           popupClass={PANEL_CLASS}
           onOpenChange={(e) => setOpen(e.open)}
           trigger={
@@ -197,7 +233,11 @@ function HoverButton(props: {
               }
               accessibilityLabel={`ホバーボタン ${button.id}`}
             >
-              <Icon icon={ELLIPSIS} color="muted-foreground" size={12} />
+              {button.handle.style === "floating" ? (
+                <FloatingHandleIcon icon={button.handle.icon} />
+              ) : (
+                <Icon icon={ELLIPSIS} color="muted-foreground" size={12} />
+              )}
             </View>
           }
         >
@@ -209,6 +249,7 @@ function HoverButton(props: {
           class={button.position === "left" || button.position === "right" ? "flex-1" : undefined}
           open={open()}
           placement={placement}
+          align={alignOf(button.position)}
           popupClass={PANEL_CLASS}
           onOpenChange={(e) => setOpen(e.open)}
           trigger={

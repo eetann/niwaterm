@@ -10,6 +10,7 @@ function item(overrides: Partial<ResolvedSidebarToolbarItem>): ResolvedSidebarTo
     icon: "",
     label: "",
     html: "",
+    content: [],
     tooltip: "",
     color: "",
     dynamic: false,
@@ -65,7 +66,7 @@ export const Customized: Story = {
       },
     },
     values: {
-      branch: { text: "feat/sidebar-toolbar", html: "", tooltip: "", color: "" },
+      branch: { text: "feat/sidebar-toolbar", html: "", content: [], tooltip: "", color: "" },
     },
   },
 };

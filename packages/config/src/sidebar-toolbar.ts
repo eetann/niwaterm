@@ -7,6 +7,7 @@
 
 import type { KeybindAction } from "./keybindings";
 import type { StatusBarComponentConfig } from "./status-bar";
+import type { UiChild, UiContent } from "./ui";
 
 /** 部品を並べる区画 */
 export type SidebarToolbarSection = "left" | "right";
@@ -38,6 +39,11 @@ export interface SidebarToolbarComponentConfig extends StatusBarComponentConfig 
    * 外部から来た文字列を埋め込むときはユーザー側でエスケープすること
    */
   html?: string;
+  /**
+   * labelの代わりに出すUI部品（`@niwaterm/config`のText・Badge・Iconなど）。source・renderを書いた部品では
+   * 使わない（renderからcontentを返す）。nsh版でだけ描かれ、Electrobun版ではlabel・htmlが出る
+   */
+  content?: UiChild;
   /** 押した時に実行するキーバインドのアクション（`quit-app`等）。runと同時には書けない（runが優先される） */
   action?: KeybindAction;
 }
@@ -65,11 +71,13 @@ export interface ResolvedSidebarToolbarItem {
   label: string;
   /** 固定のHTML。未指定は空文字列 */
   html: string;
+  /** 固定のUI部品。未指定は空配列 */
+  content: UiContent[];
   /** 未指定は空文字列 */
   tooltip: string;
   /** 未指定は空文字列 */
   color: string;
-  /** 値（statusBarValuesと同じ形）をbun側から受け取って出すか。trueならlabel・htmlは使わない */
+  /** 値（statusBarValuesと同じ形）をbun側から受け取って出すか。trueならlabel・html・contentは使わない */
   dynamic: boolean;
   /** runを持つか。押した時にbunへ伝える */
   runnable: boolean;

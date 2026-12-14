@@ -1,5 +1,5 @@
 import { describe, expect, test } from "./testing";
-import type { HoverButtonContext, Niwa } from "@niwaterm/config";
+import { type HoverButtonContext, Indicator, type Niwa } from "@niwaterm/config";
 import { createHoverButtons, type HoverButtonGroup } from "./hover-buttons";
 
 const niwa = {} as Niwa;
@@ -121,6 +121,24 @@ describe("createHoverButtons", () => {
     );
     const items = await buttons.build(ctx(), "git");
     expect(items.map((item) => item.label)).toEqual(["残る"]);
+  });
+
+  test("contentだけの項目もUI部品の並びとして渡す", async () => {
+    const mark = Indicator({ tone: "warning" });
+    const buttons = createHoverButtons(
+      [
+        group({
+          items: () => [
+            { content: mark, run: () => {} },
+            { content: [null, false], run: () => {} },
+          ],
+        }),
+      ],
+      niwa,
+    );
+    const items = await buttons.build(ctx(), "git");
+    // 中身の無いcontentしか持たない項目は落とす
+    expect(items.map((item) => item.content)).toEqual([[mark]]);
   });
 
   test("itemsが例外を投げても空配列で返す", async () => {

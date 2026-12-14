@@ -306,6 +306,9 @@ function App() {
   const statusBar = useStatusBar(app, appConfig, homeDirOf);
   const sidebar = createSidebarState(appConfig);
   const sidebarToolbar = useSidebarToolbar(app, appConfig, homeDirOf);
+  // Boardの外のUI部品（ステータスバー・ツールバーのメニューやボタン）を操作した後、端末へ入力を戻す
+  const refocusRequest = signal(0);
+  const refocusTerminal = () => refocusRequest.set(untracked(refocusRequest) + 1);
   useIpcServer(app, appConfig, statusBar.ops, sidebar, (n) => notifier.send(n), activateWindow);
   const quit = () => {
     app.dispose();
@@ -432,6 +435,7 @@ function App() {
                       onSelectSidebarView={(id) => sidebar.show(id)}
                       sidebarToolbar={{
                         state: sidebarToolbar,
+                        onRefocus: refocusTerminal,
                         onAction: (action) => keys.runAction(action),
                         windowDrag: titleBarHidden,
                         // macOSはウィンドウ操作ボタンがツールバーの左端へ重なる
@@ -439,6 +443,7 @@ function App() {
                           titleBarHidden() ? (windowRef()?.titleBar().left ?? 0) : 0,
                       }}
                       runAction={(action) => keys.runAction(action)}
+                      refocusRequest={refocusRequest}
                       uiRequest={() => {
                         const pending = uiRequest();
                         return pending?.windowId === windowId() ? pending.request : null;
@@ -450,7 +455,11 @@ function App() {
                   )}
                 </If>
               </View>
-              <StatusBar state={statusBar} mode={() => (keys.awaiting() ? "prefix" : "normal")} />
+              <StatusBar
+                state={statusBar}
+                mode={() => (keys.awaiting() ? "prefix" : "normal")}
+                onRefocus={refocusTerminal}
+              />
               <If when={frameless()}>{() => <WindowResizeEdges />}</If>
             </View>
           </Window>

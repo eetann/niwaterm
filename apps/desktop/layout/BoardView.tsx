@@ -82,6 +82,11 @@ interface BoardViewProps {
   onSelectSidebarView?: (viewId: string) => void;
   /** サイドバー上端のツールバー。省略時は出さない */
   sidebarToolbar?: SidebarToolbarProps;
+  /**
+   * Boardの外（ステータスバーなど）から端末へ入力を戻させる合図。値が変わるたびに戻す。
+   * ステータスバーのUI部品のメニューを閉じた後などに増やす
+   */
+  refocusRequest?: () => number;
   /** パレットで選ばれたキーバインドのアクションを行う */
   runAction?: (action: Exclude<KeybindAction, "command-palette">) => void;
   /** このウィンドウに開くよう頼まれたダイアログ。開いたら`onUiRequestTaken`を呼ぶ */
@@ -649,6 +654,9 @@ export function BoardView(props: BoardViewProps) {
     refocusing.set(true);
     setTimeout(() => refocusing.set(false), 0);
   };
+  effect(() => {
+    if ((props.refocusRequest?.() ?? 0) > 0) untracked(refocus);
+  });
   const dialogs = useBoardDialogs({
     app: props.app,
     config: props.config,

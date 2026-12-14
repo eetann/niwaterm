@@ -20,7 +20,10 @@ import type {
   StatusBarSegment,
   StatusBarSource,
   StatusBarValue,
+  UiChild,
+  UiContent,
 } from "@niwaterm/config";
+import { flattenUiChildren, isUiElement } from "@niwaterm/config";
 
 /** 関数を含む解決済みの1部品。webviewへ渡せない部分をbun側に残すための型 */
 export interface ComponentEntry {
@@ -106,7 +109,7 @@ interface WindowState {
   flushScheduled: boolean;
 }
 
-const EMPTY_VALUE: StatusBarValue = { text: "", html: "", tooltip: "", color: "" };
+const EMPTY_VALUE: StatusBarValue = { text: "", html: "", content: [], tooltip: "", color: "" };
 
 /** cwdの先頭がホームなら`~`へ縮める。区切りの途中（/home/userx等）では縮めない */
 export function abbreviateHome(path: string, homeDir: string): string {
@@ -136,6 +139,7 @@ function sourceValue(source: StatusBarSource, ctx: StatusBarContext, homeDir: st
 /** renderの戻り値を表示用の値へ均す。想定外の型は何も出さない */
 function segmentOf(result: unknown): StatusBarSegment | null {
   if (typeof result === "string") return { text: result };
+  if (isUiElement(result) || Array.isArray(result)) return { content: result as UiChild };
   if (typeof result !== "object" || result === null) return null;
   return result as StatusBarSegment;
 }
@@ -144,15 +148,22 @@ function stringOr(value: unknown, fallback: string): string {
   return typeof value === "string" && value !== "" ? value : fallback;
 }
 
+/** UI部品の木を平らな並びにする。部品以外のオブジェクトは落とす（種類の検査は描く側が行う） */
+export function contentOf(value: unknown): UiContent[] {
+  return flattenUiChildren(value as UiChild).filter((c) => typeof c === "string" || isUiElement(c));
+}
+
 function toValue(entry: ComponentEntry, segment: StatusBarSegment | null): StatusBarValue {
   if (segment === null) return EMPTY_VALUE;
   const text = stringOr(segment.text, "");
   const html = stringOr(segment.html, "");
-  if (text === "" && html === "") return EMPTY_VALUE;
+  const content = contentOf(segment.content);
+  if (text === "" && html === "" && content.length === 0) return EMPTY_VALUE;
   return {
     // 値が空の部品にprefixだけが残ると意味の無いラベルが並ぶので、中身がある時だけ付ける
     text: text === "" ? "" : `${entry.prefix}${text}`,
     html,
+    content: content.length > 0 && entry.prefix !== "" ? [entry.prefix, ...content] : content,
     tooltip: stringOr(segment.tooltip, entry.tooltip),
     color: stringOr(segment.color, entry.color),
   };

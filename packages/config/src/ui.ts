@@ -116,6 +116,8 @@ export type UiMenuEntry =
 
 export interface UiMenuProps extends UiBaseProps {
   items: UiMenuEntry[];
+  /** メニューを開く向き。省略すると置き場所の既定（ステータスバーなら上、ほかは下）に従う */
+  placement?: "top" | "bottom" | "left" | "right";
 }
 
 /** 部品の種類ごとのprops。childrenはUiElement側に分けて持つ */

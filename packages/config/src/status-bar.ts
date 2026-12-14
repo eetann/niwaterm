@@ -7,6 +7,7 @@
 
 import type { Niwa } from "./niwa";
 import { TAB_VAR_NAME_PATTERN } from "./sidebar";
+import type { UiChild, UiContent, UiElement } from "./ui";
 
 /** 部品を並べる区画 */
 export type StatusBarSection = "left" | "center" | "right";
@@ -56,6 +57,11 @@ export interface StatusBarSegment {
   /** 表示するテキスト。htmlを併記した場合はhtmlが優先される */
   text?: string;
   /**
+   * textの代わりに出すUI部品（`@niwaterm/config`のText・Badge・Iconなど）。textより優先される。
+   * nsh版でだけ描かれ、Electrobun版ではtext・htmlが出る
+   */
+  content?: UiChild;
+  /**
    * textの代わりに差し込むHTML。niwaterm本体のwebview内へそのまま入るため、
    * 外部から来た文字列（コマンド出力等）を埋め込むときはユーザー側でエスケープすること
    */
@@ -67,7 +73,7 @@ export interface StatusBarSegment {
 }
 
 /**
- * 部品の中身を組み立てる関数。文字列を返せばtextだけを指定したのと同じ。
+ * 部品の中身を組み立てる関数。文字列を返せばtextだけを、UI部品を返せばcontentだけを指定したのと同じ。
  * null・undefined・空文字列を返すとその部品は出ない（区切りも詰める）。
  * フォーカス中タブ・タブ変数・Board・ワークスペースが変わった時と、intervalを指定した場合は
  * その周期で呼ばれる
@@ -77,10 +83,11 @@ export type StatusBarRenderFn = (
   niwa: Niwa,
 ) =>
   | StatusBarSegment
+  | UiElement
   | string
   | null
   | undefined
-  | Promise<StatusBarSegment | string | null | undefined>;
+  | Promise<StatusBarSegment | UiElement | string | null | undefined>;
 
 export interface StatusBarComponentConfig {
   /**
@@ -144,10 +151,12 @@ export interface ResolvedStatusBarConfig {
   sections: Record<StatusBarSection, ResolvedStatusBarItem[]>;
 }
 
-/** bun側で評価し終えた部品1件の表示。text・htmlとも空なら出さない */
+/** bun側で評価し終えた部品1件の表示。text・html・contentとも空なら出さない */
 export interface StatusBarValue {
   text: string;
   html: string;
+  /** UI部品。無ければ空配列 */
+  content: UiContent[];
   tooltip: string;
   /** 未指定は空文字列（表示側の既定色） */
   color: string;

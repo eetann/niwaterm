@@ -31,6 +31,7 @@ function component(overrides: Partial<SidebarToolbarEntry> = {}): SidebarToolbar
     icon: "",
     label: "",
     html: "",
+    content: [],
     action: null,
     ...overrides,
   };

@@ -31,6 +31,8 @@ describe("claudePromptJump", () => {
     expect(items).toHaveLength(2);
     expect(items[0]?.label).toBe("1. <b>fix</b> bug");
     expect(items[0]?.html).toContain("&lt;b&gt;fix&lt;/b&gt; bug");
+    // nsh版のUI部品には本文をエスケープせずに文字として入れる
+    expect(JSON.stringify(items[0]?.content)).toContain('"<b>fix</b> bug"');
     await items[0]?.run();
     expect(calls.slice(1)).toEqual(["var tab-1 agent_jump u-1", "keys tab-1 C-]"]);
   });

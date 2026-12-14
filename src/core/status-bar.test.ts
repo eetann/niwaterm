@@ -1,5 +1,12 @@
 import { describe, expect, test } from "./testing";
-import type { Niwa, StatusBarContext, StatusBarValue } from "@niwaterm/config";
+import {
+  Badge,
+  Icon,
+  type Niwa,
+  Row,
+  type StatusBarContext,
+  type StatusBarValue,
+} from "@niwaterm/config";
 import {
   abbreviateHome,
   createStatusBar,
@@ -137,9 +144,9 @@ describe("createStatusBar", () => {
     bar.update("win-1", ctx());
     await flush();
     expect(rec.sent[0]?.values).toEqual({
-      a: { text: "~/src", html: "", tooltip: "/home/me/src", color: "" },
-      b: { text: "", html: "", tooltip: "", color: "" },
-      c: { text: " main", html: "", tooltip: "", color: "red" },
+      a: { text: "~/src", html: "", content: [], tooltip: "/home/me/src", color: "" },
+      b: { text: "", html: "", content: [], tooltip: "", color: "" },
+      c: { text: " main", html: "", content: [], tooltip: "", color: "red" },
     });
     bar.dispose();
   });
@@ -199,13 +206,39 @@ describe("createStatusBar", () => {
       console.log = log;
     }
     expect(rec.sent.at(-1)?.values).toEqual({
-      a: { text: "", html: "<b>x</b>", tooltip: "t", color: "" },
-      b: { text: "", html: "", tooltip: "", color: "" },
-      c: { text: "", html: "", tooltip: "", color: "" },
+      a: { text: "", html: "<b>x</b>", content: [], tooltip: "t", color: "" },
+      b: { text: "", html: "", content: [], tooltip: "", color: "" },
+      c: { text: "", html: "", content: [], tooltip: "", color: "" },
     });
     bar.dispose();
   });
 
+  test("renderが返したUI部品はcontentへ平らに入れ、prefixを先頭に足す", async () => {
+    const rec = recorder();
+    const badge = Badge({ tone: "warning" }, 3);
+    const bar = createStatusBar(
+      definition([
+        component({ id: "a", render: () => Row(Icon("git-branch"), "main") }),
+        component({
+          id: "b",
+          render: () => ({ text: "fallback", content: [badge, null] }),
+          prefix: "PR ",
+        }),
+        component({ id: "c", render: () => [false, { plain: true }] as never }),
+      ]),
+      niwa,
+      { send: rec.send, homeDirOf: () => "", hidden: false },
+    );
+    bar.update("win-1", ctx());
+    await flush();
+    const values = rec.sent.at(-1)?.values;
+    expect(values?.["a"]?.content).toEqual([Row(Icon("git-branch"), "main")]);
+    expect(values?.["b"]?.content).toEqual(["PR ", badge]);
+    expect(values?.["b"]?.text).toBe("PR fallback");
+    // 部品でないものしか無ければ何も出さない
+    expect(values?.["c"]).toEqual({ text: "", html: "", content: [], tooltip: "", color: "" });
+    bar.dispose();
+  });
   test("遅れて返った古いrenderの結果は捨てる", async () => {
     const rec = recorder();
     const resolvers: Array<(value: string) => void> = [];

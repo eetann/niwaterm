@@ -1,5 +1,6 @@
 import { captureConsoleLog, describe, expect, test } from "./testing";
 import {
+  Badge,
   DEFAULT_HOVER_BUTTON_POSITION,
   DEFAULT_HOVER_HANDLE_ICON,
   DEFAULT_HOVER_HANDLE_SHAPE,
@@ -1773,6 +1774,28 @@ describe("resolveSidebarToolbar", () => {
         "sidebar.toolbar.left[3].action",
         "sidebar.toolbar.left[4]",
       ]);
+    } finally {
+      restore();
+    }
+  });
+
+  test("固定の部品はcontentだけでも出し、source・renderの部品ではcontentを警告して捨てる", () => {
+    const { diag, restore } = captureDiagnostics();
+    try {
+      const badge = Badge({ tone: "info" }, "beta");
+      const def = resolveSidebarToolbar(
+        {
+          sidebar: {
+            toolbar: {
+              left: [{ content: badge }, { content: badge, source: "builtin:cwd" }],
+              right: [],
+            },
+          },
+        },
+        diag,
+      );
+      expect(def.components.map((entry) => entry.content)).toEqual([[badge], []]);
+      expect(diag.list().map((entry) => entry.scope)).toEqual(["sidebar.toolbar.left[1]"]);
     } finally {
       restore();
     }

@@ -5,6 +5,7 @@
 // 項目1つならただのボタン、複数なら目次のように並ぶ（どちらも同じ形で書けるようitemsは常に配列）。
 
 import type { Niwa } from "./niwa";
+import type { UiChild } from "./ui";
 
 /**
  * ホバーボタンを置ける位置。基準はタブの表示領域（タイル内）で、ウィンドウ全体ではない。
@@ -61,6 +62,11 @@ export interface HoverButtonItem {
    * クリックの拾い方・並べ方はniwaterm側が持つので、ここではa要素・button要素にしなくてよい
    */
   html?: string;
+  /**
+   * labelの代わりに出すUI部品（`@niwaterm/config`のText・Badge・Iconなど）。htmlより優先される。
+   * nsh版でだけ描かれ、Electrobun版ではlabel・htmlが出る
+   */
+  content?: UiChild;
   /** マウスを載せた時に出す説明。省略時はlabelが使われる */
   tooltip?: string;
   /** 項目を押した時の処理。niwa.popup.open等はここから呼ぶ */
@@ -103,8 +109,9 @@ export interface HoverButtonHandleConfig {
   /** "edge"のときの形。省略時はDEFAULT_HOVER_HANDLE_SHAPE */
   shape?: HoverButtonHandleShape;
   /**
-   * "floating"のときにボタンの中へ差し込むHTML。省略時はDEFAULT_HOVER_HANDLE_ICON。
-   * itemsのhtmlと同じくwebviewへそのまま入る
+   * "floating"のときにボタンの中へ出すもの。省略時はDEFAULT_HOVER_HANDLE_ICON。
+   * nsh版ではlucide（https://lucide.dev/icons/）のアイコン名をkebab-caseで書く（アイコン名でなければ文字として出す）。
+   * Electrobun版ではHTMLとしてwebviewへそのまま入る
    */
   icon?: string;
 }

@@ -1,7 +1,7 @@
 // サイドバー上端のツールバー（設定のsidebar.toolbar）。部品の値はコアのcreateSidebarToolbarが
 // 設定のsource・renderから作り、ここはそれを左右の区画へ並べる。タイトルバーを隠しているときは
 // ツールバーがウィンドウのドラッグ領域になる。
-// htmlを持つ部品は、nshがHTMLを描けないためタグを除いた文字で出す。
+// contentを持つ部品はUI部品で描く。htmlを持つ部品は、nshがHTMLを描けないためタグを除いた文字で出す。
 
 import type {
   KeybindAction,
@@ -19,6 +19,7 @@ import type { AppState } from "../layout/app-state";
 import { Hint } from "./hint";
 import { CircleQuestionMark, Icon, lucideIcon } from "./icons";
 import { stripTags } from "./status-bar";
+import { UiContentView } from "./ui-node";
 
 /** nsh版は部品の評価を1つの窓口で行う（ステータスバーと同じ） */
 const WINDOW_ID = "main";
@@ -89,6 +90,8 @@ export function useSidebarToolbar(
 
 interface ItemDisplay {
   text: string;
+  /** 空でなければtextの代わりにこれを出す */
+  content: StatusBarValue["content"];
   tooltip: string;
   color: string;
 }
@@ -100,15 +103,13 @@ function displayOf(
 ): ItemDisplay | null {
   if (!item.dynamic) {
     const text = item.label !== "" ? item.label : stripTags(item.html);
-    return { text, tooltip: item.tooltip, color: item.color };
+    return { text, content: item.content, tooltip: item.tooltip, color: item.color };
   }
   const value = values[item.id];
-  if (value === undefined || (value.text === "" && value.html === "")) return null;
-  return {
-    text: value.text !== "" ? value.text : stripTags(value.html),
-    tooltip: value.tooltip,
-    color: value.color,
-  };
+  if (value === undefined) return null;
+  const text = value.text !== "" ? value.text : stripTags(value.html);
+  if (text === "" && value.content.length === 0) return null;
+  return { text, content: value.content, tooltip: value.tooltip, color: value.color };
 }
 
 export interface SidebarToolbarProps {
@@ -119,6 +120,8 @@ export interface SidebarToolbarProps {
   windowDrag: () => boolean;
   /** 左端に重なるウィンドウ操作ボタンの幅（macOSでタイトルバーを隠しているとき）。それ以外は0 */
   controlsInset: () => number;
+  /** UI部品のボタン・メニューを操作した後に端末へ入力を戻す */
+  onRefocus?: () => void;
 }
 
 const ITEM_CLASS = "h-6 min-w-6 flex-row items-center justify-center gap-1 rounded-sm px-1";
@@ -166,7 +169,20 @@ function ToolbarItem(props: SidebarToolbarProps & { item: ResolvedSidebarToolbar
               />
             )}
           </If>
-          <If when={d().text !== ""}>
+          <If when={d().content.length > 0 ? d().content : null}>
+            {(content) => (
+              // colorは文字（label・text）にだけ当てる。UI部品の色はtone・classで決める
+              <View class="flex-row items-center gap-1 text-xs text-muted-foreground">
+                <UiContentView
+                  content={content}
+                  size="xs"
+                  iconColor="muted-foreground"
+                  onAction={props.onRefocus}
+                />
+              </View>
+            )}
+          </If>
+          <If when={d().content.length === 0 && d().text !== ""}>
             {() => (
               <Text
                 class="line-clamp-1 text-xs text-muted-foreground"

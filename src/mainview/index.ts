@@ -374,6 +374,7 @@ let sidebarToolbarConfig: ResolvedSidebarToolbarConfig = {
         icon: "",
         label: "",
         html: "",
+        content: [],
         tooltip: "",
         color: "",
         dynamic: false,

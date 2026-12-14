@@ -15,7 +15,9 @@ import type {
   Niwa,
   ResolvedHoverButtonConfig,
   ResolvedHoverButtonHandle,
+  UiContent,
 } from "@niwaterm/config";
+import { contentOf } from "./status-bar";
 
 /** 関数を含む解決済みの1エントリ。webviewへ渡せない部分をbun側に残すための型 */
 export interface HoverButtonGroup {
@@ -34,10 +36,12 @@ export interface HoverButtonGroup {
 /** webviewへ渡す項目1件。runの実体はbun側に残す */
 export interface HoverButtonEntry {
   id: string;
-  /** 表示にはhtmlが優先される。htmlが空ならこれを出す */
+  /** 表示にはcontent・htmlが優先される。どちらも空ならこれを出す */
   label: string;
   /** 未指定は空文字列 */
   html: string;
+  /** UI部品。未指定は空配列 */
+  content: UiContent[];
   /** 未指定は空文字列（webview側はlabelで代替する） */
   tooltip: string;
 }
@@ -60,8 +64,12 @@ function isValidItem(value: unknown): value is HoverButtonItem {
   if (typeof value !== "object" || value === null) return false;
   const item = value as Record<string, unknown>;
   if (typeof item["run"] !== "function") return false;
-  // labelもhtmlも無い項目は画面上で幅を持たず押せないため、どちらか1つは必要
-  return typeof item["label"] === "string" || typeof item["html"] === "string";
+  // label・html・contentのどれも無い項目は画面上で幅を持たず押せないため、どれか1つは必要
+  return (
+    typeof item["label"] === "string" ||
+    typeof item["html"] === "string" ||
+    contentOf(item["content"]).length > 0
+  );
 }
 
 /**
@@ -165,6 +173,7 @@ export function createHoverButtons(groups: HoverButtonGroup[], niwa: Niwa): Hove
           id,
           label: item.label ?? "",
           html: item.html ?? "",
+          content: contentOf(item.content),
           tooltip: item.tooltip ?? "",
         });
       }

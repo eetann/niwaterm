@@ -35,6 +35,14 @@ const MENU_CLASS = "min-w-40 max-w-80 rounded-md border border-border bg-popover
 const MENU_ROW_CLASS =
   "cursor-pointer flex-row items-center gap-2 rounded-sm px-2 py-1 text-xs text-popover-foreground hover:bg-accent focus:bg-accent disabled:opacity-50 data-destructive:text-destructive";
 
+type MenuPlacement = "top" | "bottom" | "left" | "right";
+
+function toPlacement(value: unknown, fallback: MenuPlacement): MenuPlacement {
+  return value === "top" || value === "bottom" || value === "left" || value === "right"
+    ? value
+    : fallback;
+}
+
 /** 子へ渡す描画の文脈 */
 interface UiContext {
   /** 置き場所の大きさ。sizeを省いた部品はこれに従う */
@@ -43,6 +51,8 @@ interface UiContext {
   icon: ColorToken;
   /** ボタン・メニューの操作が終わった後（ターミナルへフォーカスを返すなど） */
   onAction?: () => void;
+  /** placementを省いたMenuを開く向き */
+  menuPlacement: MenuPlacement;
   /** 設定の関数が失敗したとき */
   onError: (message: string) => void;
 }
@@ -294,6 +304,7 @@ function renderElement(el: UiElement, ctx: UiContext): JSX.Element {
       return (
         <Menu
           popupClass={MENU_CLASS}
+          placement={toPlacement(p.placement, ctx.menuPlacement)}
           onClose={() => ctx.onAction?.()}
           trigger={
             <View
@@ -322,6 +333,8 @@ export interface UiContentViewProps {
   size?: UiSize;
   /** toneを省いたアイコンの色。置き場所の文字色と揃える */
   iconColor?: ColorToken;
+  /** placementを省いたMenuを開く向き。既定は下。画面の下端に置くなら上にする */
+  menuPlacement?: MenuPlacement;
   /** ボタン・メニューの操作が終わった後 */
   onAction?: () => void;
 }
@@ -335,6 +348,7 @@ export function UiContentView(props: UiContentViewProps) {
     size: props.size ?? "xs",
     icon: props.iconColor ?? "foreground",
     onAction: props.onAction,
+    menuPlacement: props.menuPlacement ?? "bottom",
     onError: (message) => console.error(`[ui] ${message}`),
   };
   const content = () =>

@@ -11,6 +11,7 @@
 
 import type { HoverButtonConfig, HoverButtonContext, HoverButtonItem } from "./hover-button";
 import type { Niwa } from "./niwa";
+import { Icon, Row, Text, type UiElement } from "./ui";
 
 export interface ClaudePromptJumpOptions extends Omit<HoverButtonConfig, "items"> {
   /** PATHにあるniwaterm CLIのコマンド名。devビルドで試すなら"niwa-dev" */
@@ -200,6 +201,26 @@ export function claudePromptJump(options: ClaudePromptJumpOptions = {}): HoverBu
     return `${mark}<span class="claude-prompt-jump-text">${escapeHtml(clip(questionLabel(question), labelChars))}</span>`;
   }
 
+  // nsh版で描くUI部品。見た目はhtmlとCSSに揃える（印の幅を揃え、本文の開始位置をそろえる）
+  function itemContent(prompt: ClaudePrompt): UiElement {
+    const flat = oneLine(prompt.text);
+    const level = lengthLevel(flat);
+    const mark = Row({
+      class: `w-2.5 rounded-xs bg-foreground h-[${LEVEL_HEIGHT_PX[level] ?? 14}px] opacity-[${LEVEL_OPACITY[level] ?? 1}]`,
+    });
+    return markWithText(mark, flat);
+  }
+
+  function questionContent(question: ClaudeQuestion): UiElement {
+    const mark = Row({ class: "size-2.5 rounded-full border-2 border-foreground opacity-70" });
+    return markWithText(mark, questionLabel(question));
+  }
+
+  function markWithText(mark: UiElement, text: string): UiElement {
+    if (itemStyle === "mark") return Row({ class: "h-3.5" }, mark);
+    return Row({ gap: 1.5 }, mark, Text({ class: "opacity-80" }, clip(text, labelChars)));
+  }
+
   /** ジャンプ先をタブ変数へ置いてmodのButtonを押す。プロンプトも質問も同じ経路で飛べる */
   function jump(niwa: Niwa, tabId: string, requestId: string): void {
     niwa.tab.var.set(tabId, JUMP_VAR, requestId);
@@ -211,6 +232,7 @@ export function claudePromptJump(options: ClaudePromptJumpOptions = {}): HoverBu
       {
         label: `${prompt.index}. ${clip(oneLine(prompt.text), labelChars)}`,
         html: itemHtml(prompt),
+        content: itemContent(prompt),
         tooltip: `${prompt.index}. ${clip(oneLine(prompt.text), tooltipChars)}`,
         // transcriptのuuidはmodから見たプロンプト行のrequestIdと同じ値なので、そのまま渡せる
         run: () => jump(niwa, tabId, prompt.uuid),
@@ -221,6 +243,7 @@ export function claudePromptJump(options: ClaudePromptJumpOptions = {}): HoverBu
       items.push({
         label: `? ${clip(questionLabel(question), labelChars)}`,
         html: questionHtml(question),
+        content: questionContent(question),
         tooltip: clip(questionTooltip(question), tooltipChars),
         // tool_useのidはmodから見たツール行のrequestIdと同じ値
         run: () => jump(niwa, tabId, question.toolUseId),
@@ -244,6 +267,11 @@ export function claudePromptJump(options: ClaudePromptJumpOptions = {}): HoverBu
       items.push({
         label: "最新へ",
         html: `<span class="claude-prompt-jump-latest">${itemStyle === "mark" ? "↓" : "↓ 最新へ"}</span>`,
+        content: Row(
+          { gap: 1, class: "opacity-80" },
+          Icon({ name: "arrow-down", size: "xs" }),
+          itemStyle === "mark" ? null : "最新へ",
+        ),
         tooltip: "最新へ",
         run: () => niwa.tab.sendKeys(ctx.tabId, latestKey),
       });

@@ -116,7 +116,12 @@ import {
 import { type CreateNiwaApiDeps, createNiwaApi, type NiwaApiHandle } from "./niwa-api";
 import { createSelectionMenu, type SelectionMenuHandle } from "./selection-menu";
 import type { SidebarToolbarDefinition, SidebarToolbarEntry } from "./sidebar-toolbar";
-import type { ComponentEntry, StatusBarComponentEntry, StatusBarDefinition } from "./status-bar";
+import {
+  type ComponentEntry,
+  contentOf,
+  type StatusBarComponentEntry,
+  type StatusBarDefinition,
+} from "./status-bar";
 import type { HostPlatform } from "./host-platform";
 
 /** 設定の解決がディスク・OSに触る口 */
@@ -1437,6 +1442,7 @@ function resolveSidebarToolbarComponent(
     icon: "",
     label: "",
     html: "",
+    content: [],
     action: null,
   };
   const user = componentConfigOf<SidebarToolbarComponentConfig>(raw, scope, diag);
@@ -1464,16 +1470,23 @@ function resolveSidebarToolbarComponent(
   entry.icon = resolveOptionalString(user.icon, `${scope}.icon`, diag);
   entry.label = resolveOptionalString(user.label, `${scope}.label`, diag);
   entry.html = resolveOptionalString(user.html, `${scope}.html`, diag);
+  entry.content = contentOf(user.content);
   const dynamic = entry.render !== undefined || entry.source !== null;
-  if (dynamic && (entry.label !== "" || entry.html !== "")) {
-    diag.warn(scope, "source・renderの値を出す部品ではlabel・htmlを使わないため無視します");
-    entry.label = "";
-    entry.html = "";
-  }
-  if (!dynamic && entry.icon === "" && entry.label === "" && entry.html === "") {
+  if (dynamic && (entry.label !== "" || entry.html !== "" || entry.content.length > 0)) {
     diag.warn(
       scope,
-      "icon・label・html・source・renderのどれも無く何も出せないため、この部品だけ無視します",
+      "source・renderの値を出す部品ではlabel・html・contentを使わないため無視します",
+    );
+    entry.label = "";
+    entry.html = "";
+    entry.content = [];
+  }
+  const empty =
+    entry.icon === "" && entry.label === "" && entry.html === "" && entry.content.length === 0;
+  if (!dynamic && empty) {
+    diag.warn(
+      scope,
+      "icon・label・html・content・source・renderのどれも無く何も出せないため、この部品だけ無視します",
     );
     return null;
   }
