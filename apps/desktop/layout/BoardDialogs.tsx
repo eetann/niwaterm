@@ -2,7 +2,7 @@
 // キーバインド・パレット・タブバー・サイドバーから開き、閉じたら端末へフォーカスを返す。
 
 import { type KeybindAction, resolveBoardPhase, type ShellProfile } from "@niwaterm/config";
-import { effect, type InputRef, keymap, signal, Text, View as Box } from "nsh";
+import { effect, type InputRef, keymap, signal, Text, untracked, View as Box } from "nsh";
 import { AppInfo } from "niwaterm-native";
 import { Command, Dialog, Input } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
@@ -17,6 +17,7 @@ import { shortcutLabelForAction } from "../../../src/core/shortcut-label";
 import { buildSidebarWorkspaceItems } from "../../../src/core/sidebar-props";
 import { commandTemplateContextOf } from "../../../src/core/tab-context";
 import { buildWorktreeRemoveInvocation } from "../../../src/core/worktree-remove-command";
+import type { NiwaUiInputRequest, NiwaUiSelectRequest } from "../../../src/core/niwa-ui";
 import type { AppConfig } from "../config/app-config";
 import { hostPlatform } from "../host-platform";
 import { copyToClipboard } from "../terminal/clipboard";
@@ -43,6 +44,18 @@ export type UiRequest =
       request: ConfirmRequest;
       /** 実行を選んだら選択肢の状態、キャンセル・閉じたらnull */
       onResult(checked: ConfirmChecked | null): void;
+    }
+  | {
+      kind: "select";
+      request: NiwaUiSelectRequest;
+      /** 選ばれた候補の位置。閉じたらnull */
+      onResult(index: number | null): void;
+    }
+  | {
+      kind: "input";
+      request: NiwaUiInputRequest;
+      /** 確定した文字。閉じたらnull */
+      onResult(value: string | null): void;
     };
 
 type PaletteAction = Exclude<KeybindAction, "command-palette">;
@@ -54,14 +67,20 @@ interface Prompt {
   /** テストが欄を探すid */
   testID: string;
   value: string;
+  placeholder?: string;
   onCommit(value: string): void;
+  /** 確定せずに閉じた（ほかの入力欄に差し替えられたときも） */
+  onCancel?(): void;
 }
 
 /** 候補から1つ選ぶ一覧 */
 interface Picker {
   title: string;
   items: { id: string; label: string; checked?: boolean }[];
+  placeholder?: string;
   onPick(id: string): void;
+  /** 選ばずに閉じた（ほかの一覧に差し替えられたときも） */
+  onCancel?(): void;
 }
 
 /** 開いている確認 */
@@ -132,6 +151,7 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
     if (!current) return;
     prompt.set(null);
     if (commit) current.onCommit(current.value.trim());
+    else current.onCancel?.();
     refocus();
   };
   // 入力欄にフォーカスがある間、DialogはEscを入力欄に譲るので、1回目のEscで閉じない。開いている間だけ割り当てる
@@ -154,10 +174,22 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
   const confirm = (request: ConfirmRequest) =>
     new Promise<ConfirmChecked | null>((resolve) => openConfirm(request, resolve));
 
+  /** 選ばずに閉じる */
   const closePicker = () => {
-    if (picker() === null) return;
+    const current = picker();
+    if (current === null) return;
     picker.set(null);
     refocus();
+    current.onCancel?.();
+  };
+  /** 開いている入力欄・一覧はキャンセルとして閉じてから出す */
+  const showPrompt = (next: Prompt) => {
+    untracked(prompt)?.onCancel?.();
+    prompt.set(next);
+  };
+  const showPicker = (next: Picker) => {
+    untracked(picker)?.onCancel?.();
+    picker.set(next);
   };
 
   const openRename = (target: "tab" | "board" | "workspace", id: string) => {
@@ -170,7 +202,7 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
       const items = buildSidebarWorkspaceItems(v.workspaces, v.activeWorkspaceId, [], []);
       name = items.find((w) => w.workspaceId === id)?.label ?? id;
     }
-    prompt.set({
+    showPrompt({
       title: RENAME_TITLES[target],
       description: "空のまま確定すると既定の名前へ戻ります。",
       testID: `rename-${target}-input`,
@@ -188,7 +220,7 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
     const info = boardInfo(boardId);
     if (!info) return;
     const current = info.board.phase?.value ?? null;
-    picker.set({
+    showPicker({
       title: `Board「${info.board.label}」のフェーズ`,
       items: [
         ...phases.map((phase) => ({
@@ -214,7 +246,7 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
       (w) => w.workspaceId !== info.workspace.workspaceId,
     );
     if (targets.length === 0) return;
-    picker.set({
+    showPicker({
       title: `Board「${info.board.label}」の移動先`,
       items: targets.map((w) => ({ id: w.workspaceId, label: w.label })),
       onPick: (workspaceId) => app.manager.moveBoardToWorkspace(boardId, workspaceId),
@@ -225,7 +257,7 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
   const openWorktreePrompt = (boardId: string) => {
     const m = app.manager;
     const cwd = m.getBoardFocusedCwd(boardId);
-    prompt.set({
+    showPrompt({
       title: "Boardに紐づくワークツリーを設定",
       description:
         "空のまま確定すると紐づけを解除します。相対パスはこのBoardのカレントディレクトリ起点で解決します。",
@@ -377,6 +409,26 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
       case "confirm":
         openConfirm(request.request, request.onResult);
         return;
+      case "select":
+        showPicker({
+          title: request.request.prompt,
+          placeholder: request.request.placeholder,
+          items: request.request.labels.map((label, i) => ({ id: String(i), label })),
+          onPick: (id) => request.onResult(Number(id)),
+          onCancel: () => request.onResult(null),
+        });
+        return;
+      case "input":
+        showPrompt({
+          title: request.request.prompt,
+          description: request.request.description,
+          testID: "niwa-ui-input",
+          value: request.request.value,
+          placeholder: request.request.placeholder || undefined,
+          onCommit: (value) => request.onResult(value),
+          onCancel: () => request.onResult(null),
+        });
+        return;
     }
   };
 
@@ -455,10 +507,14 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
               if (!e.open) closePicker();
             }}
           >
-            <Text class="px-3 pt-3 text-sm text-popover-foreground">{current().title}</Text>
+            <If when={current().title !== ""}>
+              {() => (
+                <Text class="px-3 pt-3 text-sm text-popover-foreground">{current().title}</Text>
+              )}
+            </If>
             <Command
               autoFocus
-              placeholder="絞り込む..."
+              placeholder={current().placeholder ?? "絞り込む..."}
               accessibilityLabel="候補"
               items={current().items}
               searchBarClass="border-b border-border px-3 py-2"
@@ -467,7 +523,8 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
               itemClass="cursor-pointer rounded-sm px-2 py-1.5 text-sm text-popover-foreground focus:bg-accent checked:text-primary"
               onSelect={(e) => {
                 const onPick = current().onPick;
-                closePicker();
+                picker.set(null);
+                refocus();
                 onPick(e.id);
               }}
               onCancel={() => closePicker()}
@@ -502,13 +559,18 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
               input?.setSelection(0, current().value.length);
             }}
           >
-            <Text class="text-sm text-popover-foreground">{current().title}</Text>
-            <Text class="text-xs text-muted-foreground">{current().description}</Text>
+            <If when={current().title !== ""}>
+              {() => <Text class="text-sm text-popover-foreground">{current().title}</Text>}
+            </If>
+            <If when={current().description !== ""}>
+              {() => <Text class="text-xs text-muted-foreground">{current().description}</Text>}
+            </If>
             <Input
               ref={(ref) => promptInput.set(ref)}
               testID={current().testID}
               class="h-8 rounded-md border border-input px-2 text-sm text-foreground"
               defaultValue={current().value}
+              placeholder={current().placeholder}
               autoFocus
               selectTextOnFocus
               onChange={(e) => prompt.set({ ...current(), value: e.value })}
@@ -539,4 +601,11 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
   );
 
   return { open, confirm, View };
+}
+
+/** 開かれる前に差し替えられた頼みを、キャンセルとして答える（答えを待っている設定の処理を止めない） */
+export function cancelUiRequest(request: UiRequest): void {
+  if (request.kind === "confirm" || request.kind === "select" || request.kind === "input") {
+    request.onResult(null);
+  }
 }

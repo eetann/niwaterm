@@ -284,6 +284,65 @@ export interface NiwaNotifyOptions {
   tabId?: string;
 }
 
+export interface NiwaUiSelectOptions<T> {
+  /** 一覧の上に出す見出し */
+  prompt?: string;
+  /** 項目の表示名。省略時は文字列ならそのまま、それ以外は`String(item)` */
+  format?: (item: T) => string;
+  /** 絞り込み欄の薄い文字。省略時は「絞り込む...」 */
+  placeholder?: string;
+}
+
+export interface NiwaUiInputOptions {
+  /** 入力欄の上に出す見出し */
+  prompt?: string;
+  /** 見出しの下に出す説明 */
+  description?: string;
+  /** 開いたときに入っている文字 */
+  default?: string;
+  /** 空のときに出す薄い文字 */
+  placeholder?: string;
+}
+
+export interface NiwaUiConfirmOptions {
+  title: string;
+  /** 見出しの下に出す説明 */
+  body?: string;
+  /** "destructive"なら取り返しのつかない操作として、警告のアイコンと赤い実行ボタンで出す。省略時は"default" */
+  tone?: "default" | "destructive";
+  /** 実行のボタンの文言。省略時は「実行」 */
+  confirmLabel?: string;
+}
+
+/** トーストの色とアイコン。"default"はアイコンを出さない */
+export type NiwaUiToastTone = "default" | "info" | "success" | "warning" | "destructive";
+
+export interface NiwaUiToastOptions {
+  title: string;
+  body?: string;
+  /** 省略時は"default" */
+  tone?: NiwaUiToastTone;
+  /** 出しておく時間(ms)。省略時は4000。Infinityなら閉じるまで出しておく */
+  duration?: number;
+}
+
+/**
+ * niwatermの画面にダイアログ・トーストを出す（Neovimの`vim.ui.select`/`vim.ui.input`に近い）。
+ * select・input・confirmは、利用者が答えるか閉じるまで待つ。ほかのダイアログが開いていたら、
+ * それをキャンセル扱いで閉じてから出す。閉じたら端末へ入力を戻す。
+ * nsh版のみ。Electrobun版では何も出さず、select・inputはnull、confirmはfalseを返す
+ */
+export interface NiwaUiApi {
+  /** 候補から1つ選ばせる。文字を打つと表示名で絞り込む。閉じたらnull */
+  select<T>(items: readonly T[], opts?: NiwaUiSelectOptions<T>): Promise<T | null>;
+  /** 1行の文字を打たせる。Enterで確定した文字（空文字列もありうる）、閉じたらnull */
+  input(opts?: NiwaUiInputOptions): Promise<string | null>;
+  /** 実行してよいかを聞く。実行を選んだらtrue、キャンセル・閉じたらfalse。y/n/Escでも答えられる */
+  confirm(opts: NiwaUiConfirmOptions): Promise<boolean>;
+  /** 画面の右下に短い知らせを出す。OSの通知（niwa.notify）と違い、niwatermの中だけに出る */
+  toast(opts: NiwaUiToastOptions): void;
+}
+
 export interface NiwaClipboardApi {
   write(text: string): void;
   /** 読み取れない場合は空文字列 */
@@ -479,4 +538,5 @@ export interface Niwa {
   clipboard: NiwaClipboardApi;
   shell: NiwaShellApi;
   commandTemplate: NiwaCommandTemplateApi;
+  ui: NiwaUiApi;
 }

@@ -20,7 +20,9 @@ import { createAppIpcHandler } from "./ipc/app-ipc";
 import { createNotifier } from "./ui/notifier";
 import { setCopiedWindowSource } from "./terminal/clipboard";
 import { serveIpc } from "./ipc/ipc-server";
-import type { UiRequest } from "./layout/BoardDialogs";
+import { cancelUiRequest, type UiRequest } from "./layout/BoardDialogs";
+import type { NiwaUiHost } from "../../src/core/niwa-ui";
+import { createToaster } from "./ui/toaster";
 import { setLayoutKeystroke } from "./keys/keystroke";
 import { useKeybindings } from "./keys/use-keybindings";
 import { hostPlatform } from "./host-platform";
@@ -237,8 +239,33 @@ function App() {
   setCopiedWindowSource(() => app.manager.getFocusedWindowId());
   // キーバインド・設定に頼まれたダイアログと、それを開くウィンドウ（頼まれた時点でフォーカスしていたもの）
   const uiRequest = signal<{ windowId: string; request: UiRequest } | null>(null);
-  const openUi = (request: UiRequest) =>
+  const openUi = (request: UiRequest) => {
+    const pending = untracked(uiRequest);
+    if (pending) cancelUiRequest(pending.request);
     uiRequest.set({ windowId: app.manager.getFocusedWindowId(), request });
+  };
+  const toaster = createToaster();
+  // 設定のniwa.ui。ダイアログはキーバインドと同じ経路でフォーカス中のウィンドウに開く
+  const niwaUi: NiwaUiHost = {
+    select: (request) =>
+      new Promise((resolve) => openUi({ kind: "select", request, onResult: resolve })),
+    input: (request) =>
+      new Promise((resolve) => openUi({ kind: "input", request, onResult: resolve })),
+    confirm: (r) =>
+      new Promise((resolve) =>
+        openUi({
+          kind: "confirm",
+          request: {
+            title: r.title,
+            ...(r.body !== "" ? { description: r.body } : {}),
+            danger: r.destructive,
+            okLabel: r.confirmLabel,
+          },
+          onResult: (checked) => resolve(checked !== null),
+        }),
+      ),
+    toast: (request) => toaster.show(app.manager.getFocusedWindowId(), request),
+  };
   /** OSウィンドウを前面へ出す。省略時はフォーカス中のウィンドウ */
   const activateWindow = (windowId?: string | null) => {
     const ref = windowRefs.get(windowId ?? app.manager.getFocusedWindowId());
@@ -283,6 +310,7 @@ function App() {
       log: (message) => console.error(`[commandTemplates] ${message}`),
     }),
     openCommandTemplate: (templateId) => openUi({ kind: "commandTemplate", templateId }),
+    ui: niwaUi,
     // CLIの接続先（NIWATERM_SOCKET・NIWATERM_BRIDGE_PORT等）はRust拡張のShellRunが入れる
     getShellRunEnv: () => ({}),
   });
@@ -461,6 +489,7 @@ function App() {
                 onRefocus={refocusTerminal}
               />
               <If when={frameless()}>{() => <WindowResizeEdges />}</If>
+              <toaster.View windowId={windowId()} />
             </View>
           </Window>
         );

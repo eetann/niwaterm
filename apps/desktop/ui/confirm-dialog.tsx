@@ -1,4 +1,4 @@
-// 破壊的な操作（タブの再起動・Boardを閉じる・ワークツリーの削除など）の確認ダイアログ。
+// 確認ダイアログ。破壊的な操作（タブの再起動・Boardを閉じる・ワークツリーの削除など）と、設定のniwa.ui.confirmで出す。
 // キーバインドからもマウスからも開くので、y/n（Escでキャンセル）のキーとボタンのどちらでも済ませられる。
 // 選択肢のチェックボックスも、それぞれに割り当てた1文字のキーで切り替えられる。
 
@@ -39,13 +39,21 @@ const BUTTON_CLASS =
   "cursor-pointer h-8 flex-row items-center gap-1.5 rounded-md border px-3 focus:ring-2 focus:ring-ring";
 
 /** ボタン・選択肢に添える、対応するキー */
-function Kbd(props: { label: string; tone?: "muted" | "destructive" }) {
-  const destructive = props.tone === "destructive";
+function Kbd(props: { label: string; tone?: "muted" | "destructive" | "primary" }) {
+  const box = {
+    muted: "bg-muted",
+    destructive: "bg-destructive/20",
+    primary: "bg-primary-foreground/20",
+  };
+  const ink = {
+    muted: "text-muted-foreground",
+    destructive: "text-destructive",
+    primary: "text-primary-foreground",
+  };
+  const tone = props.tone ?? "muted";
   return (
-    <View class={`rounded-xs px-1 ${destructive ? "bg-destructive/20" : "bg-muted"}`}>
-      <Text class={`text-xs ${destructive ? "text-destructive" : "text-muted-foreground"}`}>
-        {props.label}
-      </Text>
+    <View class={`rounded-xs px-1 ${box[tone]}`}>
+      <Text class={`text-xs ${ink[tone]}`}>{props.label}</Text>
     </View>
   );
 }
@@ -133,12 +141,18 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
         </View>
         <View
           testID="confirm-ok"
-          class={`${BUTTON_CLASS} border-destructive bg-destructive/10 hover:bg-destructive/20`}
+          class={
+            props.danger
+              ? `${BUTTON_CLASS} border-destructive bg-destructive/10 hover:bg-destructive/20`
+              : `${BUTTON_CLASS} border-primary bg-primary hover:bg-primary/90`
+          }
           accessibilityLabel={props.okLabel ?? "実行"}
           onPress={() => props.onConfirm(checked())}
         >
-          <Kbd label="y" tone="destructive" />
-          <Text class="text-sm text-destructive">{props.okLabel ?? "実行"}</Text>
+          <Kbd label="y" tone={props.danger ? "destructive" : "primary"} />
+          <Text class={`text-sm ${props.danger ? "text-destructive" : "text-primary-foreground"}`}>
+            {props.okLabel ?? "実行"}
+          </Text>
         </View>
       </View>
     </Dialog>

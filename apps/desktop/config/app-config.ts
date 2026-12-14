@@ -19,6 +19,7 @@ import {
 } from "../../../src/core/config-resolve";
 import { buildConfigSummary, type ConfigSummary } from "../../../src/core/config-summary";
 import type { HostPlatform } from "../../../src/core/host-platform";
+import type { NiwaUiHost } from "../../../src/core/niwa-ui";
 import type { WorkspaceManager } from "../../../src/core/workspace-manager";
 import { copyToClipboard } from "../terminal/clipboard";
 import { runShellCommand } from "../terminal/shell-run";
@@ -63,6 +64,8 @@ export interface AppConfigOptions {
   rememberedValues?: RememberedValuesStore;
   /** `niwa.commandTemplate.open`。テンプレートが定義済みのときだけ呼ばれる */
   openCommandTemplate?: (templateId: string) => void;
+  /** `niwa.ui`のダイアログ・トーストを出す実体 */
+  ui?: NiwaUiHost;
 }
 
 export interface AppConfig {
@@ -135,6 +138,7 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
             }, 0),
           ),
         openLinkExternal: (url) => void openUrl(url),
+        ui: options.ui,
       },
       rememberedValues,
       openCommandTemplate: (id) => options.openCommandTemplate?.(id),

@@ -28,6 +28,7 @@ import type {
   SecondKeyString,
   ShellProfile,
 } from "@niwaterm/config";
+import { createNiwaUi, type NiwaUiHost } from "./niwa-ui";
 import { BELL_TAB_VAR } from "./board";
 import { buildListTree } from "./list-tree";
 import { isBrowserTabUrl } from "./open-link";
@@ -96,6 +97,8 @@ export interface CreateNiwaApiDeps {
    * 省略時は常にfalse（該当なし）
    */
   openCommandTemplate?: (id: string) => boolean;
+  /** niwa.uiのダイアログ・トーストを出す実体。省略時（Electrobun版）は何も出さない */
+  ui?: NiwaUiHost;
 }
 
 /** niwa.tile.resizeのamount省略時のratio増減幅 */
@@ -404,6 +407,7 @@ export function createNiwaApi(deps: CreateNiwaApiDeps): NiwaApiHandle {
         return deps.openCommandTemplate?.(id) ?? false;
       },
     },
+    ui: createNiwaUi(deps.ui, (message) => console.log(`[bun] ${message}`)),
     shell: {
       run(command, opts) {
         const resolved = resolveShellProfileCommand(deps.getShellProfiles(), opts?.shellProfile);
