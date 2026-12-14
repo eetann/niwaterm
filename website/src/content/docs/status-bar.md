@@ -74,7 +74,27 @@ statusBar: {
 | `vars`                          | タブ変数                 |
 | `windowId`                      | ウィンドウのid           |
 
-文字列の代わりに`{ text, tooltip, color }`を返すと、説明や色も付けられる。`text`の代わりに`html`を返すとHTMLで表示でき、そのためのCSSは`statusBar.css`に書く。コマンドの出力などを`html`に入れるときは、自分でエスケープする。
+文字列の代わりに`{ text, tooltip, color }`を返すと、説明や色も付けられる。
+
+アイコンやバッジを並べたいときは、[UIコンポーネント](/niwaterm/ui-components/)を返す。
+
+```tsx
+// parts.tsx
+import { Badge, Icon, Row, type StatusBarRenderFn, Text } from "@niwaterm/config";
+
+export const todo: StatusBarRenderFn = async (_ctx, niwa) => {
+  const { stdout } = await niwa.shell.run("grep -c TODO ~/notes.md");
+  return (
+    <Row gap={1}>
+      <Icon name="list-todo" />
+      <Text>TODO</Text>
+      <Badge tone="warning">{stdout.trim()}</Badge>
+    </Row>
+  );
+};
+```
+
+`html`を返すこともできるが、太字・斜体などの一部のタグしか表示に使われない（[htmlで書いた表示](/niwaterm/ui-components/#htmlで書いた表示)）。
 
 ### 外の変化に合わせて更新する
 
@@ -107,6 +127,7 @@ statusBar: false,
 | `source`   | [決まった情報](#決まった情報を出す)の書き方                                                                                           |
 | `render`   | 表示を返す関数。`source`と両方書いたときは`render`が使われる                                                                          |
 | `interval` | `render`を呼び直す間隔（ミリ秒）。250以上                                                                                             |
+| `content`  | 文字の代わりに出す[UIコンポーネント](/niwaterm/ui-components/)。`render`からコンポーネントを返したときと同じ                          |
 | `prefix`   | 値の前に付ける文字。値がないときは出ない                                                                                              |
 | `color`    | 文字の色                                                                                                                              |
 | `tooltip`  | マウスを載せたときに出る説明                                                                                                          |

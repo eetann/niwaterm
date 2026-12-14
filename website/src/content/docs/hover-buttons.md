@@ -67,32 +67,32 @@ export default defineConfig({
 
 ボタン1つ分の項目は次のとおり。
 
-| 項目      | 内容                                                  |
-| --------- | ----------------------------------------------------- |
-| `label`   | ボタンに出す文字                                      |
-| `html`    | 文字の代わりに出すHTML                                |
-| `tooltip` | マウスを乗せたときに出る説明。省略すると`label`が出る |
-| `run`     | 押したときに実行する関数                              |
+| 項目      | 内容                                                                                                              |
+| --------- | ----------------------------------------------------------------------------------------------------------------- |
+| `label`   | ボタンに出す文字                                                                                                  |
+| `content` | 文字の代わりに出す[UIコンポーネント](/niwaterm/ui-components/)                                                    |
+| `html`    | 文字の代わりに出すHTML。一部のタグしか使われない（[htmlで書いた表示](/niwaterm/ui-components/#htmlで書いた表示)） |
+| `tooltip` | マウスを乗せたときに出る説明。省略すると`label`が出る                                                             |
+| `run`     | 押したときに実行する関数                                                                                          |
 
-`html`を使うと、文字の代わりに線や印だけを並べられる。見た目は`css`で決める。
+`content`を使うと、文字の代わりにアイコンやバッジを並べられる。
 
 ```ts
+import { ui } from "@niwaterm/config";
+
 {
   id: "toc",
   position: "right",
-  css: `.toc-tick { width: 14px; height: 2px; background: currentColor; opacity: 0.5 }`,
   items: async (tab) => {
     const prompts = await readPrompts(tab.cwd);
     return prompts.map((prompt) => ({
-      html: '<span class="toc-tick"></span>',
-      tooltip: prompt.text,
+      label: prompt.text,
+      content: ui.Row({ gap: 1 }, ui.Icon("message-square"), ui.Text({ truncate: true }, prompt.text)),
       run: () => jumpTo(prompt),
     }));
   },
 },
 ```
-
-コマンドの出力やファイルの中身を`html`に入れるときは、`<`や`&`をエスケープする。`css`はniwatermの画面全体に当たるので、クラス名に`id`を含めるなどしてほかと重ならない名前にする。
 
 ## 出すタブを絞る（show）
 
@@ -118,24 +118,16 @@ export default defineConfig({
 ```ts
 {
   position: "bottom-right",
-  handle: { style: "floating", icon: "📑" },
+  handle: { style: "floating", icon: "bookmark" },
   items: ...,
 },
 ```
 
-| 項目    | 内容                                                                                           |
-| ------- | ---------------------------------------------------------------------------------------------- |
-| `style` | `"edge"`（デフォルト）はタブの端にくっついた形、`"floating"`は端から少し離れて浮いた丸いボタン |
-| `shape` | `"edge"`のときの形。`"diamond"`（デフォルト）・`"round"`・`"rect"`                             |
-| `icon`  | `"floating"`のボタンの中に出すHTML。デフォルトは`☰`                                           |
-
-もっと細かく変えたいときは、`css`で`.hover-handle`を指定する。`--hover-handle-size`を変えると、形を保ったまま大きさが変わる。
-
-```ts
-css: `
-.hover-handle[data-button-id="toc"] { --hover-handle-size: 18px; background: #f0c070; }
-`,
-```
+| 項目    | 内容                                                                                                        |
+| ------- | ----------------------------------------------------------------------------------------------------------- |
+| `style` | `"edge"`（デフォルト）はタブの端にくっついた形、`"floating"`は端から少し離れて浮いた丸いボタン              |
+| `shape` | `"edge"`のときの形。`"diamond"`（デフォルト）・`"round"`・`"rect"`                                          |
+| `icon`  | `"floating"`のボタンの中に出す[lucide](https://lucide.dev/icons/)のアイコン名。デフォルトは三本線のアイコン |
 
 ### 取っ手を出さない
 
@@ -170,5 +162,4 @@ niwa tab hover hide [--tab <tabId>]
 | `show`     | すべてのタブ     | [出すタブを決める関数](#出すタブを絞るshow)                                                                |
 | `handle`   | `"edge"`の取っ手 | [取っ手の見た目](#取っ手の見た目を変えるhandle)。`false`で取っ手を出さない                                 |
 | `trigger`  | `24`             | `handle: false`のとき、端からどれだけ近づけたら開くか（ピクセル）                                          |
-| `css`      | なし             | ボタンや取っ手の見た目を変えるCSS                                                                          |
 | `id`       | `position`の値   | CLIから指すときの名前                                                                                      |

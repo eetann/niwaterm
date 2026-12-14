@@ -107,6 +107,18 @@ niwa.keybind(
 | `niwa.workspace.move(workspaceId, index)`                  | サイドバーでのワークスペースの並びを`index`番目（0から数える）へ動かす        |
 | `niwa.workspace.swap(workspaceIdA, workspaceIdB)`          | 2つのワークスペースの並びを入れ替える                                         |
 
+### 選択肢やダイアログを出す
+
+| API                                                             | 動作                                                                 |
+| --------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `niwa.ui.select(items, opts?)`                                  | `items`から1つ選ばせ、選んだものを返す。閉じたら`null`               |
+| `niwa.ui.input(opts?)`                                          | 1行の文字を打たせ、確定した文字を返す。閉じたら`null`                |
+| `niwa.ui.confirm(opts)`                                         | 実行してよいかを聞き、`true`か`false`を返す                          |
+| `niwa.ui.toast(opts)`                                           | 画面の右下に短い知らせを出す                                         |
+| `niwa.ui.dialog(dialog, opts?)` / `niwa.ui.sheet(sheet, opts?)` | [UIコンポーネント](/niwaterm/ui-components/)で組んだダイアログを出す |
+
+使い方は[UIコンポーネント](/niwaterm/ui-components/#選択肢や入力欄を出すniwauiselectinputconfirmtoast)で説明している。
+
 ### そのほか
 
 | API                                                    | 動作                                                                                                                                                                                    |
