@@ -125,8 +125,15 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
         now: () => Date.now(),
         getShellRunEnv: options.getShellRunEnv,
         sendNotification: notify,
-        // 設定ファイルは変更を見張って読み直すので、明示の読み直しは要らない
-        reloadConfig: async () => {},
+        // 呼び出し元は設定VMの関数（キーバインドのハンドラ）なので、その呼び出しが返ってから読み直す。
+        // 実行中に読み直すと設定VMへ再入するため
+        reloadConfig: () =>
+          new Promise<void>((done) =>
+            setTimeout(() => {
+              reloadNow();
+              done();
+            }, 0),
+          ),
         openLinkExternal: (url) => void openUrl(url),
       },
       rememberedValues,

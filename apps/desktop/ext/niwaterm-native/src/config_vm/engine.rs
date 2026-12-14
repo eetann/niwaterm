@@ -139,6 +139,9 @@ pub struct Engine {
     vm: Option<Vm>,
     /// 読み込んで、まだ確定していない設定（`Some(None)`は「設定ファイルが無い」）
     staged: Option<Option<Vm>>,
+    /// 読み直しで切り替えたが、待っている呼び出しが残る前の設定。続き（`await`の後）を最後まで走らせるため、
+    /// 待ちが無くなるまで持っておく
+    retired: Vec<Vm>,
     /// 設定の関数に振る番号。作り直した設定VMどうしで共有する
     next_function: Rc<Cell<u64>>,
     shared: Rc<Shared>,
@@ -269,6 +272,7 @@ impl Engine {
         Self {
             vm: None,
             staged: None,
+            retired: Vec::new(),
             next_function: Rc::default(),
             shared: Rc::default(),
             package_entry,
@@ -319,10 +323,14 @@ impl Engine {
         Ok(loaded)
     }
 
-    /// [`Engine::stage`]で読んだ設定へ切り替える。前の設定の関数はもう呼べない
+    /// [`Engine::stage`]で読んだ設定へ切り替える。前の設定の関数はもう呼べないが、
+    /// 待っている呼び出しは[`Engine::settle`]で最後まで進められる
     pub fn commit(&mut self) {
-        if let Some(staged) = self.staged.take() {
-            self.vm = staged;
+        if let Some(staged) = self.staged.take()
+            && let Some(old) = std::mem::replace(&mut self.vm, staged)
+            && !old.tasks.borrow().is_empty()
+        {
+            self.retired.push(old);
         }
     }
 
@@ -441,44 +449,19 @@ impl Engine {
 
     /// アプリ側が問い合わせ`request`に答える。続きを進め、決着した呼び出しを返す
     pub fn settle(&mut self, request: u64, result: Result<Json, String>) -> Vec<(u64, Outcome)> {
-        let Some(vm) = &self.vm else {
+        if self.vm.is_none() && self.retired.is_empty() {
             return Vec::new();
-        };
+        }
         self.shared.begin(self.limits.call);
-        let mut finished = vm.ctx.with(|ctx| {
-            let settle: rquickjs::Result<Function> = ctx.globals().get("__settle");
-            if let Ok(settle) = settle {
-                let (ok, value) = match &result {
-                    Ok(v) => (true, from_json(&ctx, &vm.functions, v)),
-                    Err(e) => (
-                        false,
-                        rquickjs::String::from_str(ctx.clone(), e).map(|s| s.into_value()),
-                    ),
-                };
-                if let Ok(value) = value {
-                    let _ = caught(&ctx, settle.call::<_, ()>((request as f64, ok, value)));
-                }
-            }
-            run_jobs(&ctx);
-            let mut finished = Vec::new();
-            let mut tasks = vm.tasks.borrow_mut();
-            let ids: Vec<u64> = tasks.keys().copied().collect();
-            for task in ids {
-                let Ok(promise) = tasks[&task].clone().restore(&ctx) else {
-                    tasks.remove(&task);
-                    continue;
-                };
-                let outcome = match settle_promise(&ctx, &promise) {
-                    Settled::Pending => continue,
-                    Settled::Done(v) => finish(&ctx, &vm.functions, v),
-                    Settled::Failed(e) => Outcome::Failed(e),
-                };
-                tasks.remove(&task);
-                finished.push((task, outcome));
-            }
-            finished.sort_by_key(|(task, _)| *task);
-            finished
-        });
+        // 問い合わせの番号はどの設定VMでも重ならず、持ち主以外の`__settle`は何もしないので、全部へ渡す
+        let mut finished: Vec<(u64, Outcome)> = self
+            .vm
+            .iter()
+            .chain(&self.retired)
+            .flat_map(|vm| settle_in(vm, request, &result))
+            .collect();
+        finished.sort_by_key(|(task, _)| *task);
+        self.retired.retain(|vm| !vm.tasks.borrow().is_empty());
         if self.shared.end() {
             for (_, outcome) in &mut finished {
                 if matches!(outcome, Outcome::Failed(_)) {
@@ -491,10 +474,47 @@ impl Engine {
 
     /// 結果で受け取った関数（`{"$fn": id}`）を、もう呼ばないので手放す
     pub fn release(&mut self, id: u64) {
-        if let Some(vm) = &self.vm {
+        for vm in self.vm.iter().chain(&self.retired) {
             vm.functions.release(id);
         }
     }
+}
+
+/// `vm`の中で問い合わせ`request`を決着させ、続きを進めて、決着した呼び出しを返す
+fn settle_in(vm: &Vm, request: u64, result: &Result<Json, String>) -> Vec<(u64, Outcome)> {
+    vm.ctx.with(|ctx| {
+        let settle: rquickjs::Result<Function> = ctx.globals().get("__settle");
+        if let Ok(settle) = settle {
+            let (ok, value) = match result {
+                Ok(v) => (true, from_json(&ctx, &vm.functions, v)),
+                Err(e) => (
+                    false,
+                    rquickjs::String::from_str(ctx.clone(), e).map(|s| s.into_value()),
+                ),
+            };
+            if let Ok(value) = value {
+                let _ = caught(&ctx, settle.call::<_, ()>((request as f64, ok, value)));
+            }
+        }
+        run_jobs(&ctx);
+        let mut finished = Vec::new();
+        let mut tasks = vm.tasks.borrow_mut();
+        let ids: Vec<u64> = tasks.keys().copied().collect();
+        for task in ids {
+            let Ok(promise) = tasks[&task].clone().restore(&ctx) else {
+                tasks.remove(&task);
+                continue;
+            };
+            let outcome = match settle_promise(&ctx, &promise) {
+                Settled::Pending => continue,
+                Settled::Done(v) => finish(&ctx, &vm.functions, v),
+                Settled::Failed(e) => Outcome::Failed(e),
+            };
+            tasks.remove(&task);
+            finished.push((task, outcome));
+        }
+        finished
+    })
 }
 
 fn finish<'js>(ctx: &Ctx<'js>, functions: &Rc<Functions>, value: Value<'js>) -> Outcome {

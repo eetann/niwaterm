@@ -41,7 +41,7 @@ niwa init
 
 `~/.config/niwaterm/`に`niwaterm.config.ts`と`tsconfig.json`ができる。すでにあるファイルは上書きしないので、何度実行しても大丈夫。
 
-補完に使う型定義は、niwatermが`.niwaterm-types/`に置く。niwatermを更新すると、次に起動したときに型定義も新しくなる。`process.platform`のようなBunやNode.jsのAPIにも補完が出る。`package.json`を作ったり、パッケージをインストールしたりする必要はない。
+補完に使う型定義は、niwatermが`.niwaterm-types/`に置く。niwatermを更新すると、次に起動したときに型定義も新しくなる。`package.json`を作ったり、パッケージをインストールしたりする必要はない。
 
 できた`niwaterm.config.ts`には、キーバインドと見た目の設定例が入っている（抜粋）。
 
@@ -67,6 +67,8 @@ export default defineConfig({
 ```
 
 この例では、prefixキー（デフォルトは`ctrl+b`）のあとに`d`でタイルを上下に分割し、`g`でlazygitをポップアップで開く。フォントサイズと文字色・背景色も変えている。書ける内容は[キーバインド](/niwaterm/keybindings/)や[見た目](/niwaterm/appearance/)などの各ページで説明している。
+
+設定ファイルは、niwatermに組み込んだJavaScriptエンジン（QuickJS）で動く。`node:`・`bun:`で始まるモジュールのimportや`fetch`は使えない。OSで設定を分けたいときは`process.platform`、環境変数を読みたいときは`process.env`を使う。
 
 設定ディレクトリをdotfilesで管理していても、`.niwaterm-types/`はGitの管理から外れるようにしてあるので、除外の設定は必要ない。
 

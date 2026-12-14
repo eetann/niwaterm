@@ -128,7 +128,7 @@ impl ConfigVm {
         }
     }
 
-    /// `load`で読んだ設定へ切り替える。前の設定の関数はもう呼べない。
+    /// `load`で読んだ設定へ切り替える。前の設定の関数はもう呼べないが、待っている呼び出しは`settle`で最後まで進む。
     pub fn commit(&mut self) {
         self.engine.commit();
     }

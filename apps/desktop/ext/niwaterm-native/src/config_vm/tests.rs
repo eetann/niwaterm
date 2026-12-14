@@ -573,3 +573,42 @@ fn a_staged_config_is_used_only_after_commit() {
         Outcome::Done(json!(2))
     );
 }
+
+#[test]
+fn a_call_waiting_across_a_reload_runs_to_the_end() {
+    let dir = Dir::new("reload-pending");
+    let entry = dir.write(
+        "niwaterm.config.ts",
+        r#"
+export default {
+  reload: async (niwa) => {
+    await niwa.reloadConfig();
+    niwa.notify({ title: "old" });
+    return "done";
+  },
+};
+"#,
+    );
+    let (mut engine, calls) = engine_with(Limits::default(), |method, _| match method {
+        "niwa.reloadConfig" => HostReply::Pending,
+        _ => HostReply::Value(Json::Null),
+    });
+    let config = engine.load(&entry).unwrap().config;
+    let Outcome::Pending(task) = engine.call(fn_id(&config["reload"]), &json!([{ "$niwa": true }]))
+    else {
+        panic!("not pending");
+    };
+    let request = calls.borrow()[0].0;
+
+    dir.write("niwaterm.config.ts", "export default { f: () => 2 };\n");
+    let next = engine.load(&entry).unwrap().config;
+    assert_eq!(
+        engine.settle(request, Ok(Json::Null)),
+        vec![(task, Outcome::Done(json!("done")))]
+    );
+    assert_eq!(calls.borrow().last().unwrap().1, "niwa.notify");
+    assert_eq!(
+        engine.call(fn_id(&next["f"]), &json!([])),
+        Outcome::Done(json!(2))
+    );
+}
