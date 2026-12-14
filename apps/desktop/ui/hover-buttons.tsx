@@ -1,5 +1,5 @@
 // タブの端に出すホバーボタン（設定のhoverButtons）。取っ手があれば押して開き、無ければ端の帯へ
-// マウスを寄せた間だけ開く。項目は開くたびに設定の関数で組み立て、押されたら設定の関数を呼ぶ。
+// マウスを寄せた間だけ開く。同じ位置のボタンは1つの取っ手（または帯）と1枚の枠にまとめる。項目は開くたびに設定の関数で組み立て、押されたら設定の関数を呼ぶ。
 // 項目のcontentはUI部品で描く。nshではHTMLを差し込めないので、htmlの項目はよく使うタグだけUI部品へ写して出し、設定のcssは使わない。
 // floatingの取っ手のiconはlucideのアイコン名として描き、edgeの取っ手はshapeの形をCanvasに塗る。
 
@@ -20,6 +20,7 @@ import { Icon, lucideIcon, Plus, themeRevision } from "./icons";
 import { UiContentView } from "./ui-node";
 import { contentOrHtml, uiContentText } from "./ui-node-model";
 import { htmlToUiContent } from "../../../src/core/html-to-ui";
+import { groupHoverButtons, type HoverButtonGroup } from "./hover-button-groups";
 
 /** `niwa tab hover reveal`で出したままにしている枠。nullなら無し */
 export const revealedHover = signal<{ tabId: string; position: HoverButtonPosition } | null>(null);
@@ -198,10 +199,13 @@ function entryContent(entry: HoverButtonEntry): HoverButtonEntry["content"] | nu
   return content.length > 0 ? content : null;
 }
 
-function Items(props: {
-  entries: HoverButtonEntry[] | null;
-  onRun: (entry: HoverButtonEntry) => void;
-}) {
+/** 枠に並べる項目1件。同じ位置のボタンをまとめて並べるので、どのボタンの項目かも持つ */
+interface GroupEntry {
+  buttonId: string;
+  entry: HoverButtonEntry;
+}
+
+function Items(props: { entries: GroupEntry[] | null; onRun: (item: GroupEntry) => void }) {
   return (
     <View class="gap-0.5">
       <If when={props.entries === null}>
@@ -210,16 +214,16 @@ function Items(props: {
       <If when={props.entries?.length === 0}>
         {() => <Text class="px-2 py-1 text-xs text-muted-foreground">項目がありません</Text>}
       </If>
-      <Each of={props.entries ?? []} key={(e) => e.id}>
-        {(entry) => (
+      <Each of={props.entries ?? []} key={(e) => `${e.buttonId}:${e.entry.id}`}>
+        {(item) => (
           <View
             class={ITEM_CLASS}
-            accessibilityLabel={entry().tooltip || entry().label}
-            onPress={() => props.onRun(entry())}
+            accessibilityLabel={item().entry.tooltip || item().entry.label}
+            onPress={() => props.onRun(item())}
           >
             <If
-              when={entryContent(entry())}
-              else={<Text class="text-xs text-popover-foreground">{entry().label}</Text>}
+              when={entryContent(item().entry)}
+              else={<Text class="text-xs text-popover-foreground">{item().entry.label}</Text>}
             >
               {(content) => (
                 <View class="flex-row items-center gap-1 text-xs text-popover-foreground">
@@ -227,8 +231,8 @@ function Items(props: {
                 </View>
               )}
             </If>
-            <If when={entry().tooltip !== "" && entry().tooltip !== entry().label}>
-              {() => <Text class="text-xs text-muted-foreground">{entry().tooltip}</Text>}
+            <If when={item().entry.tooltip !== "" && item().entry.tooltip !== item().entry.label}>
+              {() => <Text class="text-xs text-muted-foreground">{item().entry.tooltip}</Text>}
             </If>
           </View>
         )}
@@ -237,43 +241,49 @@ function Items(props: {
   );
 }
 
-function HoverButton(props: {
+/** 同じ位置・同じ開き方のボタンをまとめた1つの取っ手（または帯）と、それで開く1枚の枠 */
+function HoverButtonGroupView(props: {
   app: AppState;
   config: AppConfig;
   tabId: string;
-  button: ResolvedHoverButtonConfig;
+  group: HoverButtonGroup;
   onClose: () => void;
 }) {
-  const { button } = props;
+  const { group } = props;
+  const owner = group.buttons[0]!;
   const opened = signal(false);
-  const entries = signal<HoverButtonEntry[] | null>(null);
+  const entries = signal<GroupEntry[] | null>(null);
   const revealed = () => {
     const r = revealedHover();
-    return r?.tabId === props.tabId && r.position === button.position;
+    return (
+      group.revealButtons !== null && r?.tabId === props.tabId && r.position === group.position
+    );
   };
   const open = () => opened() || revealed();
   // 閉じて開き直されたとき、前に組み立てた結果で上書きしないための世代
   const generation = signal(0);
-  const load = () => {
+  const load = (buttons: ResolvedHoverButtonConfig[]) => {
     const current = generation() + 1;
     generation.set(current);
     entries.set(null);
     const ctx = hoverButtonContextOf(props.app.manager, props.tabId);
-    props.config
-      .resolved()
-      .hoverButtonsHandle.build(ctx, button.id)
-      .then(
-        (list) => {
-          if (current === generation()) entries.set(list);
-        },
+    const handle = props.config.resolved().hoverButtonsHandle;
+    // 1つのボタンの組み立てが失敗しても、他のボタンの項目は出す
+    const lists = buttons.map((button) =>
+      handle.build(ctx, button.id).then(
+        (list) => list.map((entry) => ({ buttonId: button.id, entry })),
         (err: unknown) => {
           console.error(`[hoverButtons] ${String(err)}`);
-          entries.set([]);
+          return [];
         },
-      );
+      ),
+    );
+    void Promise.all(lists).then((results) => {
+      if (current === generation()) entries.set(results.flat());
+    });
   };
   const setOpen = (next: boolean) => {
-    if (next && !open()) load();
+    if (next && !open()) load(group.buttons);
     opened.set(next);
     if (!next) {
       if (revealed()) revealedHover.set(null);
@@ -282,11 +292,11 @@ function HoverButton(props: {
   };
   // CLIで出したときはsetOpenを通らないので、出た時点で組み立てる
   effect(() => {
-    if (revealed()) untracked(load);
+    if (revealed()) untracked(() => load(group.revealButtons ?? group.buttons));
   });
-  const run = (entry: HoverButtonEntry) => {
+  const run = (item: GroupEntry) => {
     setOpen(false);
-    void props.config.resolved().hoverButtonsHandle.run(props.tabId, button.id, entry.id);
+    void props.config.resolved().hoverButtonsHandle.run(props.tabId, item.buttonId, item.entry.id);
   };
   // 取っ手の無い帯は、帯と枠のどちらにもマウスが無くなったら閉じる
   const stripHovered = signal(false);
@@ -299,33 +309,33 @@ function HoverButton(props: {
     }, STRIP_CLOSE_DELAY_MS);
   };
   const content = (): JSX.Element => <Items entries={entries()} onRun={run} />;
-  const placement = placementOf(button.position);
+  const placement = placementOf(group.position);
   return (
     <View
-      class={(button.handle ? EDGE_CLASS : STRIP_EDGE_CLASS)[button.position]}
+      class={(group.handle ? EDGE_CLASS : STRIP_EDGE_CLASS)[group.position]}
       style={{ pointerEvents: "box-none" }}
     >
-      {button.handle ? (
+      {group.handle ? (
         <Popover
-          testID={`hover-button-${button.id}`}
+          testID={`hover-button-${owner.id}`}
           open={open()}
           placement={placement}
-          align={alignOf(button.position)}
+          align={alignOf(group.position)}
           popupClass={PANEL_CLASS}
           onOpenChange={(e) => setOpen(e.open)}
           trigger={
             <View
               class={
-                button.handle.style === "floating"
+                group.handle.style === "floating"
                   ? "m-1 rounded-full border border-border bg-popover p-1 shadow-sm"
                   : "cursor-pointer"
               }
-              accessibilityLabel={`ホバーボタン ${button.id}`}
+              accessibilityLabel={`ホバーボタン ${owner.id}`}
             >
-              {button.handle.style === "floating" ? (
-                <FloatingHandleIcon icon={button.handle.icon} />
+              {group.handle.style === "floating" ? (
+                <FloatingHandleIcon icon={group.handle.icon} />
               ) : (
-                <EdgeHandle position={button.position} shape={button.handle.shape} open={open()} />
+                <EdgeHandle position={group.position} shape={group.handle.shape} open={open()} />
               )}
             </View>
           }
@@ -334,17 +344,17 @@ function HoverButton(props: {
         </Popover>
       ) : (
         <Popover
-          testID={`hover-button-${button.id}`}
-          class={button.position === "left" || button.position === "right" ? "flex-1" : undefined}
+          testID={`hover-button-${owner.id}`}
+          class={group.position === "left" || group.position === "right" ? "flex-1" : undefined}
           open={open()}
           placement={placement}
-          align={alignOf(button.position)}
+          align={alignOf(group.position)}
           popupClass={PANEL_CLASS}
           onOpenChange={(e) => setOpen(e.open)}
           trigger={
             <Strip
-              position={button.position}
-              trigger={button.trigger}
+              position={group.position}
+              trigger={group.trigger}
               onEnter={() => {
                 stripHovered.set(true);
                 if (!open()) setOpen(true);
@@ -375,7 +385,10 @@ function HoverButton(props: {
   );
 }
 
-/** タブ`tabId`の端に、そのタブで出すホバーボタンを並べる。端末の上に重ねる */
+/**
+ * タブ`tabId`の端に、そのタブで出すホバーボタンを並べる。端末の上に重ねる。
+ * 同じ位置のボタンは1つの取っ手（または帯）と1枚の枠へまとめ、設定に書いた順につなげて開く
+ */
 export function HoverButtons(props: {
   app: AppState;
   config: AppConfig;
@@ -395,14 +408,18 @@ export function HoverButtons(props: {
     },
     { equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]) },
   );
+  // まとめるボタンが変わったら作り直す（代表の取っ手・並べる項目が変わるため）
+  const ids = (list: ResolvedHoverButtonConfig[] | null) => list?.map((b) => b.id).join(",");
+  const groupKey = (g: HoverButtonGroup) =>
+    `${props.tabId()}:${g.key}:${ids(g.buttons)}:${ids(g.revealButtons) ?? "-"}`;
   return (
-    <Each of={buttons()} key={(b) => `${props.tabId()}:${b.id}`}>
-      {(button) => (
-        <HoverButton
+    <Each of={groupHoverButtons(buttons())} key={groupKey}>
+      {(group) => (
+        <HoverButtonGroupView
           app={props.app}
           config={props.config}
           tabId={props.tabId()}
-          button={button()}
+          group={group()}
           onClose={props.onClose}
         />
       )}
