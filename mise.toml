@@ -678,7 +678,8 @@ if grep -qi microsoft /proc/version 2>/dev/null; then
   WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
   PS_PREFIX="[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME"
   STATUS=0
-  powershell.exe -NoProfile -Command "$PS_PREFIX\apps\desktop; \$env:NIWATERM_APP_NAME='niwaterm-wip'; cmd /c 'nsh test 2>&1'; exit \$LASTEXITCODE" || STATUS=$?
+  # 標準入力はNULにする。閉じない入力（エージェントのシェルなど）を継ぐと、テストの実行ファイルが入力を待って止まる
+  powershell.exe -NoProfile -Command "$PS_PREFIX\apps\desktop; \$env:NIWATERM_APP_NAME='niwaterm-wip'; cmd /c 'nsh test 2>&1 < NUL'; exit \$LASTEXITCODE" || STATUS=$?
   mise run nsh:pull-lock
   mise run nsh:pull-types
   [ "$STATUS" = 0 ] || exit "$STATUS"
