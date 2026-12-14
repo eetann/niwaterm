@@ -6,6 +6,7 @@
 import type { UiContent, UiElement, UiSize, UiTone } from "@niwaterm/config";
 import type { ColorToken } from "./icons";
 import { isUiElement } from "../../../packages/config/src/ui";
+import { htmlToUiContent } from "../../../src/core/html-to-ui";
 
 const TONES: readonly UiTone[] = [
   "default",
@@ -73,6 +74,19 @@ export function normalizeUiContent(
 /** 部品の中身の文字だけを並べる（ツールチップ・読み上げの文言に使う） */
 export function uiContentText(content: readonly UiContent[]): string {
   return content.map((c) => (typeof c === "string" ? c : uiContentText(c.children))).join("");
+}
+
+/**
+ * 部品に出すUI部品。contentがあればそれを、無くtextも空ならhtmlを部品へ写したものを返す。
+ * nshはHTMLを描けないので、htmlはよく使うタグだけを部品にする（htmlToUiContent）
+ */
+export function contentOrHtml(
+  content: readonly UiContent[],
+  text: string,
+  html: string,
+): UiContent[] {
+  if (content.length > 0 || text !== "" || html === "") return [...content];
+  return htmlToUiContent(html);
 }
 
 /** 文字の色。toneを省いた文字には付けず、置き場所の文字色を継がせる */

@@ -3,6 +3,7 @@
 
 mod config_types;
 mod config_vm;
+mod custom_view_server;
 mod foreground;
 mod ipc_server;
 mod keyboard_layout;
@@ -97,6 +98,12 @@ impl AppInfo {
     /// `path`の中身を文字列で読む（カスタムビューのHTML）。読めなければnull。
     pub fn read_text_file(path: String) -> Option<String> {
         std::fs::read_to_string(path).ok()
+    }
+
+    /// カスタムビューのHTMLファイル`path`を開くURL（127.0.0.1でそのディレクトリを配る）。
+    /// HTMLからの相対パスの画像・CSS・JSも読める。ファイルが無い・配れないときはnull。
+    pub fn custom_view_url(path: String) -> Option<String> {
+        custom_view_server::url_for(std::path::Path::new(&path))
     }
 
     /// `path`の中身を読んで消す。無ければnull。

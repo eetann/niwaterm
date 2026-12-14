@@ -59,7 +59,9 @@ export interface HoverButtonItem {
   /**
    * labelの代わりに項目の中身として差し込むHTML。niwaterm本体のwebview内へそのまま入るため、
    * 外部から来た文字列（コマンド出力等）を埋め込むときはユーザー側でエスケープすること。
-   * クリックの拾い方・並べ方はniwaterm側が持つので、ここではa要素・button要素にしなくてよい
+   * クリックの拾い方・並べ方はniwaterm側が持つので、ここではa要素・button要素にしなくてよい。
+   * nsh版はHTMLを描けないので、b・strong・i・em・code・small・kbd・brだけをUI部品へ写し、ほかのタグは外して中身の文字を出す（属性は読まない）。
+   * 見た目を作り込むときはcontent（UI部品）を使う
    */
   html?: string;
   /**
@@ -134,6 +136,7 @@ export interface HoverButtonConfig {
   /**
    * itemsのhtmlから参照するCSS。webviewの<style>へそのまま入るので、
    * niwaterm本体やほかのボタンのスタイルと衝突しないようclass名にidを含める等で避けること
+   * nsh版では使えない（HTMLを描かないため）。見た目はcontentのUI部品のtone・classで決める
    */
   css?: string;
   /**

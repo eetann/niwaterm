@@ -1,6 +1,6 @@
 // ウィンドウ下端のステータスバー（設定のstatusBar）。部品の値はコアのcreateStatusBarが
 // 設定のrenderを呼んで作り、ここはそれを並べて出す。builtin:modeだけはキー入力の状態から描く。
-// contentを返す部品はUI部品で描く。htmlを返す部品は、nshがHTMLを描けないためタグを除いた文字で出す。
+// contentを返す部品はUI部品で描く。htmlを返す部品は、nshがHTMLを描けないためよく使うタグだけUI部品へ写して出す。
 
 import type {
   ResolvedStatusBarConfig,
@@ -18,6 +18,7 @@ import type { AppState } from "../layout/app-state";
 import { Hint } from "./hint";
 import { loadUiState, saveUiState } from "./ui-state";
 import { UiContentView } from "./ui-node";
+import { contentOrHtml } from "./ui-node-model";
 
 /** builtin:modeで出すキー入力のモード */
 export type StatusBarMode = "normal" | "prefix" | "copy";
@@ -37,11 +38,6 @@ const STATUS_BAR_DISABLED_ERROR = "statusBar is disabled in config (statusBar: f
 
 const loadHidden = () => loadUiState().statusBarHidden === true;
 const saveHidden = (hidden: boolean) => saveUiState({ statusBarHidden: hidden });
-
-/** nshはHTMLを描けないので、htmlを返す部品はタグを除いた文字で出す */
-export function stripTags(html: string): string {
-  return html.replace(/<[^>]*>/gu, "");
-}
 
 export interface StatusBarState {
   config: () => ResolvedStatusBarConfig;
@@ -151,9 +147,9 @@ function displayOf(
     return { text: MODE_LABELS[mode], content: [], tooltip: "", color: "" };
   }
   if (!value) return null;
-  const text = value.text !== "" ? value.text : stripTags(value.html);
-  if (text === "" && value.content.length === 0) return null;
-  return { text, content: value.content, tooltip: value.tooltip, color: value.color };
+  const content = contentOrHtml(value.content, value.text, value.html);
+  if (value.text === "" && content.length === 0) return null;
+  return { text: value.text, content, tooltip: value.tooltip, color: value.color };
 }
 
 function StatusBarItem(props: {

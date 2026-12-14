@@ -1,20 +1,25 @@
 // タブの端に出すホバーボタン（設定のhoverButtons）。取っ手があれば押して開き、無ければ端の帯へ
 // マウスを寄せた間だけ開く。項目は開くたびに設定の関数で組み立て、押されたら設定の関数を呼ぶ。
-// 項目のcontentはUI部品で描く。nshではHTMLを差し込めないので、htmlの項目はタグを除いた文字で出し、設定のcssは使わない。
-// floatingの取っ手のiconはlucideのアイコン名として描く。
+// 項目のcontentはUI部品で描く。nshではHTMLを差し込めないので、htmlの項目はよく使うタグだけUI部品へ写して出し、設定のcssは使わない。
+// floatingの取っ手のiconはlucideのアイコン名として描き、edgeの取っ手はshapeの形をCanvasに塗る。
 
-import type { HoverButtonPosition, ResolvedHoverButtonConfig } from "@niwaterm/config";
+import type {
+  HoverButtonHandleShape,
+  HoverButtonPosition,
+  ResolvedHoverButtonConfig,
+} from "@niwaterm/config";
 import { DEFAULT_HOVER_HANDLE_ICON } from "../../../packages/config/src/hover-button";
-import { computed, effect, signal, Text, untracked, View } from "nsh";
+import { Canvas, computed, effect, Path2D, signal, Text, token, untracked, View } from "nsh";
 import { Popover } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import type { HoverButtonEntry } from "../../../src/core/hover-buttons";
 import { hoverButtonContextOf } from "../../../src/core/tab-context";
 import type { AppConfig } from "../config/app-config";
 import type { AppState } from "../layout/app-state";
-import { Icon, lucideIcon, Plus } from "./icons";
-import { stripTags } from "./status-bar";
+import { Icon, lucideIcon, Plus, themeRevision } from "./icons";
 import { UiContentView } from "./ui-node";
+import { contentOrHtml, uiContentText } from "./ui-node-model";
+import { htmlToUiContent } from "../../../src/core/html-to-ui";
 
 /** `niwa tab hover reveal`で出したままにしている枠。nullなら無し */
 export const revealedHover = signal<{ tabId: string; position: HoverButtonPosition } | null>(null);
@@ -99,11 +104,99 @@ function FloatingHandleIcon(props: { icon: string }) {
   return named ? (
     <Icon icon={named} color="muted-foreground" size={12} />
   ) : (
-    <Text class="text-xs text-muted-foreground">{stripTags(props.icon)}</Text>
+    <Text class="text-xs text-muted-foreground">{uiContentText(htmlToUiContent(props.icon))}</Text>
   );
 }
+
+/** "edge"の取っ手の大きさの基準(px)。形ごとの縦横はここから導く */
+const EDGE_HANDLE_PX = 12;
+
+const isCorner = (p: HoverButtonPosition) => p.includes("-");
+
+/** "edge"の取っ手の縦横。辺なら長さが幅の2倍（長方形は細く長く）、角なら正方形 */
+export function edgeHandleSize(
+  position: HoverButtonPosition,
+  shape: HoverButtonHandleShape,
+): { width: number; height: number } {
+  const s = EDGE_HANDLE_PX;
+  if (isCorner(position)) {
+    const side = shape === "rect" ? s : s * 1.5;
+    return { width: side, height: side };
+  }
+  const [thick, long] = shape === "rect" ? [s / 2, s * 3] : [s, s * 2];
+  return position === "left" || position === "right"
+    ? { width: thick, height: long }
+    : { width: long, height: thick };
+}
+
+/**
+ * "edge"の取っ手の輪郭（SVGのパス）。辺なら端を軸に半分、角なら1/4に切った形で、
+ * 丸は内側へ膨らむ半円・1/4円、ひし形は三角・直角三角形。長方形はnull（全面を塗る）
+ */
+export function edgeHandlePath(
+  position: HoverButtonPosition,
+  shape: HoverButtonHandleShape,
+  w: number,
+  h: number,
+): string | null {
+  if (shape === "rect") return null;
+  const round: Record<HoverButtonPosition, string> = {
+    left: `M0 0A${w} ${h / 2} 0 0 1 0 ${h}Z`,
+    right: `M${w} 0A${w} ${h / 2} 0 0 0 ${w} ${h}Z`,
+    top: `M0 0A${w / 2} ${h} 0 0 0 ${w} 0Z`,
+    bottom: `M0 ${h}A${w / 2} ${h} 0 0 1 ${w} ${h}Z`,
+    "top-left": `M0 0L${w} 0A${w} ${h} 0 0 1 0 ${h}Z`,
+    "top-right": `M${w} 0L${w} ${h}A${w} ${h} 0 0 1 0 0Z`,
+    "bottom-left": `M0 ${h}L0 0A${w} ${h} 0 0 1 ${w} ${h}Z`,
+    "bottom-right": `M${w} ${h}L0 ${h}A${w} ${h} 0 0 1 ${w} 0Z`,
+  };
+  const diamond: Record<HoverButtonPosition, string> = {
+    left: `M0 0L${w} ${h / 2}L0 ${h}Z`,
+    right: `M${w} 0L0 ${h / 2}L${w} ${h}Z`,
+    top: `M0 0L${w} 0L${w / 2} ${h}Z`,
+    bottom: `M0 ${h}L${w / 2} 0L${w} ${h}Z`,
+    "top-left": `M0 0L${w} 0L0 ${h}Z`,
+    "top-right": `M0 0L${w} 0L${w} ${h}Z`,
+    "bottom-left": `M0 0L${w} ${h}L0 ${h}Z`,
+    "bottom-right": `M${w} 0L${w} ${h}L0 ${h}Z`,
+  };
+  return (shape === "round" ? round : diamond)[position];
+}
+
+/** 端に貼り付ける取っ手。地はprimaryを薄く塗り、載せている間と開いている間だけ濃くする */
+function EdgeHandle(props: {
+  position: HoverButtonPosition;
+  shape: HoverButtonHandleShape;
+  open: boolean;
+}) {
+  const size = edgeHandleSize(props.position, props.shape);
+  return (
+    <View class={props.open ? "opacity-100" : "opacity-60 hover:opacity-100"}>
+      <Canvas
+        style={size}
+        draw={(cx, area) => {
+          themeRevision();
+          cx.resetTransform();
+          cx.clearRect(0, 0, area.width, area.height);
+          cx.globalAlpha = 0.7;
+          cx.fillStyle = token("primary");
+          const d = edgeHandlePath(props.position, props.shape, area.width, area.height);
+          if (d === null) cx.fillRect(0, 0, area.width, area.height);
+          else cx.fill(new Path2D(d));
+        }}
+      />
+    </View>
+  );
+}
+
 const PANEL_CLASS = "min-w-32 max-w-80 rounded-md border border-border bg-popover p-1 shadow-md";
 const ITEM_CLASS = "cursor-pointer rounded-sm px-2 py-1 hover:bg-accent";
+
+/** 項目に出すUI部品。htmlはlabelより優先する（labelは読み上げ・絞り込み用の文字） */
+function entryContent(entry: HoverButtonEntry): HoverButtonEntry["content"] | null {
+  const content = contentOrHtml(entry.content, "", entry.html);
+  return content.length > 0 ? content : null;
+}
 
 function Items(props: {
   entries: HoverButtonEntry[] | null;
@@ -125,12 +218,8 @@ function Items(props: {
             onPress={() => props.onRun(entry())}
           >
             <If
-              when={entry().content.length > 0 ? entry().content : null}
-              else={
-                <Text class="text-xs text-popover-foreground">
-                  {entry().html !== "" ? stripTags(entry().html) : entry().label}
-                </Text>
-              }
+              when={entryContent(entry())}
+              else={<Text class="text-xs text-popover-foreground">{entry().label}</Text>}
             >
               {(content) => (
                 <View class="flex-row items-center gap-1 text-xs text-popover-foreground">
@@ -229,14 +318,14 @@ function HoverButton(props: {
               class={
                 button.handle.style === "floating"
                   ? "m-1 rounded-full border border-border bg-popover p-1 shadow-sm"
-                  : "rounded-sm bg-muted/80 p-0.5 hover:bg-accent"
+                  : "cursor-pointer"
               }
               accessibilityLabel={`ホバーボタン ${button.id}`}
             >
               {button.handle.style === "floating" ? (
                 <FloatingHandleIcon icon={button.handle.icon} />
               ) : (
-                <Icon icon={ELLIPSIS} color="muted-foreground" size={12} />
+                <EdgeHandle position={button.position} shape={button.handle.shape} open={open()} />
               )}
             </View>
           }

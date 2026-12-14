@@ -36,7 +36,9 @@ export interface SidebarToolbarComponentConfig extends StatusBarComponentConfig 
   label?: string;
   /**
    * labelの代わりに出すHTML。source・renderを書いた部品では使わない。
-   * 外部から来た文字列を埋め込むときはユーザー側でエスケープすること
+   * 外部から来た文字列を埋め込むときはユーザー側でエスケープすること。
+   * nsh版はHTMLを描けないので、b・strong・i・em・code・small・kbd・brだけをUI部品へ写し、ほかのタグは外して中身の文字を出す（属性は読まない）。
+   * 見た目を作り込むときはcontent（UI部品）を使う
    */
   html?: string;
   /**
@@ -56,7 +58,10 @@ export interface SidebarToolbarConfig {
   left?: SidebarToolbarComponent[];
   /** 右端へ寄せて並べる部品。省略時はDEFAULT_SIDEBAR_TOOLBAR.right */
   right?: SidebarToolbarComponent[];
-  /** 部品のhtmlから参照するCSS。webviewの<style>へそのまま入る */
+  /**
+   * 部品のhtmlから参照するCSS。webviewの<style>へそのまま入る。
+   * nsh版では使えない（HTMLを描かないため）。見た目はcontentのUI部品のtone・classで決める
+   */
   css?: string;
 }
 

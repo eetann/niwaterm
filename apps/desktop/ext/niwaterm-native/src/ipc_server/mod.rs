@@ -7,7 +7,7 @@
 //! （docs/known-issues/long-waiting-ipc-request-is-cut-at-10-seconds.md）。
 
 mod bridge;
-mod http;
+pub(crate) mod http;
 mod listener;
 #[cfg(test)]
 mod tests;

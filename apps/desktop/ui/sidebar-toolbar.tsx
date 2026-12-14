@@ -1,7 +1,7 @@
 // サイドバー上端のツールバー（設定のsidebar.toolbar）。部品の値はコアのcreateSidebarToolbarが
 // 設定のsource・renderから作り、ここはそれを左右の区画へ並べる。タイトルバーを隠しているときは
 // ツールバーがウィンドウのドラッグ領域になる。
-// contentを持つ部品はUI部品で描く。htmlを持つ部品は、nshがHTMLを描けないためタグを除いた文字で出す。
+// contentを持つ部品はUI部品で描く。htmlを持つ部品は、nshがHTMLを描けないためよく使うタグだけUI部品へ写して出す。
 
 import type {
   KeybindAction,
@@ -18,8 +18,8 @@ import type { AppConfig } from "../config/app-config";
 import type { AppState } from "../layout/app-state";
 import { Hint } from "./hint";
 import { CircleQuestionMark, Icon, lucideIcon } from "./icons";
-import { stripTags } from "./status-bar";
 import { UiContentView } from "./ui-node";
+import { contentOrHtml } from "./ui-node-model";
 
 /** nsh版は部品の評価を1つの窓口で行う（ステータスバーと同じ） */
 const WINDOW_ID = "main";
@@ -102,14 +102,14 @@ function displayOf(
   values: Record<string, StatusBarValue>,
 ): ItemDisplay | null {
   if (!item.dynamic) {
-    const text = item.label !== "" ? item.label : stripTags(item.html);
-    return { text, content: item.content, tooltip: item.tooltip, color: item.color };
+    const content = contentOrHtml(item.content, item.label, item.html);
+    return { text: item.label, content, tooltip: item.tooltip, color: item.color };
   }
   const value = values[item.id];
   if (value === undefined) return null;
-  const text = value.text !== "" ? value.text : stripTags(value.html);
-  if (text === "" && value.content.length === 0) return null;
-  return { text, content: value.content, tooltip: value.tooltip, color: value.color };
+  const content = contentOrHtml(value.content, value.text, value.html);
+  if (value.text === "" && content.length === 0) return null;
+  return { text: value.text, content, tooltip: value.tooltip, color: value.color };
 }
 
 export interface SidebarToolbarProps {

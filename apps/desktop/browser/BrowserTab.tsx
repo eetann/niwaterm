@@ -1,4 +1,5 @@
-// ブラウザタブ1つ。URLのページをWebViewで出す。設定のcustomViewのURLなら、HTMLを読んで出し（HTMLからの相対パスの画像などは読めない）、
+// ブラウザタブ1つ。URLのページをWebViewで出す。設定のcustomViewのURLなら、HTMLのあるディレクトリを127.0.0.1で配ってそこを開き
+// （nshのWebViewはfile:を開けないため。配れないときはHTMLを文字列で渡すので、相対パスの画像などは読めない）、
 // ページへ`window.niwaterm`（`call(name, payload)`で設定のhandlersを呼ぶ）を入れる。
 
 import type { ResolvedCustomViewConfig } from "@niwaterm/config";
@@ -104,7 +105,15 @@ export function BrowserTab(props: BrowserTabProps) {
   const view: ResolvedCustomViewConfig | undefined = config
     .resolved()
     .customViews.find((v) => v.url === url);
-  const html = view ? AppInfo.readTextFile(filePathOf(url)) : null;
+  const served = view ? AppInfo.customViewUrl(filePathOf(url)) : null;
+  const html = view && served === null ? AppInfo.readTextFile(filePathOf(url)) : null;
+  const bootstrap = () => (view ? bootstrapScript(view.handlerNames) : "") + keyScript();
+  // URL欄には配るURL（127.0.0.1）ではなく、設定に書いたfile:のURLで出す
+  const shownUrl = (u: string) => {
+    if (served === null) return u;
+    const from = served.slice(0, served.lastIndexOf("/") + 1);
+    return u.startsWith(from) ? url.slice(0, url.lastIndexOf("/") + 1) + u.slice(from.length) : u;
+  };
   const slot = webViewSlot(tabId);
   const toolbar = createBrowserToolbarState(url);
   cleanup(() => slot.dispose());
@@ -160,14 +169,13 @@ export function BrowserTab(props: BrowserTabProps) {
               // file:のbaseUrlは渡さない。インラインのHTMLはbaseUrlの生まれ（origin）で動き、
               // nshはWebViewにhttp・httpsしか許さないため、file:を渡すとページごと拒まれる
               html,
-              injectedJavaScriptBeforeContentLoaded:
-                bootstrapScript(view?.handlerNames ?? []) + keyScript(),
+              injectedJavaScriptBeforeContentLoaded: bootstrap(),
             }
-          : { src: url, injectedJavaScriptBeforeContentLoaded: keyScript() })}
+          : { src: served ?? url, injectedJavaScriptBeforeContentLoaded: bootstrap() })}
         onMessage={(e) => onMessage(e.data)}
         onNavigationStateChange={(e) => {
-          toolbar.navigated(e);
-          // カスタムビューはHTMLを渡して出すので、URLは設定のものから動かさない
+          toolbar.navigated({ ...e, url: shownUrl(e.url) });
+          // カスタムビューのURLは設定のものから動かさない。配るURLはアプリを起動し直すたびに変わる
           if (!view && e.url && !e.loading) app.manager.setBrowserTabUrl(tabId, e.url);
         }}
       />
