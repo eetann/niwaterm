@@ -8,6 +8,7 @@ import type {
   ResolvedSidebarToolbarConfig,
   ResolvedSidebarToolbarItem,
   SidebarToolbarSection,
+  StatusBarContext,
   StatusBarValue,
 } from "@niwaterm/config";
 import { cleanup, effect, signal, Text, untracked, View } from "nsh";
@@ -32,12 +33,14 @@ export interface SidebarToolbarState {
   values: () => Record<string, StatusBarValue>;
   /** runを持つ部品が押された */
   run(itemId: string): void;
+  /** 状況が変わっていなくても部品を評価し直す（homeDirOfの答えが後から変わったときなど） */
+  refresh(): void;
 }
 
 export function useSidebarToolbar(
   app: AppState,
   config: AppConfig,
-  homeDir: () => string,
+  homeDirOf: (ctx: StatusBarContext) => string,
 ): SidebarToolbarState {
   const values = signal<Record<string, StatusBarValue>>({});
   const resolved = signal<ResolvedSidebarToolbarConfig>({
@@ -51,7 +54,7 @@ export function useSidebarToolbar(
     const next = config.resolved();
     const created = createSidebarToolbar(next.sidebarToolbar, next.niwa, {
       send: (_windowId, v) => values.set(v),
-      homeDirOf: () => homeDir(),
+      homeDirOf,
     });
     handle = created;
     resolved.set(created.resolved());
@@ -73,6 +76,9 @@ export function useSidebarToolbar(
   return {
     config: resolved,
     values,
+    refresh() {
+      handle?.refresh();
+    },
     run(itemId) {
       handle?.run(WINDOW_ID, itemId).catch((err: unknown) => {
         console.error(`[sidebar.toolbar] ${itemId}のrunが失敗しました: ${String(err)}`);

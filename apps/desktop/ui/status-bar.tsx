@@ -2,7 +2,12 @@
 // 設定のrenderを呼んで作り、ここはそれを並べて出す。builtin:modeだけはキー入力の状態から描く。
 // htmlを返す部品は、nshがHTMLを描けないためタグを除いた文字で出す。
 
-import type { ResolvedStatusBarConfig, StatusBarSection, StatusBarValue } from "@niwaterm/config";
+import type {
+  ResolvedStatusBarConfig,
+  StatusBarContext,
+  StatusBarSection,
+  StatusBarValue,
+} from "@niwaterm/config";
 import { cleanup, effect, signal, Text, untracked, View } from "nsh";
 import type { StatusBarOps } from "../../../src/core/ipc-handler";
 import { createStatusBar, type StatusBarHandle } from "../../../src/core/status-bar";
@@ -42,12 +47,14 @@ export interface StatusBarState {
   /** CLIの`niwa status-bar`と、toggle-status-bar・refresh-status-barのキーバインド */
   ops: StatusBarOps;
   run(itemId: string): void;
+  /** 状況が変わっていなくても部品を評価し直す（homeDirOfの答えが後から変わったときなど） */
+  refresh(): void;
 }
 
 export function useStatusBar(
   app: AppState,
   config: AppConfig,
-  homeDir: () => string,
+  homeDirOf: (ctx: StatusBarContext) => string,
 ): StatusBarState {
   const values = signal<Record<string, StatusBarValue>>({});
   const hidden = signal(loadHidden());
@@ -63,7 +70,7 @@ export function useStatusBar(
     const next = config.resolved();
     const created = createStatusBar(next.statusBar, next.niwa, {
       send: (_windowId, v) => values.set(v),
-      homeDirOf: () => homeDir(),
+      homeDirOf,
       hidden: untracked(hidden),
     });
     handle = created;
@@ -113,6 +120,9 @@ export function useStatusBar(
     values,
     hidden,
     ops,
+    refresh() {
+      handle?.refresh();
+    },
     run(itemId) {
       handle?.run(WINDOW_ID, itemId).catch((err: unknown) => {
         console.error(`[statusBar] ${itemId}のrunが失敗しました: ${String(err)}`);

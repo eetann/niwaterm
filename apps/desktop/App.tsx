@@ -1,4 +1,4 @@
-import type { NiwaNotifyOptions } from "@niwaterm/config";
+import type { NiwaNotifyOptions, StatusBarContext } from "@niwaterm/config";
 import { cleanup, effect, Image, mount, setTheme, signal, untracked, View } from "nsh";
 import { displays, Window, type WindowRef } from "nsh/desktop";
 import { AppInfo } from "niwaterm-native";
@@ -11,6 +11,8 @@ import { defaultWindowFrame } from "../../src/core/window-frame";
 import { bellEventOf } from "../../src/core/tab-context";
 import { createTextRememberedValuesStore } from "../../src/core/command-templates";
 import { createDirExistenceCache } from "../../src/core/dir-existence";
+import { createWslHomeResolver } from "../../src/core/wsl-home";
+import { lookupWslHome } from "./terminal/wsl-home-lookup";
 import type { TabId } from "../../src/core/tile-layout";
 import { createAppConfig, type AppConfig } from "./config/app-config";
 import { createLayoutSource } from "./config/project-config";
@@ -277,18 +279,29 @@ function App() {
       log: (message) => console.error(`[commandTemplates] ${message}`),
     }),
     openCommandTemplate: (templateId) => openUi({ kind: "commandTemplate", templateId }),
-    getShellRunEnv: () => ({
-      NIWATERM_SOCKET: AppInfo.socketPath(),
-      NIWATERM_APP_VARIANT: variant,
-    }),
+    // CLIの接続先（NIWATERM_SOCKET・NIWATERM_BRIDGE_PORT等）はRust拡張のShellRunが入れる
+    getShellRunEnv: () => ({}),
   });
   config = appConfig;
   syncConfigTypes();
   cleanup(appConfig.watch());
   useAppTheme(appConfig);
-  const statusBar = useStatusBar(app, appConfig, () => AppInfo.homeDir());
+  // builtin:cwdを`~`へ縮めるときのホーム。WSLのタブはWindows側のホームでは縮まらない
+  const wslHomes = createWslHomeResolver({
+    platform: hostPlatform(),
+    lookup: lookupWslHome,
+    onResolved: () => {
+      statusBar.refresh();
+      sidebarToolbar.refresh();
+    },
+  });
+  const homeDirOf = (ctx: StatusBarContext) =>
+    (ctx.boardId !== null
+      ? wslHomes.homeOf(app.manager.getBoardFocusedShell(ctx.boardId))
+      : undefined) ?? AppInfo.homeDir();
+  const statusBar = useStatusBar(app, appConfig, homeDirOf);
   const sidebar = createSidebarState(appConfig);
-  const sidebarToolbar = useSidebarToolbar(app, appConfig, () => AppInfo.homeDir());
+  const sidebarToolbar = useSidebarToolbar(app, appConfig, homeDirOf);
   useIpcServer(app, appConfig, statusBar.ops, sidebar, (n) => notifier.send(n), activateWindow);
   const quit = () => {
     app.dispose();

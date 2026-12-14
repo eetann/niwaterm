@@ -35,15 +35,16 @@ impl ShellRun {
         let Some((program, args)) = argv.split_first() else {
             return Err("argv must not be empty".into());
         };
-        let extra: Vec<(String, String)> = options
-            .get("env")
-            .and_then(JsonValue::as_object)
-            .map(|m| {
-                m.iter()
-                    .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
-                    .collect()
-            })
-            .unwrap_or_default();
+        // タブ（session.rs）と同じく、中で叩くniwa CLIの接続先をこのインスタンスへ固定する
+        let mut extra = crate::ipc_server::cli_connection_env();
+        extra.extend(
+            options
+                .get("env")
+                .and_then(JsonValue::as_object)
+                .into_iter()
+                .flatten()
+                .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned()))),
+        );
         let cwd = options
             .get("cwd")
             .and_then(JsonValue::as_str)
