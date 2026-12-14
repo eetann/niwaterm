@@ -8,6 +8,7 @@
 
 import type { CopyModeAction, CopyModeSearchAction } from "./copy-mode-keybindings";
 import type { KeyBindingString, KeybindAction } from "./keybindings";
+import type { UiElement, UiFormValues } from "./ui";
 
 export type FocusDirection = "up" | "down" | "left" | "right";
 export type SplitOrientationValue = "horizontal" | "vertical";
@@ -326,6 +327,34 @@ export interface NiwaUiToastOptions {
   duration?: number;
 }
 
+/** niwa.ui.dialog・sheetを閉じた結果 */
+export interface NiwaUiDialogResult {
+  /** 押された下端のボタンのid */
+  action: string;
+  /** nameを付けた入力部品の、閉じたときの値 */
+  values: UiFormValues;
+}
+
+export interface NiwaUiDialogOptions {
+  /**
+   * 入力部品の値が変わるたびに呼ぶ。nameは変わった部品のname。
+   * ハンドルのupdateで中身を差し替えれば、入力に応じた絞り込みやエラーの表示ができる
+   */
+  onChange?: (values: UiFormValues, name: string) => unknown;
+}
+
+/** 開いているダイアログ・シート */
+export interface NiwaUiDialogHandle {
+  /** 下端のボタンで閉じたら`{ action, values }`、Esc・外側のクリック・closeで閉じたらnull */
+  result: Promise<NiwaUiDialogResult | null>;
+  /**
+   * 中身を差し替える。入力済みの値は、同じnameの部品が残っていれば引き継ぐ（新しい部品はdefaultValueから始まる）
+   */
+  update(tree: UiElement): void;
+  /** 閉じる。resultはnullになる */
+  close(): void;
+}
+
 /**
  * niwatermの画面にダイアログ・トーストを出す（Neovimの`vim.ui.select`/`vim.ui.input`に近い）。
  * select・input・confirmは、利用者が答えるか閉じるまで待つ。ほかのダイアログが開いていたら、
@@ -341,6 +370,13 @@ export interface NiwaUiApi {
   confirm(opts: NiwaUiConfirmOptions): Promise<boolean>;
   /** 画面の右下に短い知らせを出す。OSの通知（niwa.notify）と違い、niwatermの中だけに出る */
   toast(opts: NiwaUiToastOptions): void;
+  /**
+   * UI部品で組んだダイアログを出す。treeはDialog（ほかの部品なら、それを中身にしたDialogとして出す）。
+   * 入力部品はnameを付けると、閉じたときにまとめてresultのvaluesで受け取れる
+   */
+  dialog(tree: UiElement, opts?: NiwaUiDialogOptions): NiwaUiDialogHandle;
+  /** 画面の端から出る板を出す。treeはSheet。使い方はdialogと同じ */
+  sheet(tree: UiElement, opts?: NiwaUiDialogOptions): NiwaUiDialogHandle;
 }
 
 export interface NiwaClipboardApi {

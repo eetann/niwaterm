@@ -1,8 +1,16 @@
-import { createNiwaUi, DEFAULT_TOAST_DURATION_MS, type NiwaUiHost } from "./niwa-ui";
+import { Dialog, Input, type NiwaUiDialogResult, Text } from "@niwaterm/config";
+import {
+  createNiwaUi,
+  DEFAULT_TOAST_DURATION_MS,
+  type NiwaUiDialogRequest,
+  type NiwaUiHost,
+} from "./niwa-ui";
 import { describe, expect, test } from "./testing";
 
 function fakeHost(answers: { select?: number | null; input?: string | null; confirm?: boolean }) {
   const calls: unknown[] = [];
+  const dialogs: { request: NiwaUiDialogRequest; finish(v: NiwaUiDialogResult | null): void }[] =
+    [];
   const host: NiwaUiHost = {
     select: async (r) => {
       calls.push(["select", r]);
@@ -17,8 +25,19 @@ function fakeHost(answers: { select?: number | null; input?: string | null; conf
       return answers.confirm ?? false;
     },
     toast: (r) => calls.push(["toast", r]),
+    dialog: (r) => {
+      calls.push(["dialog", r.kind, r.tree]);
+      let finish: (v: NiwaUiDialogResult | null) => void = () => {};
+      const result = new Promise<NiwaUiDialogResult | null>((resolve) => (finish = resolve));
+      dialogs.push({ request: r, finish });
+      return {
+        result,
+        update: (tree) => calls.push(["update", tree]),
+        close: () => finish(null),
+      };
+    },
   };
-  return { host, calls };
+  return { host, calls, dialogs };
 }
 
 describe("createNiwaUi", () => {
@@ -87,5 +106,55 @@ describe("createNiwaUi", () => {
     expect(await ui.confirm({ title: "x" })).toBe(false);
     ui.toast({ title: "x" });
     expect(logs).toHaveLength(4);
+  });
+});
+
+describe("niwa.ui.dialog", () => {
+  test("外枠でない木は外枠に包み、updateも包んで渡す", () => {
+    const { host, calls } = fakeHost({});
+    const ui = createNiwaUi(host, () => {});
+    const handle = ui.sheet(Text("x"));
+    handle.update(Input({ name: "q" }));
+    expect(calls).toEqual([
+      ["dialog", "sheet", { $ui: "sheet", props: {}, children: [Text("x")] }],
+      ["update", { $ui: "sheet", props: {}, children: [Input({ name: "q" })] }],
+    ]);
+    const tree = Dialog({ title: "t" }, Text("y"));
+    ui.dialog(tree);
+    expect(calls[2]).toEqual(["dialog", "dialog", tree]);
+  });
+
+  test("onChangeの失敗は知らせて握る", async () => {
+    const { host, dialogs } = fakeHost({});
+    const logs: string[] = [];
+    const ui = createNiwaUi(host, (m) => logs.push(m));
+    const seen: unknown[] = [];
+    ui.dialog(Dialog(), {
+      onChange: (values, name) => {
+        seen.push([values, name]);
+        throw new Error("boom");
+      },
+    });
+    dialogs[0]?.request.onChange({ q: "a" }, "q");
+    expect(seen).toEqual([[{ q: "a" }, "q"]]);
+    expect(logs[0]).toContain("boom");
+  });
+
+  test("設定VM向けの窓口は番号でハンドルを操り、閉じたら番号を忘れる", async () => {
+    const { host, calls, dialogs } = fakeHost({});
+    const ui = createNiwaUi(host, () => {});
+    const id = ui.__dialog.open("dialog", Dialog(), undefined);
+    const result = ui.__dialog.result(id);
+    ui.__dialog.update(id, Dialog({ title: "2" }));
+    dialogs[0]?.finish({ action: "ok", values: { q: "x" } });
+    expect(await result).toEqual({ action: "ok", values: { q: "x" } });
+    expect(calls[1]).toEqual(["update", Dialog({ title: "2" })]);
+    await Promise.resolve();
+    expect(await ui.__dialog.result(id)).toBeNull();
+  });
+
+  test("hostが無ければnullで終わるハンドルを返す", async () => {
+    const ui = createNiwaUi(undefined, () => {});
+    expect(await ui.dialog(Dialog()).result).toBeNull();
   });
 });

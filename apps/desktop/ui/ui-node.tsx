@@ -3,11 +3,12 @@
 // 置き場所は自分のViewに`text-xs text-muted-foreground`などを付け、部品はtoneを指定したときだけ色を上書きする。
 // アイコンはCanvasに描くため継承が効かず、色と大きさを描画の文脈（UiContext）で子へ渡す。
 
-import type { UiContent, UiElement, UiMenuEntry, UiSize } from "@niwaterm/config";
+import type { UiContent, UiElement, UiFormValue, UiMenuEntry, UiSize } from "@niwaterm/config";
 import { Text, View } from "nsh";
 import { Button, Menu, MenuItem, MenuSeparator, Progress, Tooltip } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { CircleQuestionMark, type ColorToken, Icon, lucideIcon } from "./icons";
+import { renderRich } from "./ui-node-rich";
 import {
   BADGE_SIZE_CLASS,
   BUTTON_SIZE_CLASS,
@@ -43,8 +44,17 @@ function toPlacement(value: unknown, fallback: MenuPlacement): MenuPlacement {
     : fallback;
 }
 
+/** ダイアログの入力部品の値の読み書き */
+export interface UiFormContext {
+  /** 今の値（signalを読むので、描画の中で呼ぶと変わったときに描き直す） */
+  value(name: string): UiFormValue | undefined;
+  set(name: string, value: UiFormValue): void;
+  /** 1行の入力欄でEnterが押された */
+  submit(): void;
+}
+
 /** 子へ渡す描画の文脈 */
-interface UiContext {
+export interface UiContext {
   /** 置き場所の大きさ。sizeを省いた部品はこれに従う */
   size: UiSize;
   /** toneを省いたアイコンの色。文字色と揃える */
@@ -55,6 +65,8 @@ interface UiContext {
   menuPlacement: MenuPlacement;
   /** 設定の関数が失敗したとき */
   onError: (message: string) => void;
+  /** ダイアログの中なら、入力部品の値の置き場 */
+  form?: UiFormContext;
 }
 
 function call(fn: unknown, ctx: UiContext, what: string): void {
@@ -94,29 +106,85 @@ function tooltipOf(value: unknown, ctx: UiContext): JSX.Element | undefined {
   if (content.length === 0) return undefined;
   return (
     <Tooltip class={TOOLTIP_CLASS} placement="top">
-      {renderAll(content, { ...ctx, size: "xs", icon: "foreground" })}
+      {renderAll(() => content, { ...ctx, size: "xs", icon: "foreground" })}
     </Tooltip>
   );
 }
 
-function renderAll(content: readonly UiContent[], ctx: UiContext): JSX.Element {
-  return <Each of={content}>{(c) => renderContent(c(), ctx)}</Each>;
+/**
+ * 行を保つ鍵。種類とname（無ければ位置）が同じ行は、中身を差し替えても作り直さない。
+ * ダイアログの中身をupdateで差し替えたときに、入力欄が作り直されて打っている途中の文字・フォーカスを失わないため
+ */
+function rowKey(c: UiContent, index: number): string {
+  if (typeof c === "string") return `#text:${index}`;
+  const name = (c.props as { name?: unknown }).name;
+  return typeof name === "string" && name !== "" ? `${c.$ui}:${name}` : `${c.$ui}#${index}`;
+}
+
+/**
+ * 行の今の部品を読む部品。propsとchildrenを読むたびに行の中身を引くので、JSXの中で読めば差し替えに追従する
+ * （行は種類ごとに分けて保つので、$uiは変わらない）
+ */
+function live(el: () => UiElement): UiElement {
+  const props = new Proxy({} as Record<string, unknown>, {
+    get: (_target, key) => (el().props as Record<string | symbol, unknown>)[key],
+    has: (_target, key) => key in el().props,
+    ownKeys: () => Reflect.ownKeys(el().props),
+    getOwnPropertyDescriptor: (_target, key) => {
+      const value = (el().props as Record<string | symbol, unknown>)[key];
+      return value === undefined ? undefined : { configurable: true, enumerable: true, value };
+    },
+  });
+  return {
+    get $ui() {
+      return el().$ui;
+    },
+    props,
+    get children() {
+      return el().children;
+    },
+  } as UiElement;
+}
+
+function renderAll(content: () => readonly UiContent[], ctx: UiContext): JSX.Element {
+  return (
+    <Each of={content()} key={rowKey}>
+      {(c) => {
+        const first = c();
+        return typeof first === "string" ? (
+          <Text>{c() as string}</Text>
+        ) : (
+          renderElement(live(c as () => UiElement), ctx)
+        );
+      }}
+    </Each>
+  );
 }
 
 /** Textの中身。文字とTextは同じ段落の一部（span）、ほかの部品は文中に並ぶ */
-function renderInline(content: readonly UiContent[], ctx: UiContext): JSX.Element {
-  return <Each of={content}>{(item) => renderSpan(item(), ctx)}</Each>;
+function renderInline(content: () => readonly UiContent[], ctx: UiContext): JSX.Element {
+  return (
+    <Each of={content()} key={rowKey}>
+      {(item) => {
+        const first = item();
+        return typeof first === "string" ? (
+          <Text>{item() as string}</Text>
+        ) : (
+          renderSpan(live(item as () => UiElement), ctx)
+        );
+      }}
+    </Each>
+  );
 }
 
-function renderSpan(c: UiContent, ctx: UiContext): JSX.Element {
-  if (typeof c === "string") return c;
+function renderSpan(c: UiElement, ctx: UiContext): JSX.Element {
   if (c.$ui === "text") {
     const p = c.props;
     const span = textClass(p, null);
     const icon = p.tone === undefined ? ctx.icon : ICON_TONE_TOKEN[toTone(p.tone)];
-    return <Text class={span}>{renderInline(c.children, { ...ctx, icon })}</Text>;
+    return <Text class={span}>{renderInline(() => c.children, { ...ctx, icon })}</Text>;
   }
-  return renderContent(c, ctx);
+  return renderElement(c, ctx);
 }
 
 function textClass(
@@ -177,13 +245,13 @@ function renderElement(el: UiElement, ctx: UiContext): JSX.Element {
   const tooltip = tooltipOf(el.props.tooltip, ctx);
   switch (el.$ui) {
     case "fragment":
-      return renderAll(el.children, ctx);
+      return renderAll(() => el.children, ctx);
     case "text": {
       const p = el.props;
       const icon = p.tone === undefined ? ctx.icon : ICON_TONE_TOKEN[toTone(p.tone)];
       return (
         <Text class={textClass(p, ctx)} tooltip={tooltip}>
-          {renderInline(el.children, { ...ctx, icon })}
+          {renderInline(() => el.children, { ...ctx, icon })}
         </Text>
       );
     }
@@ -199,7 +267,7 @@ function renderElement(el: UiElement, ctx: UiContext): JSX.Element {
       const box = `flex-row items-center gap-1 ${BADGE_SIZE_CLASS[size]} ${ink.box} ${ink.text} ${TEXT_SIZE_CLASS.xs}`;
       return (
         <View class={withUserClass(box, p.class)} tooltip={tooltip}>
-          {renderAll(el.children, { ...ctx, size: "xs", icon: ink.icon })}
+          {renderAll(() => el.children, { ...ctx, size: "xs", icon: ink.icon })}
         </View>
       );
     }
@@ -247,7 +315,7 @@ function renderElement(el: UiElement, ctx: UiContext): JSX.Element {
                 : `h-full w-1/3 animate-pulse rounded-full ${fill}`
             }
           >
-            {renderAll(el.children, ctx)}
+            {renderAll(() => el.children, ctx)}
           </Progress>
         </View>
       );
@@ -263,7 +331,7 @@ function renderElement(el: UiElement, ctx: UiContext): JSX.Element {
       const box = stackClass(el.$ui === "row" ? "row" : "column", p);
       return (
         <View class={withUserClass(box, p.class)} tooltip={tooltip}>
-          {renderAll(el.children, ctx)}
+          {renderAll(() => el.children, ctx)}
         </View>
       );
     }
@@ -294,7 +362,7 @@ function renderElement(el: UiElement, ctx: UiContext): JSX.Element {
           {typeof p.icon === "string" ? (
             <UiIcon name={p.icon} color={ink.icon} size={ICON_SIZE[size]} />
           ) : null}
-          {renderAll(el.children, { ...ctx, size, icon: ink.icon })}
+          {renderAll(() => el.children, { ...ctx, size, icon: ink.icon })}
         </Button>
       );
     }
@@ -311,7 +379,7 @@ function renderElement(el: UiElement, ctx: UiContext): JSX.Element {
               class={withUserClass("cursor-pointer flex-row items-center", p.class)}
               tooltip={tooltip}
             >
-              {renderAll(el.children, ctx)}
+              {renderAll(() => el.children, ctx)}
             </View>
           }
         >
@@ -319,11 +387,9 @@ function renderElement(el: UiElement, ctx: UiContext): JSX.Element {
         </Menu>
       );
     }
+    default:
+      return renderRich(el, ctx, renderAll);
   }
-}
-
-function renderContent(c: UiContent, ctx: UiContext): JSX.Element {
-  return typeof c === "string" ? <Text>{c}</Text> : renderElement(c, ctx);
 }
 
 export interface UiContentViewProps {
@@ -337,6 +403,8 @@ export interface UiContentViewProps {
   menuPlacement?: MenuPlacement;
   /** ボタン・メニューの操作が終わった後 */
   onAction?: () => void;
+  /** ダイアログの中なら、入力部品の値の置き場 */
+  form?: UiFormContext;
 }
 
 /**
@@ -350,10 +418,11 @@ export function UiContentView(props: UiContentViewProps) {
     onAction: props.onAction,
     menuPlacement: props.menuPlacement ?? "bottom",
     onError: (message) => console.error(`[ui] ${message}`),
+    form: props.form,
   };
   const content = () =>
     normalizeUiContent(props.content(), (kind) => {
       console.error(`[ui] 知らない部品は描けません: ${kind}`);
     });
-  return <Each of={content()}>{(c) => renderContent(c(), ctx)}</Each>;
+  return renderAll(content, ctx);
 }

@@ -23,6 +23,7 @@ import { serveIpc } from "./ipc/ipc-server";
 import { cancelUiRequest, type UiRequest } from "./layout/BoardDialogs";
 import type { NiwaUiHost } from "../../src/core/niwa-ui";
 import { createToaster } from "./ui/toaster";
+import { createUiDialogs } from "./ui/ui-dialog";
 import { setLayoutKeystroke } from "./keys/keystroke";
 import { useKeybindings } from "./keys/use-keybindings";
 import { hostPlatform } from "./host-platform";
@@ -245,6 +246,8 @@ function App() {
     uiRequest.set({ windowId: app.manager.getFocusedWindowId(), request });
   };
   const toaster = createToaster();
+  // 閉じたら端末へ入力を戻す（refocusTerminalは後で作るので、呼ぶときに引く）
+  const uiDialogs = createUiDialogs({ refocus: () => refocusTerminal() });
   // 設定のniwa.ui。ダイアログはキーバインドと同じ経路でフォーカス中のウィンドウに開く
   const niwaUi: NiwaUiHost = {
     select: (request) =>
@@ -265,6 +268,7 @@ function App() {
         }),
       ),
     toast: (request) => toaster.show(app.manager.getFocusedWindowId(), request),
+    dialog: (request) => uiDialogs.open(app.manager.getFocusedWindowId(), request),
   };
   /** OSウィンドウを前面へ出す。省略時はフォーカス中のウィンドウ */
   const activateWindow = (windowId?: string | null) => {
@@ -489,6 +493,7 @@ function App() {
                 onRefocus={refocusTerminal}
               />
               <If when={frameless()}>{() => <WindowResizeEdges />}</If>
+              <uiDialogs.View windowId={windowId()} />
               <toaster.View windowId={windowId()} />
             </View>
           </Window>

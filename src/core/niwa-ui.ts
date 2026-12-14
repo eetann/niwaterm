@@ -2,12 +2,20 @@
 // 揃えて渡し、答えを設定へ返す形に戻す。設定VMの値は型どおりとは限らないので、文字でないものは文字にする。
 // selectの候補は任意の値なので、アプリ側へは表示名だけを渡し、選ばれた位置から元の値を引き戻す。
 
-import type {
-  NiwaUiApi,
-  NiwaUiConfirmOptions,
-  NiwaUiInputOptions,
-  NiwaUiToastOptions,
-  NiwaUiToastTone,
+import {
+  flattenUiChildren,
+  isUiElement,
+  type NiwaUiApi,
+  type NiwaUiConfirmOptions,
+  type NiwaUiDialogHandle,
+  type NiwaUiDialogOptions,
+  type NiwaUiDialogResult,
+  type UiChild,
+  type UiElement,
+  type UiFormValues,
+  type NiwaUiInputOptions,
+  type NiwaUiToastOptions,
+  type NiwaUiToastTone,
 } from "@niwaterm/config";
 
 /** トーストを出しておく時間(ms)の既定値 */
@@ -41,6 +49,23 @@ export interface NiwaUiToastRequest {
   duration: number;
 }
 
+export type NiwaUiDialogKind = "dialog" | "sheet";
+
+export interface NiwaUiDialogRequest {
+  kind: NiwaUiDialogKind;
+  /** 外枠（kindと同じ種類の部品）。外枠でない木は、それを中身にした外枠へ包んである */
+  tree: UiElement;
+  /** 入力部品の値が変わった。設定のonChangeへ渡す（失敗は知らせて握る） */
+  onChange(values: UiFormValues, name: string): void;
+}
+
+/** アプリ側で開いたダイアログ */
+export interface NiwaUiDialogControl {
+  result: Promise<NiwaUiDialogResult | null>;
+  update(tree: UiElement): void;
+  close(): void;
+}
+
 /** niwa.uiを画面に出す実体。アプリ側が注入する */
 export interface NiwaUiHost {
   /** 選ばれた候補の位置。閉じたらnull */
@@ -48,6 +73,7 @@ export interface NiwaUiHost {
   input(request: NiwaUiInputRequest): Promise<string | null>;
   confirm(request: NiwaUiConfirmRequest): Promise<boolean>;
   toast(request: NiwaUiToastRequest): void;
+  dialog(request: NiwaUiDialogRequest): NiwaUiDialogControl;
 }
 
 const TOAST_TONES: readonly NiwaUiToastTone[] = [
@@ -82,13 +108,79 @@ export function toastRequestOf(opts: NiwaUiToastOptions): NiwaUiToastRequest {
   return { title: text(opts.title), body: text(opts.body), tone, duration };
 }
 
+/** 外枠でない木を、それを中身にした外枠へ包む */
+export function dialogRoot(kind: NiwaUiDialogKind, tree: unknown): UiElement {
+  if (isUiElement(tree) && (tree.$ui === "dialog" || tree.$ui === "sheet")) return tree;
+  return { $ui: kind, props: {}, children: flattenUiChildren(tree as UiChild) };
+}
+
+/**
+ * 設定VMからダイアログを操る窓口（`niwa.ui.__dialog`）。設定VMとはJSONしかやりとりできず、
+ * ハンドル（関数を持つオブジェクト）を返せないので、設定VMの側（prelude.js）が番号でこれを呼んでハンドルを組み立てる
+ */
+export interface NiwaUiDialogBridge {
+  open(kind: NiwaUiDialogKind, tree: unknown, opts?: NiwaUiDialogOptions): number;
+  result(id: number): Promise<NiwaUiDialogResult | null>;
+  update(id: number, tree: unknown): void;
+  close(id: number): void;
+}
+
+export type NiwaUiApiWithBridge = NiwaUiApi & { __dialog: NiwaUiDialogBridge };
+
 /** hostが無い（Electrobun版）ときは何も出さず、答えなしで返す */
 export function createNiwaUi(
   host: NiwaUiHost | undefined,
   log: (message: string) => void,
-): NiwaUiApi {
+): NiwaUiApiWithBridge {
   const unsupported = (name: string) => log(`niwa.ui.${name}はこの版では使えません`);
+  const open = (
+    kind: NiwaUiDialogKind,
+    tree: unknown,
+    opts?: NiwaUiDialogOptions,
+  ): NiwaUiDialogHandle => {
+    if (!host) {
+      unsupported(kind);
+      return { result: Promise.resolve(null), update() {}, close() {} };
+    }
+    const onChange = opts?.onChange;
+    const report = (err: unknown) => log(`niwa.ui.${kind}のonChangeが失敗しました: ${String(err)}`);
+    const control = host.dialog({
+      kind,
+      tree: dialogRoot(kind, tree),
+      onChange(values, name) {
+        if (typeof onChange !== "function") return;
+        try {
+          const ret: unknown = onChange(values, name);
+          if (ret instanceof Promise) ret.catch(report);
+        } catch (err) {
+          report(err);
+        }
+      },
+    });
+    return {
+      result: control.result,
+      update: (next) => control.update(dialogRoot(kind, next)),
+      close: () => control.close(),
+    };
+  };
+  const opened = new Map<number, NiwaUiDialogHandle>();
+  let nextId = 1;
+  const bridge: NiwaUiDialogBridge = {
+    open(kind, tree, opts) {
+      const id = nextId++;
+      const handle = open(kind === "sheet" ? "sheet" : "dialog", tree, opts);
+      opened.set(id, handle);
+      void handle.result.finally(() => opened.delete(id));
+      return id;
+    },
+    result: (id) => opened.get(id)?.result ?? Promise.resolve(null),
+    update: (id, tree) => opened.get(id)?.update(tree as UiElement),
+    close: (id) => opened.get(id)?.close(),
+  };
   return {
+    __dialog: bridge,
+    dialog: (tree, opts) => open("dialog", tree, opts),
+    sheet: (tree, opts) => open("sheet", tree, opts),
     async select(items, opts) {
       if (!host) {
         unsupported("select");

@@ -662,3 +662,56 @@ export default {
         Outcome::Done(json!(2))
     );
 }
+
+#[test]
+fn ui_dialog_returns_a_handle_that_calls_the_app_by_number() {
+    let dir = Dir::new("ui-dialog");
+    let entry = dir.write(
+        "niwaterm.config.ts",
+        r#"
+export default {
+  open: async (niwa) => {
+    const dlg = niwa.ui.sheet({ $ui: "sheet", props: {}, children: [] }, { onChange: () => 1 });
+    dlg.update({ $ui: "sheet", props: { title: "2" }, children: [] });
+    const res = await dlg.result;
+    dlg.close();
+    return res;
+  },
+};
+"#,
+    );
+    let (mut engine, calls) = engine_with(Limits::default(), |method, _| match method {
+        "niwa.ui.__dialog.open" => HostReply::Value(json!(7)),
+        "niwa.ui.__dialog.result" => HostReply::Pending,
+        _ => HostReply::Value(Json::Null),
+    });
+    let config = engine.load(&entry).unwrap().config;
+    let Outcome::Pending(task) = engine.call(fn_id(&config["open"]), &json!([{ "$niwa": true }]))
+    else {
+        panic!("not pending");
+    };
+    let methods: Vec<String> = calls.borrow().iter().map(|(_, m, _)| m.clone()).collect();
+    assert_eq!(
+        methods,
+        vec![
+            "niwa.ui.__dialog.open",
+            "niwa.ui.__dialog.result",
+            "niwa.ui.__dialog.update"
+        ]
+    );
+    let open_args = calls.borrow()[0].2.clone();
+    assert_eq!(open_args[0], json!("sheet"));
+    // onChangeは関数の目印でアプリへ渡る
+    assert!(open_args[2]["onChange"]["$fn"].is_number());
+    assert_eq!(
+        calls.borrow()[2].2,
+        json!([7, { "$ui": "sheet", "props": { "title": "2" }, "children": [] }])
+    );
+    let request = calls.borrow()[1].0;
+    let result = json!({ "action": "ok", "values": { "q": "x" } });
+    assert_eq!(
+        engine.settle(request, Ok(result.clone())),
+        vec![(task, Outcome::Done(result))]
+    );
+    assert_eq!(calls.borrow().last().unwrap().1, "niwa.ui.__dialog.close");
+}
