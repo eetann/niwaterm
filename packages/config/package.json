@@ -4,7 +4,9 @@
   "description": "Type definitions and helpers for niwaterm's TypeScript config file",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./jsx-runtime": "./src/jsx-runtime.ts",
+    "./jsx-dev-runtime": "./src/jsx-dev-runtime.ts"
   },
   "devDependencies": {
     "@types/bun": "latest"

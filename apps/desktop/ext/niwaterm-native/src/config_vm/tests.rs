@@ -165,6 +165,56 @@ export default {
 }
 
 #[test]
+fn tsx_files_build_ui_elements_with_the_package_jsx_runtime() {
+    let dir = Dir::new("jsx");
+    dir.write(
+        "parts.tsx",
+        r#"
+import { Icon, Row, Text, type UiElement } from "@niwaterm/config";
+const Branch = (props: { name: string }): UiElement => <Text tone="warning">{props.name}</Text>;
+export const status = (branch: string) => (
+  <Row gap={1}>
+    <Icon name="git-branch" />
+    <Branch name={branch} />
+    {false}
+    <>{3}</>
+  </Row>
+);
+"#,
+    );
+    let entry = dir.write(
+        "niwaterm.config.ts",
+        r#"
+import { Button } from "@niwaterm/config";
+import { status } from "./parts.tsx";
+export default { status, clicked: Button({ onClick: () => "hit" }, "go") };
+"#,
+    );
+    let (mut engine, _) = engine();
+    let config = engine.load(&entry).unwrap().config;
+    let Outcome::Done(tree) = engine.call(fn_id(&config["status"]), &json!(["main"])) else {
+        panic!("status failed");
+    };
+    assert_eq!(
+        tree,
+        json!({
+            "$ui": "row",
+            "props": { "gap": 1 },
+            "children": [
+                { "$ui": "icon", "props": { "name": "git-branch" }, "children": [] },
+                { "$ui": "text", "props": { "tone": "warning" }, "children": ["main"] },
+                "3",
+            ],
+        })
+    );
+    // 部品に入れたコールバックも呼べる
+    let on_click = fn_id(&config["clicked"]["props"]["onClick"]);
+    assert_eq!(
+        engine.call(on_click, &json!([])),
+        Outcome::Done(json!("hit"))
+    );
+}
+#[test]
 fn async_calls_wait_for_the_host_to_settle() {
     let dir = Dir::new("async");
     let entry = dir.write(

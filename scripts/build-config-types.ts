@@ -66,11 +66,14 @@ function buildNiwatermDts(dtsDir: string): string {
 		const moduleName = name === "index" ? "@niwaterm/config" : `${INTERNAL_PREFIX}${name}`;
 		return wrapModule(moduleName, readFileSync(join(dtsDir, file), "utf8"));
 	});
+	// tsconfigのjsxImportSourceが指す入口。中身は内部用の名前で包んだjsx-runtimeを指すだけ
+	const jsxRuntime = `declare module "@niwaterm/config/jsx-runtime" {\n\texport * from "${INTERNAL_PREFIX}jsx-runtime";\n}\n`;
 	return [
 		"// niwatermが生成するファイル。編集しても起動時に上書きされる",
 		'/// <reference types="bun-types" />',
 		"",
 		...modules,
+		jsxRuntime,
 	].join("\n");
 }
 
@@ -127,6 +130,8 @@ writeFileSync(
 				module: "ESNext",
 				moduleResolution: "bundler",
 				moduleDetection: "force",
+				jsx: "react-jsx",
+				jsxImportSource: "@niwaterm/config",
 				allowImportingTsExtensions: true,
 				strict: true,
 				skipLibCheck: true,
@@ -134,7 +139,7 @@ writeFileSync(
 				types: [],
 			},
 			files: ["./niwaterm.d.ts"],
-			include: ["../**/*.ts"],
+			include: ["../**/*.ts", "../**/*.tsx"],
 			exclude: ["../node_modules", "./node_modules"],
 		},
 		null,

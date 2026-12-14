@@ -12,7 +12,7 @@ use oxc::{
     parser::Parser,
     semantic::SemanticBuilder,
     span::SourceType,
-    transformer::{TransformOptions, Transformer},
+    transformer::{JsxOptions, JsxRuntime, TransformOptions, Transformer},
 };
 use rquickjs::{
     Ctx, Module,
@@ -26,7 +26,10 @@ pub(super) const CONFIG_PACKAGE: &str = "@niwaterm/config";
 /// 拡張子を省いたimportで試す順。`@niwaterm/config`のソースも拡張子なしで相対importしている
 const EXTENSIONS: [&str; 6] = ["ts", "mts", "tsx", "js", "mjs", "json"];
 
-/// TypeScript（とJSX以外の新しめの構文）をQuickJSが読めるJavaScriptへ変換する
+/// JSXの変換先（`@niwaterm/config/jsx-runtime`）。`.tsx`のJSXはここの`jsx`を呼んでUI部品の木になる
+const JSX_RUNTIME: &str = "@niwaterm/config/jsx-runtime";
+
+/// TypeScript・JSX（と新しめの構文）をQuickJSが読めるJavaScriptへ変換する
 pub(super) fn transpile(path: &Path, source: &str) -> Result<String, String> {
     let allocator = Allocator::default();
     let source_type = SourceType::from_path(path)
@@ -43,8 +46,18 @@ pub(super) fn transpile(path: &Path, source: &str) -> Result<String, String> {
         .build(&program)
         .semantic
         .into_scoping();
-    let ret = Transformer::new(&allocator, path, &TransformOptions::default())
-        .build_with_scoping(scoping, &mut program);
+    let options = TransformOptions {
+        jsx: JsxOptions {
+            runtime: JsxRuntime::Automatic,
+            import_source: Some(CONFIG_PACKAGE.to_owned()),
+            // Reactのコンポーネント向けの補助で、UI部品の関数には要らない
+            display_name_plugin: false,
+            ..JsxOptions::enable()
+        },
+        ..TransformOptions::default()
+    };
+    let ret =
+        Transformer::new(&allocator, path, &options).build_with_scoping(scoping, &mut program);
     if let Some(err) = ret.diagnostics.into_iter().next() {
         return Err(describe(source, &err));
     }
@@ -118,6 +131,10 @@ pub(super) fn resolve(
 ) -> Result<PathBuf, String> {
     if name == CONFIG_PACKAGE {
         return Ok(package_entry_path.to_path_buf());
+    }
+    if name == JSX_RUNTIME {
+        // パッケージのソースは平らに置かれる（mise.tomlのnsh:package）ので、入口の隣にある
+        return Ok(package_entry_path.with_file_name("jsx-runtime.ts"));
     }
     if name.starts_with("node:") || name.starts_with("bun:") {
         return Err(format!(

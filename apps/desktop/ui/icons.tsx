@@ -45,11 +45,14 @@ export function lucideIcon(name: string): IconPaths | null {
  */
 export const themeRevision = signal(0);
 
-type ColorToken =
+export type ColorToken =
   | "foreground"
+  | "background"
   | "muted-foreground"
   | "warning"
   | "info"
+  | "success"
+  | "destructive"
   | "primary"
   | "primary-foreground";
 
