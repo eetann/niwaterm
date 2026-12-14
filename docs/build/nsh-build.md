@@ -123,6 +123,59 @@ Electrobun版と同じく、現在のブランチが`main`ならniwaterm-daily�
 - **`nsh run`のポートを分ける**（wipは8790、dailyは8791）。同じポートで起動すると、nshは先に動いている側のセッションを止めて置き換える
 - `nsh run --name`（メニューバーのアプリ名）はmacOSのホストしか受け付けない。Windowsではウィンドウのタイトルを`App.tsx`で付けている
 
+## 移行中にdailyをnsh版で使う（Windows）
+
+Electrobun版を消すまでは、dailyをnsh版とElectrobun版のどちらでも起動できるようにしておく。どちらもアプリ名は`niwaterm-daily`のままで、ショートカットだけを2つ並べる。
+
+アプリ名を分けない理由は、状態ディレクトリ（`%APPDATA%\niwaterm-daily\`）・設定ディレクトリ・IPCソケットの解決が両方で同じで、`workspaces.json`の形式も`src/core/persistence.ts`で共通だから。片方を閉じてもう片方を開けば、ワークスペースとBoardの配置がそのまま引き継がれる。別名にすると状態ディレクトリが分かれ、切り替えのたびにレイアウトが空になる。
+
+ソケットが同じなので、**2つのdailyを同時に起動してはいけない**。後から起動した側は`niwa`からの接続を受けられず、サイドバーのブランチ・エージェント状態も更新されない。必ず片方を閉じてからもう片方を起動する。wip（nsh版・Electrobun版どちらでも）はdailyと別のソケットを使うので、並べて動かしても問題ない。
+
+### 初回の準備
+
+1. nsh版の入ったブランチをmainへ取り込む。`src/`は残っているので、Electrobun版のdailyはそのまま動く
+2. 状態ディレクトリを退避しておく。nsh版が書いた`workspaces.json`をElectrobun版が読めなかったときに、元に戻せるようにするため
+
+   ```powershell
+   Copy-Item -Recurse $env:APPDATA\niwaterm-daily $env:APPDATA\niwaterm-daily.electrobun-backup
+   ```
+
+3. main側の`vendor/libghostty/bin/`に`ghostty-vt.dll`・`conpty.dll`・`OpenConsole.exe`があるか確かめる。無ければmain側で`mise run build:vendor:win`・`mise run build:native`を流す
+4. 設定ファイル（`~/.config/niwaterm/niwaterm.config.ts`）が`Bun.spawn`・`node:*`などBun・Node.jsにしか無いものを使っていないか確かめる。設定はwip・dailyとElectrobun版・nsh版のすべてで共有され、nsh版は設定専用のQuickJSで評価する（「設定ファイルの評価」）ので、両方で動く書き方にしておく
+5. main側（WSLのmainブランチのディレクトリ）で`mise run nsh:package`を流す。mainなのでアプリ名`niwaterm-daily`、id`dev.eetann.niwaterm-daily`で作られる。main側の`target/`は空なので、初回はnshとRustの全体のビルドで数分かかる
+6. nsh版のショートカットを、Electrobun版のもの（[Windowsの手順](./windows-build.md)の「タスクバーから起動する」）と並べて作る。表示名だけ変えて見分ける
+
+   ```powershell
+   $sh = New-Object -ComObject WScript.Shell
+   $lnk = $sh.CreateShortcut($env:APPDATA + '\Microsoft\Windows\Start Menu\Programs\niwaterm-daily (nsh).lnk')
+   $lnk.TargetPath = $env:USERPROFILE + '\niwaterm-worktrees\niwaterm\apps\desktop\.nsh\out\niwaterm-daily\niwaterm-daily.exe'
+   $lnk.WorkingDirectory = $env:USERPROFILE
+   $lnk.IconLocation = $lnk.TargetPath + ',0'
+   $lnk.Save()
+   ```
+
+   スタートメニューに出た`niwaterm-daily (nsh)`を右クリックしてタスクバーへピン留めする。パッケージを作り直してもパスは変わらないので、作り直しは不要
+
+### 切り替える
+
+起動中のdailyのウィンドウを閉じてから、もう片方のショートカットで起動する。nsh版のdailyはmain側で`mise run nsh:stop`でも止められる（止まるのはmain側の`apps/desktop/`配下のプロセスだけで、Electrobun版のdailyは巻き込まない）。
+
+Electrobun版へ戻したらレイアウトが崩れていた・起動しなかったときは、Electrobun版を閉じてから退避した状態ディレクトリを戻す。
+
+```powershell
+Remove-Item -Recurse $env:APPDATA\niwaterm-daily
+Copy-Item -Recurse $env:APPDATA\niwaterm-daily.electrobun-backup $env:APPDATA\niwaterm-daily
+```
+
+### 更新する
+
+mainへ変更を取り込んだら、Electrobun版とnsh版を別々にビルドする。`daily:merge-dev`がビルドするのはElectrobun版だけ。
+
+- Electrobun版: `mise run daily:merge-dev`（または`win:sync` → `win:build`）
+- nsh版: main側で`mise run nsh:stop` → `mise run nsh:package`。起動中のexeはロックされて上書きできないので、先に止める
+
+どちらも、更新するdailyのタブの中から実行すると自分ごと止めてしまう。wipのタブかWindows Terminalから実行するか、もう片方のdailyへ切り替えてからそのタブで実行する。
+
 ## nshのバージョンを上げる
 
 1. [リリース](https://github.com/longbridge/nsh/releases)の変更点を読み、Rust APIの破壊的変更を確かめる
