@@ -10,10 +10,16 @@ const SCROLLBACK_LABEL = "SCROLLBACK · キー入力で最新行へ戻る";
 
 const BADGE_CLASS = "rounded-xs px-2 py-0.5";
 const BADGE_TEXT_CLASS = "text-2xs text-primary-foreground";
+const STATUS_TEXT_CLASS = "font-mono text-xs text-primary-foreground";
 
 /** セッション`sessionId`がコピーモード中か */
 export function inCopyMode(sessionId: number): boolean {
   return copyModeStatuses()[sessionId] !== undefined;
+}
+
+/** セッション`sessionId`がコピーモードの検索文字列を入力中か */
+export function inCopyModeSearch(sessionId: number): boolean {
+  return copyModeStatuses()[sessionId]?.searchPrompt != null;
 }
 
 export interface TerminalBadgesProps {
@@ -22,6 +28,8 @@ export interface TerminalBadgesProps {
   scrolled: () => boolean;
   /** コピー完了バッジをこの端末に出すか（フォーカス中のウィンドウの、操作中の端末だけ） */
   showCopied: () => boolean;
+  /** IMEで変換中の文字。検索文字列の入力中はプロンプトの末尾へ下線付きで足す */
+  composition: () => string;
 }
 
 export function TerminalBadges(props: TerminalBadgesProps) {
@@ -81,9 +89,19 @@ export function TerminalBadges(props: TerminalBadgesProps) {
             }
             style={{ pointerEvents: "none" }}
           >
-            <Text class="font-mono text-xs text-primary-foreground">
-              {status()?.searchPrompt ? `${line()}▏` : line()}
-            </Text>
+            <View class="flex-row">
+              <Text class={STATUS_TEXT_CLASS}>{line()}</Text>
+              <If when={status()?.searchPrompt}>
+                {() => (
+                  <>
+                    <Text testID="copy-mode-composition" class={`${STATUS_TEXT_CLASS} underline`}>
+                      {props.composition()}
+                    </Text>
+                    <Text class={STATUS_TEXT_CLASS}>▏</Text>
+                  </>
+                )}
+              </If>
+            </View>
           </View>
         )}
       </If>

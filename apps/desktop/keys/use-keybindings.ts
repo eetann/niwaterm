@@ -25,8 +25,11 @@ import { runTileCommand, type CommandTarget } from "./run-command";
 export interface Keybindings {
   /** prefixキーの後の2打目を待っているか */
   awaiting: () => boolean;
-  /** 2打目を待つ間に、表に無い文字・キーが打たれた */
-  heldKey(): void;
+  /**
+   * 端末が`holdInput`で止めた文字・キーが打たれた。2打目を待つ間ならその待ちをやめ、
+   * コピーモードの検索欄に入力中なら確定した文字（`text`）を検索文字列へ足す
+   */
+  heldKey(text: string | null): void;
   /** 2打目の待ちとrepeatをやめる。ウィンドウのフォーカスが外れたときに呼ぶ（戻ったときの最初のキーを食わないため） */
   reset(): void;
   /** キーを介さずにアクションを行う（サイドバーのツールバーのボタンなど） */
@@ -151,7 +154,7 @@ export function useKeybindings(
     return bindHintKeys();
   });
 
-  useCopyModeKeys({
+  const copyModeKeys = useCopyModeKeys({
     app,
     config,
     awaiting,
@@ -164,7 +167,13 @@ export function useKeybindings(
 
   return {
     awaiting,
-    heldKey: () => current?.heldKey(),
+    heldKey: (text) => {
+      if (awaiting()) {
+        current?.heldKey();
+        return;
+      }
+      if (text !== null) copyModeKeys.typeText(text);
+    },
     reset: () => current?.reset(),
     runAction: (action) => runTileCommand(actionToTileCommand(action), target),
     feedKey: (e) => {

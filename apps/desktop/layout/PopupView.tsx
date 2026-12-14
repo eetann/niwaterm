@@ -4,7 +4,7 @@
 import type { PopupToolbarMode } from "@niwaterm/config";
 import { AnimatedValue, computed, type PanEvent, signal, Text, View } from "nsh";
 import { TerminalPane } from "niwaterm-native";
-import { inCopyMode, TerminalBadges } from "../ui/copy-mode-badge";
+import { inCopyMode, inCopyModeSearch, TerminalBadges } from "../ui/copy-mode-badge";
 import { copiedNotice } from "../terminal/clipboard";
 import { hintActive } from "../ui/hint-mode";
 import type { PopupRenderState } from "../../../src/core/popup";
@@ -33,7 +33,7 @@ export interface PopupViewProps {
   /** CSSのfont-familyの並び。省略時はOSの等幅フォント */
   fontFamily?: () => string | null;
   holdInput: () => boolean;
-  onHeldKey: () => void;
+  onHeldKey: (text: string | null) => void;
   /** 端末へ入力を戻している最中（BoardViewのrefocusing） */
   refocusing: () => boolean;
   /** フォーカス中のタイルの端末へ入力を戻す。ポップアップを隠したときに呼ぶ */
@@ -161,6 +161,7 @@ function PopupBox(props: PopupViewProps & { popup: PopupRenderState }) {
   // セッションが起動したら（番号が変わったら）端末の部品を作り直す
   const sessionKey = computed(() => app.view().sessionIds[tabId] ?? 0);
   const scrolled = signal(false);
+  const composing = signal("");
   const hoverMode = () => props.toolbarMode?.() === "hover";
   // 呼び出しの帯とツールバーのどちらかにマウスがあれば出す
   const edgeHovered = signal(false);
@@ -218,7 +219,9 @@ function PopupBox(props: PopupViewProps & { popup: PopupRenderState }) {
                 fontFamily={props.fontFamily?.() ?? null}
                 focus={!props.refocusing()}
                 holdInput={props.holdInput() || inCopyMode(id()) || hintActive()}
-                onHeldKey={() => props.onHeldKey()}
+                composeOutside={inCopyModeSearch(id())}
+                onCompositionChange={(e) => composing.set(e.text)}
+                onHeldKey={(e) => props.onHeldKey(e.text)}
                 onResize={(e) =>
                   app.manager.handleResize(tabId, e.cols, e.rows, e.cellWidth, e.cellHeight)
                 }
@@ -240,6 +243,7 @@ function PopupBox(props: PopupViewProps & { popup: PopupRenderState }) {
             <TerminalBadges
               sessionId={id}
               scrolled={scrolled}
+              composition={composing}
               showCopied={() => copiedNotice()?.windowId === (props.windowId ?? null)}
             />
           )}

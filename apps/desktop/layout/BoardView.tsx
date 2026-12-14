@@ -33,7 +33,7 @@ import { createPanWatcher } from "../ui/pointer-drag";
 import { Sidebar, type SidebarActions, WORKSPACES_VIEW_ID } from "./Sidebar";
 import { TabBar } from "./TabBar";
 import { TerminalMenu } from "./TerminalMenu";
-import { inCopyMode, TerminalBadges } from "../ui/copy-mode-badge";
+import { inCopyMode, inCopyModeSearch, TerminalBadges } from "../ui/copy-mode-badge";
 import { copiedNotice, copyToClipboard } from "../terminal/clipboard";
 import { HintLabel, hintActive } from "../ui/hint-mode";
 import { HoverButtons } from "../ui/hover-buttons";
@@ -63,8 +63,8 @@ interface BoardViewProps {
   fontFamily?: () => string | null;
   /** prefixキーの後の2打目を待つ間。フォーカス中の端末は打った文字を送らない */
   holdInput: () => boolean;
-  /** `holdInput`のあいだに文字・キーが打たれた */
-  onHeldKey: () => void;
+  /** `holdInput`のあいだに文字・キーが打たれた。`text`は確定した文字（文字を伴わないキーはnull） */
+  onHeldKey: (text: string | null) => void;
   /** 設定。ブラウザタブ（カスタムビュー）を描くのに使う。省略時はブラウザタブを描かない */
   config?: AppConfig;
   /** 新しいタブのシェルの選択肢。省略時は既定のシェルだけ */
@@ -239,6 +239,7 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
         <Each of={[sessionKey()]}>
           {(id) => {
             const scrolled = signal(false);
+            const composing = signal("");
             const links = paneLinksOf(app.manager, props.config, tabId);
             return (
               <>
@@ -263,7 +264,9 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
                     }
                     // コピーモード中は打った文字をシェルへ送らず、コピーモードのキーに回す
                     holdInput={props.holdInput() || inCopyMode(id()) || hintActive()}
-                    onHeldKey={() => props.onHeldKey()}
+                    composeOutside={inCopyModeSearch(id())}
+                    onCompositionChange={(e) => composing.set(e.text)}
+                    onHeldKey={(e) => props.onHeldKey(e.text)}
                     onResize={(e) => resize(e.cols, e.rows, e.cellWidth, e.cellHeight)}
                     onFocus={() => {
                       if (app.manager.getFocusedTileId() !== tile.id)
@@ -286,6 +289,7 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
                 <TerminalBadges
                   sessionId={id}
                   scrolled={scrolled}
+                  composition={composing}
                   // ポップアップを出している間は、操作しているのはポップアップの端末
                   showCopied={() =>
                     copiedNotice()?.windowId === (props.windowId ?? null) &&
@@ -378,6 +382,7 @@ function MeasureTile(props: TileProps & { tile: TileLeaf; pending: TabId[] }) {
         fontFamily={props.fontFamily?.() ?? null}
         focus={false}
         holdInput={false}
+        composeOutside={false}
         onResize={(e) => {
           for (const id of targets) {
             app.manager.handleResize(id, e.cols, e.rows, e.cellWidth, e.cellHeight);

@@ -3,6 +3,7 @@
 // 端末はそのあいだ`holdInput`で打った文字を送らない（BoardViewがコピーモードを見て止める）。
 
 import { compileCopyModeKeymap, type CompiledCopyModeKeymap } from "@niwaterm/config";
+import type { CopyModeKey } from "../../../src/core/copy-mode";
 import { computed, effect, keymap, untracked } from "nsh";
 import {
   copyModeTextFromEvent,
@@ -117,7 +118,15 @@ function focusedTabId(app: AppState): string | null {
   return tileId === null ? null : app.manager.getActiveTabId(tileId);
 }
 
-export function useCopyModeKeys(options: CopyModeKeysOptions): void {
+export interface CopyModeKeys {
+  /**
+   * 端末の入力欄で確定した文字（IMEの確定など）を、検索文字列の入力中ならそこへ足す。
+   * 割り当てたキーは固定の一覧なので、日本語のように一覧に無い文字はこの経路でしか届かない
+   */
+  typeText(text: string): void;
+}
+
+export function useCopyModeKeys(options: CopyModeKeysOptions): CopyModeKeys {
   const { app, config } = options;
   const entries = copyModeKeyEntries();
   let compiled: { source: unknown; keymap: CompiledCopyModeKeymap } | null = null;
@@ -140,6 +149,19 @@ export function useCopyModeKeys(options: CopyModeKeysOptions): void {
     return tabId;
   });
 
+  const send = (tabId: string, key: CopyModeKey) => {
+    app.manager.handleCopyModeKey(tabId, {
+      key,
+      keymap: keymapOf(),
+      runHandler: (id) => {
+        config
+          .resolved()
+          .runKeybindHandler(id)
+          .catch((err: unknown) => options.log(`キーバインドの関数が失敗しました: ${String(err)}`));
+      },
+    });
+  };
+
   effect(() => {
     const tabId = target();
     if (tabId === null) return;
@@ -147,23 +169,11 @@ export function useCopyModeKeys(options: CopyModeKeysOptions): void {
     const offs: (() => void)[] = [];
     for (const entry of entries) {
       if (entry.keystroke === prefix) continue;
-      const press = () => {
-        app.manager.handleCopyModeKey(tabId, {
-          key: {
-            keys: keyboardEventToCopyModeKeys(entry.event),
-            text: copyModeTextFromEvent(entry.event),
-          },
-          keymap: keymapOf(),
-          runHandler: (id) => {
-            config
-              .resolved()
-              .runKeybindHandler(id)
-              .catch((err: unknown) =>
-                options.log(`キーバインドの関数が失敗しました: ${String(err)}`),
-              );
-          },
+      const press = () =>
+        send(tabId, {
+          keys: keyboardEventToCopyModeKeys(entry.event),
+          text: copyModeTextFromEvent(entry.event),
         });
-      };
       try {
         offs.push(keymap.bind(entry.keystroke, press, { when: "always", overFocused: true }));
       } catch (err) {
@@ -177,4 +187,17 @@ export function useCopyModeKeys(options: CopyModeKeysOptions): void {
       for (const off of offs) off();
     };
   });
+
+  return {
+    typeText(text) {
+      const tabId = untracked(target);
+      if (tabId === null) return;
+      const sessionId = app.view().sessionIds[tabId];
+      // 検索欄の外では文字を移動キーとして解釈させない（表を引かずに捨てる）
+      if (typeof sessionId !== "number" || copyModeStatuses()[sessionId]?.searchPrompt == null) {
+        return;
+      }
+      send(tabId, { keys: [], text });
+    },
+  };
 }

@@ -73,6 +73,9 @@ pub struct TerminalPaneProps {
     pub focus: Prop<bool>,
     /// trueのあいだ打った文字・キーを端末へ送らず、`HeldKey`で知らせる（prefixキーの後の2打目を待つ間）
     pub hold_input: Prop<bool>,
+    /// trueのあいだIMEで変換中の文字を端末に重ねず`CompositionChange`で知らせ、候補ウィンドウを
+    /// 部品の左下へ出す（コピーモードの検索欄のように、文字を端末の外へ打つ間）
+    pub compose_outside: Prop<bool>,
     /// リンクを開くのに押しておく修飾キー（`cmd`・`ctrl`・`alt`・`shift`、link.modifier）。
     /// 省略時はmacOSが`cmd`、他が`ctrl`
     pub link_modifier: Prop<Option<String>>,
@@ -90,8 +93,13 @@ pub enum TerminalPaneEvent {
     Resize(f64, f64, f64, f64),
     /// 入力を受け取るようになった（クリック・フォーカスの移動）
     Focus,
-    /// `holdInput`のあいだに文字・キーが打たれた（端末へは送っていない）
-    HeldKey,
+    /// `holdInput`のあいだに文字・キーが打たれた（端末へは送っていない）。`text`は入力欄で確定した文字
+    /// （IMEの確定など）で、文字を伴わないキーのときはnull。コピーモードの検索欄はこれで文字を受ける
+    #[args(text)]
+    HeldKey(Option<String>),
+    /// `composeOutside`のあいだに、IMEで変換中の文字が変わった（確定・取り消しで空になる）
+    #[args(text)]
+    CompositionChange(String),
     /// マウスでの選択を終えた（ボタンを離した時点で選択が残っているときだけ）
     SelectionEnd,
     /// スクロールバックを遡っているか（最新の行から離れたか）が変わった
@@ -418,6 +426,7 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
         .unwrap_or_default();
     let rev = signal(0u64);
     let hold = props.hold_input;
+    let compose_outside = props.compose_outside;
     let link_modifier = props.link_modifier;
     let link_highlight = props.link_highlight;
     // リンクの修飾キーを押したままポインタが乗っているセル（ポインタの形に使う）と、
@@ -583,7 +592,7 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                     },
                     move |_| {
                         if hold.get_untracked() {
-                            cx.emit(TerminalPaneEvent::HeldKey);
+                            cx.emit(TerminalPaneEvent::HeldKey(None));
                             return;
                         }
                         let scrolled = session.borrow_mut().as_mut().is_some_and(|s| {
@@ -636,7 +645,11 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                     let link = highlight_span(link_highlight.get().as_deref())
                         .filter(|_| hover_cell.get().is_some());
                     let selected = s.selected_columns();
-                    let composition = composing.get();
+                    let composition = if compose_outside.get() {
+                        String::new()
+                    } else {
+                        composing.get()
+                    };
                     let (w, h) = view_size.get();
                     let d = dims.get();
                     let metrics = paint::Metrics {
@@ -1035,8 +1048,14 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
     // 再描画（rev）のたびにカーソルの位置（ポイント）を読み直す
     let caret = {
         let session = session.clone();
+        let view_size = view_size.clone();
         move || {
             rev.get();
+            // 端末の外の検索欄へ打つ間は、候補ウィンドウがその欄の近く（左下）に出るよう最下行へ置く
+            if compose_outside.get() {
+                let d = dims.get();
+                return (0.0, (view_size.get().1 - d.lh).max(0.0));
+            }
             let Ok(guard) = session.try_borrow() else {
                 return (0.0, 0.0);
             };
@@ -1059,7 +1078,7 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
             if hold.get_untracked() {
                 sink.set_selection(0, text.encode_utf16().count() as u32);
                 sink.insert_text("");
-                cx.emit(TerminalPaneEvent::HeldKey);
+                cx.emit(TerminalPaneEvent::HeldKey(Some(text.to_owned())));
                 return;
             }
             let scrolled = session
@@ -1141,7 +1160,12 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                     .auto_correct(false)
                     .value(String::new())
                     .on_change(on_change)
-                    .on_composition_change(move |c: &Composition| composing.set(c.text.clone()))
+                    .on_composition_change(move |c: &Composition| {
+                        composing.set(c.text.clone());
+                        if compose_outside.get_untracked() {
+                            cx.emit(TerminalPaneEvent::CompositionChange(c.text.clone()));
+                        }
+                    })
                     .paste_behavior(PasteBehavior::Report)
                     .on_paste(on_paste)
                     .on_focus(move || {
