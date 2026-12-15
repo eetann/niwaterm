@@ -10,7 +10,9 @@ import {
   buildBrowserKeyForwardScript,
   parseBrowserKeyForwardMessage,
 } from "../../../src/mainview/browser-key-forward";
+import { buildBrowserDragShimScript } from "../../../src/mainview/browser-drag-shim";
 import { AppInfo } from "niwaterm-native";
+import { hostPlatform } from "../host-platform";
 import type { TabId } from "../../../src/core/tile-layout";
 import type { AppConfig } from "../config/app-config";
 import type { AppState } from "../layout/app-state";
@@ -107,7 +109,10 @@ export function BrowserTab(props: BrowserTabProps) {
     .customViews.find((v) => v.url === url);
   const served = view ? AppInfo.customViewUrl(filePathOf(url)) : null;
   const html = view && served === null ? AppInfo.readTextFile(filePathOf(url)) : null;
-  const bootstrap = () => (view ? bootstrapScript(view.handlerNames) : "") + keyScript();
+  // WindowsのWebView2はページのドラッグをOSへ渡しても戻ってこないので、ページ内で組み立てる
+  // （src/mainview/browser-drag-shim.ts）
+  const dragShim = hostPlatform() === "win32" ? buildBrowserDragShimScript() : "";
+  const bootstrap = () => (view ? bootstrapScript(view.handlerNames) : "") + keyScript() + dragShim;
   // URL欄には配るURL（127.0.0.1）ではなく、設定に書いたfile:のURLで出す
   const shownUrl = (u: string) => {
     if (served === null) return u;
