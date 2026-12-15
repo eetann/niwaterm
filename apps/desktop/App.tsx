@@ -403,7 +403,9 @@ function App() {
         const shown = () => isMain() || windowRef()?.state() != null;
         return (
           <Window
-            // メインウィンドウのidは固定にし、nshが覚える位置と大きさを次の起動へ引き継ぐ
+            // メインウィンドウのidは固定にする。nsh.jsonの`window.restoreBounds`により、nshがこのidで
+            // 位置と大きさを覚え、次の起動では今のディスプレイに収めて同じ場所に開く。
+            // 復元はパッケージ版だけで効く（nsh 0.9.0の`nsh run`の開発ホストは、保存はするが復元しない）
             id={isMain() ? "main" : windowId()}
             defaultSize={isMain() ? undefined : newWindowSize()}
             title={variant}
