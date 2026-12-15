@@ -2,7 +2,7 @@
 // 指定の割合の大きさで出す。隠している間は描かないが、中のシェルは動き続ける。
 
 import type { PopupToolbarMode } from "@niwaterm/config";
-import { AnimatedValue, computed, type PanEvent, signal, Text, View } from "nsh";
+import { AnimatedValue, computed, type PanEvent, signal, View } from "nsh";
 import { TerminalPane } from "niwaterm-native";
 import { inCopyMode, inCopyModeSearch, TerminalBadges } from "../ui/copy-mode-badge";
 import { copiedNotice } from "../terminal/clipboard";
@@ -101,7 +101,6 @@ function handleSize(mode: PopupDragMode) {
 
 function PopupToolbar(
   props: PopupViewProps & {
-    tabId: string;
     /** ツールバーを掴んで動かしている間、枠を追従させる値 */
     drag?: { x: AnimatedValue; y: AnimatedValue };
     onDrag?: (mode: PopupDragMode, e: PanEvent) => void;
@@ -116,15 +115,11 @@ function PopupToolbar(
     <View class="h-6 flex-row items-center justify-between bg-muted px-2">
       <View
         testID="popup-move-handle"
-        class="h-full flex-1 justify-center"
+        class="h-full flex-1"
         style={{ cursor: "move" }}
         pan={props.drag ?? {}}
         onPanEnd={(e) => props.onDrag?.("move", e)}
-      >
-        <Text class="text-xs text-muted-foreground">
-          {app.view().tabNames[props.tabId] ?? props.tabId}
-        </Text>
-      </View>
+      />
       <View class="flex-row items-center gap-0.5">
         <View
           class={ICON_BUTTON_CLASS}
@@ -206,9 +201,7 @@ function PopupBox(props: PopupViewProps & { popup: PopupRenderState }) {
         style={{ ...boxStyle(popup), transform: [{ translateX: dragX }, { translateY: dragY }] }}
       >
         <If when={!hoverMode()}>
-          {() => (
-            <PopupToolbar {...props} tabId={tabId} drag={{ x: dragX, y: dragY }} onDrag={onDrag} />
-          )}
+          {() => <PopupToolbar {...props} drag={{ x: dragX, y: dragY }} onDrag={onDrag} />}
         </If>
         <Each of={[sessionKey()]}>
           {(id) => {
@@ -280,12 +273,7 @@ function PopupBox(props: PopupViewProps & { popup: PopupRenderState }) {
               onMouseEnter={() => barHovered.set(true)}
               onMouseLeave={() => barHovered.set(false)}
             >
-              <PopupToolbar
-                {...props}
-                tabId={tabId}
-                drag={{ x: dragX, y: dragY }}
-                onDrag={onDrag}
-              />
+              <PopupToolbar {...props} drag={{ x: dragX, y: dragY }} onDrag={onDrag} />
             </View>
           )}
         </If>
