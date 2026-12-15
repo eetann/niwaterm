@@ -98,6 +98,9 @@ function TabItem(props: TabBarProps & { tabId: TabId }) {
   const { app, tile, tabId } = props;
   const view = app.view;
   const active = () => tabId === tile.activeTabId;
+  // 塗るのはフォーカス中のタイルの前面のタブだけ（サイドバーで今いるBoardの行だけを塗るのと揃える）。
+  // 他のタイルの前面のタブは文字色だけで示す
+  const current = () => active() && view().focusedTileId === tile.id;
   const name = () => view().tabNames[tabId] ?? tabId;
   const zoomed = () => view().zoomedTileId === tile.id;
   const autoZoom = () => view().autoZoomTabIds.includes(tabId);
@@ -124,9 +127,9 @@ function TabItem(props: TabBarProps & { tabId: TabId }) {
         props.onTabDragEnd?.(tabId, e.cancelled ? null : e.translation);
       }}
       class={
-        active()
-          ? "cursor-pointer h-5 flex-row items-center gap-1.5 rounded-sm bg-background pl-2 pr-0.5"
-          : "cursor-pointer h-5 flex-row items-center gap-1.5 rounded-sm pl-2 pr-0.5 hover:bg-accent"
+        current()
+          ? "cursor-pointer h-6 flex-row items-center gap-1.5 rounded-sm bg-accent pl-2 pr-1"
+          : "cursor-pointer h-6 flex-row items-center gap-1.5 rounded-sm pl-2 pr-1 hover:bg-accent/60"
       }
       onPress={() => {
         app.manager.switchTab(tile.id, tabId);
@@ -137,7 +140,7 @@ function TabItem(props: TabBarProps & { tabId: TabId }) {
       <If when={view().bellTabIds.includes(tabId)}>
         {() => <Icon icon={Bell} color="warning" size={12} />}
       </If>
-      <Text class={active() ? "text-xs text-foreground" : "text-xs text-muted-foreground"}>
+      <Text class={active() ? "text-xs text-accent-foreground" : "text-xs text-muted-foreground"}>
         {name()}
       </Text>
       <View
@@ -209,7 +212,7 @@ export function TabBar(props: TabBarProps) {
     props.onRefocus();
   };
   return (
-    <View class="flex-row h-6 items-center gap-0.5 bg-muted px-0.5">
+    <View class="flex-row h-8 items-center gap-0.5 bg-chrome px-1">
       <Each of={tile.tabIds}>{(tabId) => <TabItem {...props} tabId={tabId()} />}</Each>
       <View
         class={`${ICON_BUTTON_CLASS} self-center ml-1`}

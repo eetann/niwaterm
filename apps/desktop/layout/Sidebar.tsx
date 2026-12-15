@@ -872,16 +872,16 @@ function ViewButton(props: {
       accessibilityLabel={props.view.name}
       class={
         props.active
-          ? "cursor-pointer size-7 items-center justify-center rounded-sm border border-primary bg-primary/20"
-          : "cursor-pointer size-7 items-center justify-center rounded-sm border border-transparent hover:bg-sidebar-accent"
+          ? "cursor-pointer size-6 items-center justify-center rounded-sm border border-primary bg-primary/20"
+          : "cursor-pointer size-6 items-center justify-center rounded-sm border border-transparent hover:bg-sidebar-accent"
       }
       tooltip={<Hint label={props.view.name} />}
       onPress={props.onPress}
     >
       {props.view.icon === null ? (
-        <Icon icon={LAYERS} color={props.active ? "foreground" : "muted-foreground"} size={14} />
+        <Icon icon={LAYERS} color={props.active ? "foreground" : "muted-foreground"} size={12} />
       ) : (
-        <Text class="text-sm text-sidebar-foreground">{props.view.icon}</Text>
+        <Text class="text-xs text-sidebar-foreground">{props.view.icon}</Text>
       )}
     </View>
   );

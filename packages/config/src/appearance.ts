@@ -151,7 +151,7 @@ export const defaultAppearance: ResolvedAppearanceConfig = {
   popupToolbar: "always",
   titleBar: "default",
   tileBorderRadius: 6,
-  tileGap: 4,
+  tileGap: 6,
   inactiveTileDim: 0,
   tileShadow: "none",
   tileAnimation: true,

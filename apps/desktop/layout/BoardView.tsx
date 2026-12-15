@@ -149,8 +149,8 @@ function isTabBarOverlaid(
  */
 const TAB_BAR_REVEAL_EDGE = 4;
 
-/** タブバーの高さ(pt)。TabBarのh-6 */
-const TAB_BAR_HEIGHT = 24;
+/** タブバーの高さ(pt)。TabBarのh-8 */
+const TAB_BAR_HEIGHT = 32;
 
 function findLeaf(node: TileNode, tileId: string): TileLeaf | null {
   if (node.kind === "leaf") return node.id === tileId ? node : null;
@@ -390,7 +390,7 @@ function MeasureTile(props: TileProps & { tile: TileLeaf; pending: TabId[] }) {
   return (
     <View class="flex-1 overflow-hidden border border-border" style={tileFrameStyle(props.look())}>
       {/* タブバーと同じ高さを空け、端末の部分の大きさを表示中のタイルと揃える */}
-      <If when={!overlaid()}>{() => <View class="h-6" />}</If>
+      <If when={!overlaid()}>{() => <View class="h-8" />}</If>
       <TerminalPane
         session={null}
         fontSize={props.fontSize()}

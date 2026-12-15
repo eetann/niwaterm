@@ -90,7 +90,7 @@ appearance: {
 
 ```ts
 appearance: {
-  tileGap: 6,
+  tileGap: 10,
   tileShadow: "0 1px 4px rgba(0, 0, 0, 0.4)",
   inactiveTileDim: 0.2,
 },
@@ -173,7 +173,7 @@ Windowsでは、ドラッグで画面の端に寄せてウィンドウを並べ�
 | `ansiColors`        | —                          | ターミナルの16色                                                                      |
 | `ui`                | —                          | [枠やバッジの色](#枠やバッジの色)                                                     |
 | `tileBorderRadius`  | `6`                        | タイルの角の丸み（ピクセル）                                                          |
-| `tileGap`           | `4`                        | タイルどうしの隙間と、タイルと画面の端の隙間（ピクセル）                              |
+| `tileGap`           | `6`                        | タイルどうしの隙間と、タイルと画面の端の隙間（ピクセル）                              |
 | `tileShadow`        | `"none"`                   | タイルの影。CSSの`box-shadow`と同じ書き方                                             |
 | `inactiveTileDim`   | `0`                        | フォーカスしていないタイルを暗くする度合い（0〜1）                                    |
 | `tileAnimation`     | `true`                     | タイルを分割・ズームしたとき、閉じたときのアニメーションを付けるか                    |
