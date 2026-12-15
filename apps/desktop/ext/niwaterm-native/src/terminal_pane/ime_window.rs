@@ -15,9 +15,10 @@
 
 /// このプロセスの見えているトップレベルウィンドウと、それと同じスレッドの子ウィンドウのうち、
 /// まだ差し替えていないものを差し替える（ブラウザタブのWebViewなど、別のスレッドのウィンドウには触らない）。
-/// 何度呼んでもよい。一時ウィンドウは後から増えるので、端末がフォーカスを取るたびに呼ぶ
+/// 何度呼んでもよい。一時ウィンドウは後から増えるので、端末がフォーカスを取るたびに呼ぶ。
+/// `new_field`は、その端末が初めてフォーカスを取ったか
 #[cfg(windows)]
-pub(super) fn install() {
+pub(super) fn install(new_field: bool) {
     use windows_sys::Win32::{
         Foundation::{HWND, LPARAM},
         System::Threading::GetCurrentProcessId,
@@ -50,34 +51,32 @@ pub(super) fn install() {
     unsafe {
         EnumWindows(Some(top), 0);
     }
-    // 差し替える前のアクティブの切り替えは受け取れない。裏で起動してから前面に出したときのように、
-    // 差し替えた時点で既に候補が出なくなっていることがあるので、初めて差し替えたときにも付け直す
-    static FIRST_HOOKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    // 新しく作った入力欄は、作った後にIMEを付け直すまで候補が出ないことがある（起動直後の端末、
+    // 後から開いたタブ・ポップアップのどれでも起きる）。そのため端末が初めてフォーカスを取ったときにも付け直す。
+    // 差し替える前のアクティブの切り替えを取りこぼしたときも、これで付け直される
     let any = originals()
         .lock()
         .ok()
         .and_then(|map| map.keys().next().copied());
-    if let Some(hwnd) = any
-        && !FIRST_HOOKED.swap(true, std::sync::atomic::Ordering::Relaxed)
-    {
+    if new_field && let Some(hwnd) = any {
         // SAFETY: 差し替えたウィンドウへ、UIスレッドで付け直すよう頼む
         unsafe {
             windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(
                 hwnd as windows_sys::Win32::Foundation::HWND,
                 reset_message(),
-                RESET_ON_HOOK,
+                RESET_FOR_NEW_FIELD,
                 0,
             );
         }
     }
 }
 
-/// 付け直しの頼みのwparam。初めて差し替えたときのもので、オン/オフをその場で読む
+/// 付け直しの頼みのwparam。新しい入力欄が初めてフォーカスを取ったときのもので、オン/オフをその場で読む
 #[cfg(windows)]
-const RESET_ON_HOOK: usize = 1;
+const RESET_FOR_NEW_FIELD: usize = 1;
 
 #[cfg(not(windows))]
-pub(super) fn install() {}
+pub(super) fn install(_new_field: bool) {}
 
 #[cfg(windows)]
 const WM_IME_SETCONTEXT: u32 = 0x0281;
@@ -128,9 +127,9 @@ impl Reactivation {
         }
     }
 
-    /// 初めて差し替えた。それまでの切り替えは分からないので、アクティブなら今のオン/オフのまま付け直す（trueを返す）。
+    /// 新しい入力欄が初めてフォーカスを取った。アクティブなら今のオン/オフのまま付け直す（trueを返す）。
     /// 非アクティブなら、次にアクティブに戻ったときに付け直す
-    fn hooked(&mut self, active: bool, open: bool) -> bool {
+    fn new_field_focused(&mut self, active: bool, open: bool) -> bool {
         if active {
             self.was_open = open;
         } else {
@@ -187,7 +186,7 @@ unsafe extern "system" fn window_proc(
         return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
     };
     if msg == reset_message() {
-        if wparam == RESET_ON_HOOK {
+        if wparam == RESET_FOR_NEW_FIELD {
             // SAFETY: このスレッドのアクティブなウィンドウを問い合わせるだけ
             let active =
                 !unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow() }
@@ -195,7 +194,7 @@ unsafe extern "system" fn window_proc(
             let open = active && input_method_open(hwnd);
             if !REACTIVATION
                 .lock()
-                .is_ok_and(|mut state| state.hooked(active, open))
+                .is_ok_and(|mut state| state.new_field_focused(active, open))
             {
                 return 0;
             }
@@ -419,20 +418,30 @@ mod tests {
     }
 
     #[test]
-    fn resets_at_once_when_first_hooked_while_active() {
+    fn resets_at_once_when_a_new_field_is_focused_while_active() {
         let mut state = Reactivation::default();
-        assert!(state.hooked(true, true));
+        assert!(state.new_field_focused(true, true));
         assert!(state.was_open);
         // 付け直した後のアプリ内のフォーカスの移動では付け直さない
         assert!(!state.context_changed(true));
     }
 
     #[test]
-    fn resets_on_the_next_activation_when_first_hooked_while_inactive() {
+    fn resets_on_the_next_activation_when_a_new_field_is_focused_while_inactive() {
         let mut state = Reactivation::default();
-        assert!(!state.hooked(false, false));
+        assert!(!state.new_field_focused(false, false));
         assert!(state.context_changed(true));
         assert!(!state.context_changed(true));
+    }
+
+    #[test]
+    fn keeps_the_open_state_read_when_each_new_field_is_focused() {
+        let mut state = Reactivation::default();
+        assert!(state.new_field_focused(true, true));
+        assert!(state.was_open);
+        // オフにしてから別の新しいタブへ移ったら、オフのまま付け直す
+        assert!(state.new_field_focused(true, false));
+        assert!(!state.was_open);
     }
 
     #[test]

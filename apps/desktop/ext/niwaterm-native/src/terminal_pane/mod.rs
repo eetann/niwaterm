@@ -1067,6 +1067,8 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
         }
     };
     let caret = Rc::new(caret);
+    // この端末の入力欄がフォーカスを取ったことがあるか。初めて取ったときにIMEを付け直す（ime_window）
+    let focused_once = Rc::new(Cell::new(false));
     let caret_y = caret.clone();
 
     let on_change = {
@@ -1169,7 +1171,7 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                     .paste_behavior(PasteBehavior::Report)
                     .on_paste(on_paste)
                     .on_focus(move || {
-                        ime_window::install();
+                        ime_window::install(!focused_once.replace(true));
                         focused.set(true);
                         cx.emit(TerminalPaneEvent::Focus);
                     })
