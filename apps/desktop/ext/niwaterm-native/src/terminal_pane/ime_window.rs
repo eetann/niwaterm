@@ -50,7 +50,31 @@ pub(super) fn install() {
     unsafe {
         EnumWindows(Some(top), 0);
     }
+    // 差し替える前のアクティブの切り替えは受け取れない。裏で起動してから前面に出したときのように、
+    // 差し替えた時点で既に候補が出なくなっていることがあるので、初めて差し替えたときにも付け直す
+    static FIRST_HOOKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let any = originals()
+        .lock()
+        .ok()
+        .and_then(|map| map.keys().next().copied());
+    if let Some(hwnd) = any
+        && !FIRST_HOOKED.swap(true, std::sync::atomic::Ordering::Relaxed)
+    {
+        // SAFETY: 差し替えたウィンドウへ、UIスレッドで付け直すよう頼む
+        unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(
+                hwnd as windows_sys::Win32::Foundation::HWND,
+                reset_message(),
+                RESET_ON_HOOK,
+                0,
+            );
+        }
+    }
 }
+
+/// 付け直しの頼みのwparam。初めて差し替えたときのもので、オン/オフをその場で読む
+#[cfg(windows)]
+const RESET_ON_HOOK: usize = 1;
 
 #[cfg(not(windows))]
 pub(super) fn install() {}
@@ -104,8 +128,19 @@ impl Reactivation {
         }
     }
 
+    /// 初めて差し替えた。それまでの切り替えは分からないので、アクティブなら今のオン/オフのまま付け直す（trueを返す）。
+    /// 非アクティブなら、次にアクティブに戻ったときに付け直す
+    fn hooked(&mut self, active: bool, open: bool) -> bool {
+        if active {
+            self.was_open = open;
+        } else {
+            self.app_inactive = true;
+        }
+        active
+    }
+
     /// IMEの文脈が付いた・外れた（`WM_IME_SETCONTEXT`）。アプリが非アクティブになってから付いたときだけtrue。
-    /// 起動直後や、アプリ内のフォーカスの移動で外れて付き直したときはIMEを付け直さない
+    /// アプリ内のフォーカスの移動で外れて付き直したときはIMEを付け直さない
     fn context_changed(&mut self, active: bool) -> bool {
         active && std::mem::take(&mut self.app_inactive)
     }
@@ -152,6 +187,19 @@ unsafe extern "system" fn window_proc(
         return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
     };
     if msg == reset_message() {
+        if wparam == RESET_ON_HOOK {
+            // SAFETY: このスレッドのアクティブなウィンドウを問い合わせるだけ
+            let active =
+                !unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow() }
+                    .is_null();
+            let open = active && input_method_open(hwnd);
+            if !REACTIVATION
+                .lock()
+                .is_ok_and(|mut state| state.hooked(active, open))
+            {
+                return 0;
+            }
+        }
         reset_input_processor(hwnd);
         return 0;
     }
@@ -285,7 +333,7 @@ fn reset_input_processor(hwnd: windows_sys::Win32::Foundation::HWND) {
         }
         let was_open = REACTIVATION.lock().is_ok_and(|state| state.was_open);
         // IMEのオン/オフが勝手に変わったと言われたときに、付け直しが走ったかをログから追えるようにする
-        log::info!("[ime] reactivated; resetting the input processor (was_open={was_open})");
+        log::warn!("[ime] reactivated; resetting the input processor (was_open={was_open})");
         let _ = profiles.DeactivateProfile(
             TF_PROFILETYPE_INPUTPROCESSOR,
             active.langid,
@@ -366,6 +414,23 @@ mod tests {
         state.app_activation_changed(false);
         state.app_activation_changed(false);
         assert!(!state.context_changed(false));
+        assert!(state.context_changed(true));
+        assert!(!state.context_changed(true));
+    }
+
+    #[test]
+    fn resets_at_once_when_first_hooked_while_active() {
+        let mut state = Reactivation::default();
+        assert!(state.hooked(true, true));
+        assert!(state.was_open);
+        // 付け直した後のアプリ内のフォーカスの移動では付け直さない
+        assert!(!state.context_changed(true));
+    }
+
+    #[test]
+    fn resets_on_the_next_activation_when_first_hooked_while_inactive() {
+        let mut state = Reactivation::default();
+        assert!(!state.hooked(false, false));
         assert!(state.context_changed(true));
         assert!(!state.context_changed(true));
     }
