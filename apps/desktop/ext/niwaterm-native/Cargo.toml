@@ -21,6 +21,8 @@ rquickjs = { package = "quickjs-jit", version = "=0.14.2", default-features = fa
 ] }
 oxc = { version = "=0.153.0", features = ["transformer", "codegen", "semantic"] }
 tokio = { version = "1", default-features = false, features = ["sync"] }
+# nshと同じロガーへ書き、nshのログ（app.log）に混ぜる
+log = "0.4"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

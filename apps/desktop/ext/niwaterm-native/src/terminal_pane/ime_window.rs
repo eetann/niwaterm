@@ -4,6 +4,10 @@
 //! IMEが変換中の文字だけを出して候補ウィンドウを出さなくなる。IMEを切り替えて戻すと直るので、
 //! ウィンドウがアクティブに戻ったら、このプロセスのIME（TIP）をいったん外して付け直し、オン/オフを元に戻す。
 //!
+//! 付け直すとIMEのオン/オフが変わるので、アプリ内でフォーカスが移っただけ（タブの切り替え、ブラウザタブの
+//! WebViewとの行き来など）では付け直さない。IMEの文脈はアプリ内の移動でも外れて付き直すことがあるため、
+//! 文脈の付け外しに加えて、アプリ自体が非アクティブになった（`WM_ACTIVATEAPP`）ことも条件にする
+//!
 //! 拡張のコードはnshのUIスレッドとは別のスレッドで動くため、アクティブに戻ったことはウィンドウプロシージャを
 //! 差し替えて（スレッドをまたげない`SetWindowSubclass`ではなく`SetWindowLongPtrW`で）UIスレッドで受け取る
 //!
@@ -57,6 +61,8 @@ const WM_IME_SETCONTEXT: u32 = 0x0281;
 const WM_NCDESTROY: u32 = 0x0082;
 #[cfg(windows)]
 const WM_KILLFOCUS: u32 = 0x0008;
+#[cfg(windows)]
+const WM_ACTIVATEAPP: u32 = 0x001C;
 
 #[cfg(windows)]
 type Originals = std::sync::Mutex<std::collections::HashMap<isize, isize>>;
@@ -72,8 +78,8 @@ fn originals() -> &'static Originals {
 #[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Debug, Default)]
 struct Reactivation {
-    /// IMEの文脈が外れた（ウィンドウが非アクティブになった）まま、まだ戻っていないか
-    deactivated: bool,
+    /// アプリ自体が非アクティブになった（`WM_ACTIVATEAPP`）まま、IMEの文脈がまだ付き直していないか
+    app_inactive: bool,
     /// フォーカスが外れる直前にIMEがオンだったか
     was_open: bool,
 }
@@ -81,7 +87,7 @@ struct Reactivation {
 #[cfg_attr(not(windows), allow(dead_code))]
 impl Reactivation {
     const NEW: Self = Self {
-        deactivated: false,
+        app_inactive: false,
         was_open: false,
     };
 
@@ -91,15 +97,17 @@ impl Reactivation {
         self.was_open = open;
     }
 
-    /// IMEの文脈が付いた・外れた（`WM_IME_SETCONTEXT`）。外れてから付いたとき（アクティブに戻ったとき）だけtrue。
-    /// 起動直後や、アクティブなままのフォーカスの移動で付いたときはIMEを付け直さない
-    fn context_changed(&mut self, active: bool) -> bool {
-        if active {
-            std::mem::take(&mut self.deactivated)
-        } else {
-            self.deactivated = true;
-            false
+    /// アプリがアクティブになった・非アクティブになった（`WM_ACTIVATEAPP`）
+    fn app_activation_changed(&mut self, active: bool) {
+        if !active {
+            self.app_inactive = true;
         }
+    }
+
+    /// IMEの文脈が付いた・外れた（`WM_IME_SETCONTEXT`）。アプリが非アクティブになってから付いたときだけtrue。
+    /// 起動直後や、アプリ内のフォーカスの移動で外れて付き直したときはIMEを付け直さない
+    fn context_changed(&mut self, active: bool) -> bool {
+        active && std::mem::take(&mut self.app_inactive)
     }
 }
 
@@ -152,6 +160,11 @@ unsafe extern "system" fn window_proc(
         if let Ok(mut state) = REACTIVATION.lock() {
             state.focus_lost(open);
         }
+    }
+    if msg == WM_ACTIVATEAPP
+        && let Ok(mut state) = REACTIVATION.lock()
+    {
+        state.app_activation_changed(wparam != 0);
     }
     // SAFETY: SetWindowLongPtrWが返した元のプロシージャのアドレス
     let previous: WNDPROC = unsafe { std::mem::transmute::<isize, WNDPROC>(previous) };
@@ -271,6 +284,8 @@ fn reset_input_processor(hwnd: windows_sys::Win32::Foundation::HWND) {
             return;
         }
         let was_open = REACTIVATION.lock().is_ok_and(|state| state.was_open);
+        // IMEのオン/オフが勝手に変わったと言われたときに、付け直しが走ったかをログから追えるようにする
+        log::info!("[ime] reactivated; resetting the input processor (was_open={was_open})");
         let _ = profiles.DeactivateProfile(
             TF_PROFILETYPE_INPUTPROCESSOR,
             active.langid,
@@ -327,18 +342,29 @@ mod tests {
     }
 
     #[test]
-    fn resets_once_when_the_context_comes_back() {
+    fn resets_once_when_the_app_comes_back() {
         let mut state = Reactivation::default();
+        state.app_activation_changed(false);
         assert!(!state.context_changed(false));
+        state.app_activation_changed(true);
         assert!(state.context_changed(true));
         // アクティブなままフォーカスが移って文脈がもう一度付いても、付け直さない
+        assert!(!state.context_changed(false));
         assert!(!state.context_changed(true));
     }
 
     #[test]
-    fn resets_once_even_if_the_context_is_lost_twice() {
+    fn does_not_reset_when_the_context_comes_back_within_the_app() {
         let mut state = Reactivation::default();
         assert!(!state.context_changed(false));
+        assert!(!state.context_changed(true));
+    }
+
+    #[test]
+    fn resets_once_even_if_the_app_is_deactivated_twice() {
+        let mut state = Reactivation::default();
+        state.app_activation_changed(false);
+        state.app_activation_changed(false);
         assert!(!state.context_changed(false));
         assert!(state.context_changed(true));
         assert!(!state.context_changed(true));

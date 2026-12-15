@@ -907,6 +907,7 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "libc",
+ "log",
  "nsh-core",
  "oxc",
  "png",
