@@ -3,6 +3,7 @@
 //! nsh 0.9.0の入力欄（窓なしのRichEdit）では、ウィンドウを一度非アクティブにして戻すと、Google日本語入力などの
 //! IMEが変換中の文字だけを出して候補ウィンドウを出さなくなる。IMEを切り替えて戻すと直るので、
 //! ウィンドウがアクティブに戻ったら、このプロセスのIME（TIP）をいったん外して付け直し、オン/オフを元に戻す。
+//! 新しく作った入力欄も、作った後に付け直すまで候補が出ないことがあるので、入力欄が増えた後にフォーカスが移ったときも付け直す。
 //!
 //! 付け直すとIMEのオン/オフが変わるので、アプリ内でフォーカスが移っただけ（タブの切り替え、ブラウザタブの
 //! WebViewとの行き来など）では付け直さない。IMEの文脈はアプリ内の移動でも外れて付き直すことがあるため、
@@ -15,10 +16,9 @@
 
 /// このプロセスの見えているトップレベルウィンドウと、それと同じスレッドの子ウィンドウのうち、
 /// まだ差し替えていないものを差し替える（ブラウザタブのWebViewなど、別のスレッドのウィンドウには触らない）。
-/// 何度呼んでもよい。一時ウィンドウは後から増えるので、端末がフォーカスを取るたびに呼ぶ。
-/// `new_field`は、その端末が初めてフォーカスを取ったか
+/// 何度呼んでもよい。一時ウィンドウは後から増えるので、端末がフォーカスを取るたびに呼ぶ
 #[cfg(windows)]
-pub(super) fn install(new_field: bool) {
+pub(super) fn install() {
     use windows_sys::Win32::{
         Foundation::{HWND, LPARAM},
         System::Threading::GetCurrentProcessId,
@@ -51,32 +51,31 @@ pub(super) fn install(new_field: bool) {
     unsafe {
         EnumWindows(Some(top), 0);
     }
-    // 新しく作った入力欄は、作った後にIMEを付け直すまで候補が出ないことがある（起動直後の端末、
-    // 後から開いたタブ・ポップアップのどれでも起きる）。そのため端末が初めてフォーカスを取ったときにも付け直す。
-    // 差し替える前のアクティブの切り替えを取りこぼしたときも、これで付け直される
+    // 差し替える前に入力欄へフォーカスが移っていると、その知らせ（`WM_IME_SETCONTEXT`）を受け取れないので、
+    // 差し替えたときにも入力欄が増えていないかを確かめる
     let any = originals()
         .lock()
         .ok()
         .and_then(|map| map.keys().next().copied());
-    if new_field && let Some(hwnd) = any {
-        // SAFETY: 差し替えたウィンドウへ、UIスレッドで付け直すよう頼む
+    if let Some(hwnd) = any {
+        // SAFETY: 差し替えたウィンドウへ、UIスレッドで確かめるよう頼む
         unsafe {
             windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(
                 hwnd as windows_sys::Win32::Foundation::HWND,
                 reset_message(),
-                RESET_FOR_NEW_FIELD,
+                RESET_IF_FIELDS_ADDED,
                 0,
             );
         }
     }
 }
 
-/// 付け直しの頼みのwparam。新しい入力欄が初めてフォーカスを取ったときのもので、オン/オフをその場で読む
+/// 付け直しの頼みのwparam。入力欄が増えていたときだけ付け直し、オン/オフはその場で読む
 #[cfg(windows)]
-const RESET_FOR_NEW_FIELD: usize = 1;
+const RESET_IF_FIELDS_ADDED: usize = 1;
 
 #[cfg(not(windows))]
-pub(super) fn install(_new_field: bool) {}
+pub(super) fn install() {}
 
 #[cfg(windows)]
 const WM_IME_SETCONTEXT: u32 = 0x0281;
@@ -127,9 +126,9 @@ impl Reactivation {
         }
     }
 
-    /// 新しい入力欄が初めてフォーカスを取った。アクティブなら今のオン/オフのまま付け直す（trueを返す）。
+    /// 付け直した後に入力欄が増えていた。アクティブなら今のオン/オフのまま付け直す（trueを返す）。
     /// 非アクティブなら、次にアクティブに戻ったときに付け直す
-    fn new_field_focused(&mut self, active: bool, open: bool) -> bool {
+    fn fields_added(&mut self, active: bool, open: bool) -> bool {
         if active {
             self.was_open = open;
         } else {
@@ -148,6 +147,68 @@ impl Reactivation {
 /// UIスレッドだけが触る
 #[cfg(windows)]
 static REACTIVATION: std::sync::Mutex<Reactivation> = std::sync::Mutex::new(Reactivation::NEW);
+
+/// 最後にIMEを付け直したときにあった入力欄（TSFの文書のアドレス）。新しく作った入力欄は、作った後にIMEを
+/// 付け直すまで候補が出ないことがある（起動直後の端末、後から開いたタブ・ポップアップ・ダイアログの入力欄のどれでも
+/// 起きる）。入力欄はそれぞれTSFの文書を作る（RichEditの`SES_USECTF`）ので、フォーカスが移ったときに
+/// ここに無い文書が増えていたら付け直す。付け直すと、その時点であった入力欄はどれも候補が出るようになる。
+/// TSFのフォーカス（`ITfThreadMgr::GetFocus`）は入力欄を移っても同じ文書を指したままなので、どの入力欄へ
+/// 移ったかでは見分けられない
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Debug, Default, PartialEq)]
+struct Settled(Vec<usize>);
+
+#[cfg_attr(not(windows), allow(dead_code))]
+impl Settled {
+    const NEW: Self = Self(Vec::new());
+
+    /// 付け直した後に増えた文書があるか。閉じた入力欄の文書は忘れる（同じアドレスで作り直された文書を、
+    /// 付け直し済みと取り違えないため）
+    fn has_new(&mut self, existing: &[usize]) -> bool {
+        self.0.retain(|d| existing.contains(d));
+        existing.iter().any(|d| !self.0.contains(d))
+    }
+}
+
+/// UIスレッドだけが触る
+#[cfg(windows)]
+static SETTLED: std::sync::Mutex<Settled> = std::sync::Mutex::new(Settled::NEW);
+
+/// このスレッドのTSFの文書（入力欄ごとに1つ）。アドレスで見分ける
+#[cfg(windows)]
+mod documents {
+    use windows::{
+        Win32::{
+            System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
+            UI::TextServices::{CLSID_TF_ThreadMgr, ITfDocumentMgr, ITfThreadMgr},
+        },
+        core::Interface,
+    };
+
+    fn thread_manager() -> Option<ITfThreadMgr> {
+        // SAFETY: このスレッドのTSFの管理を受け取るだけ（スレッドに1つで、作り直されない）
+        unsafe { CoCreateInstance(&CLSID_TF_ThreadMgr, None, CLSCTX_INPROC_SERVER).ok() }
+    }
+
+    /// 今ある文書すべて
+    pub(super) fn all() -> Vec<usize> {
+        let mut found = Vec::new();
+        // SAFETY: 文書を列挙するだけ
+        unsafe {
+            let Some(list) = thread_manager().and_then(|m| m.EnumDocumentMgrs().ok()) else {
+                return found;
+            };
+            let mut one: [Option<ITfDocumentMgr>; 1] = [None];
+            let mut fetched = 0u32;
+            while list.Next(&mut one, &mut fetched).is_ok() && fetched == 1 {
+                if let Some(document) = one[0].take() {
+                    found.push(document.as_raw() as usize);
+                }
+            }
+        }
+        found
+    }
+}
 
 #[cfg(windows)]
 fn hook(hwnd: windows_sys::Win32::Foundation::HWND) {
@@ -186,7 +247,14 @@ unsafe extern "system" fn window_proc(
         return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
     };
     if msg == reset_message() {
-        if wparam == RESET_FOR_NEW_FIELD {
+        if wparam == RESET_IF_FIELDS_ADDED {
+            let existing = documents::all();
+            if !SETTLED
+                .lock()
+                .is_ok_and(|mut settled| settled.has_new(&existing))
+            {
+                return 0;
+            }
             // SAFETY: このスレッドのアクティブなウィンドウを問い合わせるだけ
             let active =
                 !unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow() }
@@ -194,7 +262,7 @@ unsafe extern "system" fn window_proc(
             let open = active && input_method_open(hwnd);
             if !REACTIVATION
                 .lock()
-                .is_ok_and(|mut state| state.new_field_focused(active, open))
+                .is_ok_and(|mut state| state.fields_added(active, open))
             {
                 return 0;
             }
@@ -217,15 +285,24 @@ unsafe extern "system" fn window_proc(
     let previous: WNDPROC = unsafe { std::mem::transmute::<isize, WNDPROC>(previous) };
     // SAFETY: 受け取ったメッセージをそのまま元のプロシージャ（nsh）へ渡す
     let result = unsafe { CallWindowProcW(previous, hwnd, msg, wparam, lparam) };
-    if msg == WM_IME_SETCONTEXT
-        && REACTIVATION
+    if msg == WM_IME_SETCONTEXT {
+        let reactivated = REACTIVATION
             .lock()
-            .is_ok_and(|mut state| state.context_changed(wparam != 0))
-    {
-        // 切り替えはこのメッセージの処理を終えてから行う（処理の途中でIMEを入れ替えない）
-        // SAFETY: このウィンドウ宛てに、後で切り替えるよう頼む
-        unsafe {
-            PostMessageW(hwnd, reset_message(), 0, 0);
+            .is_ok_and(|mut state| state.context_changed(wparam != 0));
+        // 切り替えはこのメッセージの処理を終えてから行う（処理の途中でIMEを入れ替えない）。
+        // アプリ内でフォーカスが移ったときは、付け直した後に入力欄が増えていないかを確かめる
+        let request = if reactivated {
+            Some(0)
+        } else if wparam != 0 {
+            Some(RESET_IF_FIELDS_ADDED)
+        } else {
+            None
+        };
+        if let Some(request) = request {
+            // SAFETY: このウィンドウ宛てに、後で切り替えるよう頼む
+            unsafe {
+                PostMessageW(hwnd, reset_message(), request, 0);
+            }
         }
     }
     if msg == WM_NCDESTROY
@@ -349,6 +426,9 @@ fn reset_input_processor(hwnd: windows_sys::Win32::Foundation::HWND) {
             HKL::default(),
             TF_IPPMF_FORPROCESS,
         );
+        if let Ok(mut settled) = SETTLED.lock() {
+            *settled = Settled(documents::all());
+        }
         if was_open {
             // 付け直しはこの後で非同期に済み、そのときIMEはオフから始め直す。済む時刻は決まらないので、
             // 少し待ってから何度かオンに戻す
@@ -380,7 +460,7 @@ fn reset_input_processor(hwnd: windows_sys::Win32::Foundation::HWND) {
 
 #[cfg(test)]
 mod tests {
-    use super::Reactivation;
+    use super::{Reactivation, Settled};
 
     #[test]
     fn does_not_reset_when_the_context_is_first_set() {
@@ -418,30 +498,47 @@ mod tests {
     }
 
     #[test]
-    fn resets_at_once_when_a_new_field_is_focused_while_active() {
+    fn resets_at_once_when_fields_were_added_while_active() {
         let mut state = Reactivation::default();
-        assert!(state.new_field_focused(true, true));
+        assert!(state.fields_added(true, true));
         assert!(state.was_open);
         // 付け直した後のアプリ内のフォーカスの移動では付け直さない
         assert!(!state.context_changed(true));
     }
 
     #[test]
-    fn resets_on_the_next_activation_when_a_new_field_is_focused_while_inactive() {
+    fn resets_on_the_next_activation_when_fields_were_added_while_inactive() {
         let mut state = Reactivation::default();
-        assert!(!state.new_field_focused(false, false));
+        assert!(!state.fields_added(false, false));
         assert!(state.context_changed(true));
         assert!(!state.context_changed(true));
     }
 
     #[test]
-    fn keeps_the_open_state_read_when_each_new_field_is_focused() {
+    fn keeps_the_open_state_read_each_time_fields_were_added() {
         let mut state = Reactivation::default();
-        assert!(state.new_field_focused(true, true));
+        assert!(state.fields_added(true, true));
         assert!(state.was_open);
         // オフにしてから別の新しいタブへ移ったら、オフのまま付け直す
-        assert!(state.new_field_focused(true, false));
+        assert!(state.fields_added(true, false));
         assert!(!state.was_open);
+    }
+
+    #[test]
+    fn finds_documents_added_after_the_last_reset() {
+        let mut settled = Settled(vec![1, 2]);
+        assert!(!settled.has_new(&[1, 2]));
+        // 入力欄を閉じただけなら付け直さない
+        assert!(!settled.has_new(&[1]));
+        assert!(settled.has_new(&[1, 3]));
+    }
+
+    #[test]
+    fn does_not_mistake_a_document_made_again_at_a_closed_ones_address() {
+        let mut settled = Settled(vec![1, 2]);
+        assert!(!settled.has_new(&[1]));
+        // 閉じた2と同じアドレスで作り直された文書は新しい
+        assert!(settled.has_new(&[1, 2]));
     }
 
     #[test]
