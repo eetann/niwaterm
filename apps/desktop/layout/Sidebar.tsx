@@ -1,17 +1,16 @@
 // ウィンドウ左のサイドバー。ワークスペースとBoardの一覧（ブランチ・エージェント状態・フェーズ・ベル）と、
 // 設定のcustomViewsを切り替えて出す。並べる中身の組み立てはコアのbuildSidebarWorkspaceItems。
+// ビューの切り替えと中身はそれぞれタイルと同じ枠（appearanceのtileBorderRadius・tileGap）で囲んだ面に置く。
 
 import {
   AnimatedValue,
   computed,
   type PressEvent,
   Scroll,
-  type ScrollRef,
   signal,
   Text,
   untracked,
   View,
-  type WheelEvent,
 } from "nsh";
 import { ContextMenu, MenuItem, MenuSeparator, Submenu, Tooltip } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
@@ -28,6 +27,7 @@ import {
 import { type BrowserKeySink, BrowserTab } from "../browser/BrowserTab";
 import type { AppConfig } from "../config/app-config";
 import { createLayoutSource } from "../config/project-config";
+import { Hint } from "../ui/hint";
 import { HintLabel } from "../ui/hint-mode";
 import { createPanWatcher } from "../ui/pointer-drag";
 import {
@@ -92,9 +92,6 @@ export const DEFAULT_SIDEBAR_WIDTH = 208;
 export const MIN_SIDEBAR_WIDTH = 150;
 export const MAX_SIDEBAR_WIDTH = 600;
 
-/** マウスのホイール1目盛りで、ビュー切り替えのタブを横へ送る量(pt) */
-const WHEEL_LINE_PX = 24;
-
 function MenuText(props: { children: string }) {
   return <Text class="text-xs text-popover-foreground">{props.children}</Text>;
 }
@@ -141,6 +138,10 @@ const BOT = lucideIcon("bot") ?? CircleQuestionMark;
 const LAYOUT_TEMPLATE = lucideIcon("layout-template") ?? CircleQuestionMark;
 const FOLDER_X = lucideIcon("folder-x") ?? CircleQuestionMark;
 const MAXIMIZE_2 = lucideIcon("maximize-2") ?? CircleQuestionMark;
+const LAYERS = lucideIcon("layers") ?? CircleQuestionMark;
+
+/** サイドバーの面（ビューの切り替え・中身）。タイルと同じ枠で囲む */
+const PANEL_CLASS = "overflow-hidden border border-border bg-chrome";
 
 /** ステータスラインの文字。端末と同じく等幅で、Board名より一段小さくする */
 const STATUS_TEXT_CLASS = "font-mono text-2xs";
@@ -745,7 +746,7 @@ function WorkspaceSection(props: SectionProps) {
       <If when={workspaceGuide()}>{(at) => <DropGuide at={at()} />}</If>
       {/* 区切り線は区画の内側に置く。外へ出すとその分がどの区画にも属さない帯になり、ドロップ先の計算が途切れる */}
       <If when={props.first?.() === false}>
-        {() => <View testID="sidebar-workspace-separator" class="mx-1 mb-1 h-px bg-border" />}
+        {() => <View testID="sidebar-workspace-separator" class="h-1.5" />}
       </If>
       <ContextMenu trigger={header} popupClass={MENU_CLASS}>
         <MenuItem
@@ -859,9 +860,35 @@ function SidebarResizer(
   );
 }
 
+/** ビュー切り替えのボタン。ワークスペース一覧はアイコン、customViewは設定のicon（絵文字1つを想定）を出す */
+function ViewButton(props: {
+  view: { id: string; name: string; icon: string | null };
+  active: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <View
+      testID="sidebar-view-button"
+      accessibilityLabel={props.view.name}
+      class={
+        props.active
+          ? "cursor-pointer size-7 items-center justify-center rounded-sm border border-primary bg-primary/20"
+          : "cursor-pointer size-7 items-center justify-center rounded-sm border border-transparent hover:bg-sidebar-accent"
+      }
+      tooltip={<Hint label={props.view.name} />}
+      onPress={props.onPress}
+    >
+      {props.view.icon === null ? (
+        <Icon icon={LAYERS} color={props.active ? "foreground" : "muted-foreground"} size={14} />
+      ) : (
+        <Text class="text-sm text-sidebar-foreground">{props.view.icon}</Text>
+      )}
+    </View>
+  );
+}
+
 export function Sidebar(props: SidebarProps) {
   const { app, config } = props;
-  // ビュー切り替えのタブは横に並べてはみ出た分をスクロールする。マウスの縦のホイールでも横へ送る
   // 境目をドラッグしている間の幅（離すまで保存しない）
   const liveWidth = signal<number | null>(null);
   const drop = createSidebarDrop();
@@ -911,15 +938,6 @@ export function Sidebar(props: SidebarProps) {
       return d && translation !== null ? targetOf(d, translation) : null;
     },
   };
-  const viewTabs = signal<ScrollRef | null>(null);
-  const viewTabsScroll = signal({ x: 0, max: 0 });
-  const scrollViewTabs = (e: WheelEvent) => {
-    const ref = untracked(viewTabs);
-    if (!ref || Math.abs(e.delta.y) <= Math.abs(e.delta.x)) return;
-    const { x, max } = untracked(viewTabsScroll);
-    const step = e.deltaMode === "lines" ? e.delta.y * WHEEL_LINE_PX : e.delta.y;
-    ref.scrollTo({ x: Math.min(Math.max(0, max), Math.max(0, x + step)), animated: false });
-  };
   // 一覧はタブ変数の変化でも組み直す（ブランチ・エージェント状態）
   const workspaces = computed(
     () => {
@@ -935,80 +953,77 @@ export function Sidebar(props: SidebarProps) {
     { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) },
   );
   const views = () => [
-    { id: WORKSPACES_VIEW_ID, name: "Workspaces" },
-    ...config.resolved().customViews.map((v) => ({ id: v.id, name: v.name })),
+    { id: WORKSPACES_VIEW_ID, name: "Workspaces", icon: null },
+    ...config.resolved().customViews.map((v) => ({ id: v.id, name: v.name, icon: v.icon })),
   ];
+  const look = () => config.appearance();
+  const panelStyle = () => ({ borderRadius: look().tileBorderRadius });
   const customView = () => config.resolved().customViews.find((v) => v.id === props.view());
   return (
-    <View
-      class="border-r border-sidebar-border bg-chrome"
-      style={{ width: liveWidth() ?? props.width?.() ?? DEFAULT_SIDEBAR_WIDTH }}
-    >
+    <View style={{ width: liveWidth() ?? props.width?.() ?? DEFAULT_SIDEBAR_WIDTH }}>
       <If when={props.toolbar}>{(toolbar) => <SidebarToolbar {...toolbar()} />}</If>
-      <If when={views().length > 1}>
-        {() => (
-          <Scroll
-            testID="sidebar-view-tabs"
-            horizontal
-            class="h-6 border-b border-sidebar-border"
-            scrollbar={false}
-            ref={(node) => viewTabs.set(node)}
-            onScroll={(e) =>
-              viewTabsScroll.set({ x: e.offset.x, max: e.contentSize.width - e.size.width })
-            }
-            onWheel={(e) => scrollViewTabs(e)}
-          >
-            <View class="h-full flex-row items-stretch">
+      {/* 右はタイルの並ぶ領域が同じ幅の余白を持つので空けない */}
+      <View
+        class="flex-1"
+        style={{
+          paddingLeft: look().tileGap,
+          paddingTop: look().tileGap,
+          paddingBottom: look().tileGap,
+          gap: look().tileGap,
+        }}
+      >
+        <If when={views().length > 1}>
+          {() => (
+            <View
+              testID="sidebar-view-tabs"
+              class={`${PANEL_CLASS} flex-row flex-wrap gap-1 p-1`}
+              style={panelStyle()}
+            >
               <Each of={views()} key={(v) => v.id}>
                 {(v) => (
-                  <View
-                    class={
-                      v().id === props.view()
-                        ? "cursor-pointer justify-center border-b-2 border-primary px-2"
-                        : "cursor-pointer justify-center px-2"
-                    }
+                  <ViewButton
+                    view={v()}
+                    active={v().id === props.view()}
                     onPress={() => props.onSelectView(v().id)}
-                  >
-                    <Text class="text-xs text-sidebar-foreground">{v().name}</Text>
-                  </View>
+                  />
                 )}
               </Each>
             </View>
-          </Scroll>
-        )}
-      </If>
-      <View class="flex-1">
-        <Each of={[customView()?.id ?? WORKSPACES_VIEW_ID]}>
-          {(id) =>
-            id() === WORKSPACES_VIEW_ID ? (
-              <Scroll testID="sidebar-workspaces" class="flex-1">
-                <View class="gap-1 p-1">
-                  <Each of={workspaces()} key={(w) => w.workspaceId}>
-                    {(workspace) => (
-                      <WorkspaceSection
-                        {...props}
-                        workspace={workspace}
-                        first={() => workspaces()[0]?.workspaceId === workspace().workspaceId}
-                        drop={drop}
-                        dnd={dnd}
-                        order={dropOrder}
-                      />
-                    )}
-                  </Each>
-                </View>
-              </Scroll>
-            ) : (
-              <BrowserTab
-                app={app}
-                config={config}
-                tabId={`sidebar-${id()}`}
-                url={customView()?.url ?? "about:blank"}
-                visible
-                keys={props.browserKeys}
-              />
-            )
-          }
-        </Each>
+          )}
+        </If>
+        <View class={`${PANEL_CLASS} flex-1`} style={panelStyle()}>
+          <Each of={[customView()?.id ?? WORKSPACES_VIEW_ID]}>
+            {(id) =>
+              id() === WORKSPACES_VIEW_ID ? (
+                <Scroll testID="sidebar-workspaces" class="flex-1">
+                  <View class="gap-1 p-1">
+                    <Each of={workspaces()} key={(w) => w.workspaceId}>
+                      {(workspace) => (
+                        <WorkspaceSection
+                          {...props}
+                          workspace={workspace}
+                          first={() => workspaces()[0]?.workspaceId === workspace().workspaceId}
+                          drop={drop}
+                          dnd={dnd}
+                          order={dropOrder}
+                        />
+                      )}
+                    </Each>
+                  </View>
+                </Scroll>
+              ) : (
+                <BrowserTab
+                  app={app}
+                  config={config}
+                  tabId={`sidebar-${id()}`}
+                  url={customView()?.url ?? "about:blank"}
+                  visible
+                  keys={props.browserKeys}
+                />
+              )
+            }
+          </Each>
+        </View>
       </View>
       <If when={props.onResize}>
         {(onResize) => (

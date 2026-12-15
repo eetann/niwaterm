@@ -222,6 +222,10 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
         const keybindings = props.config?.resolved().keybindings;
         return keybindings ? shortcutLabelForAction(keybindings, "new-browser-tab") : undefined;
       }}
+      shortcutFor={(action) => {
+        const keybindings = props.config?.resolved().keybindings;
+        return keybindings ? shortcutLabelForAction(keybindings, action) : undefined;
+      }}
       onRename={(tabId, current) => props.onRename(tabId, current)}
       onRefocus={() => props.onRefocus()}
       onTabDragStart={

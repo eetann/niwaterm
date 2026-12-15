@@ -223,10 +223,17 @@ describe("buildConfigSummary", () => {
     const summary = buildConfigSummary(
       input({
         customViews: [
-          { id: "notes", name: "Notes", url: "file:///home/user/notes.html", handlerNames: [] },
+          {
+            id: "notes",
+            name: "Notes",
+            icon: "N",
+            url: "file:///home/user/notes.html",
+            handlerNames: [],
+          },
           {
             id: "worktrees",
             name: "Worktrees",
+            icon: "W",
             url: "file:///home/user/worktrees.html",
             handlerNames: ["list", "open"],
           },

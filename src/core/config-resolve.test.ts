@@ -1395,9 +1395,17 @@ describe("resolveCustomViews", () => {
     expect(views[0]).toEqual({
       id: "docs",
       name: "Docs",
+      icon: "D",
       url: "https://example.com",
       handlerNames: [],
     });
+  });
+
+  test("iconを指定するとビュー切り替えのボタンにその文字を使い、空白は詰める", () => {
+    const { views } = resolveCustomViews({
+      customViews: [{ name: "Docs", icon: " 📚 ", url: "https://example.com" }],
+    });
+    expect(views[0]?.icon).toBe("📚");
   });
 
   test("pathとurlが両方指定されている場合はpathが優先される", () => {

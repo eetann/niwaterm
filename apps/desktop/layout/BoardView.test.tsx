@@ -231,3 +231,38 @@ test("名前の入力欄はキャンセルのボタンで変えずに閉じ、�
   expect(app.count("id:rename-tab-input")).toBe(0);
   expect(app.texts().some((t) => t.endsWith("-ok"))).toBe(true);
 });
+
+test("タブバー右端のボタンで、そのタイルを左右・上下に分割できる", async () => {
+  const app = await open("./fixtures/board.tsx", { width: 800, height: 600, platform: "windows" });
+  await app.wait(50);
+  await revealTabBar(app);
+  await app.press("id:tab-bar-split-vertical >> nth=0");
+  await app.wait(50);
+  expect(tabNames(app).length).toBe(3);
+  await revealTabBar(app);
+  await app.press("id:tab-bar-split-horizontal >> nth=0");
+  await app.wait(50);
+  expect(tabNames(app).length).toBe(4);
+});
+
+test("タブバー右端のズームボタンで、そのタイルだけを出し、もう一度押すと戻る", async () => {
+  const app = await open("./fixtures/board.tsx", { width: 800, height: 600, platform: "windows" });
+  await app.wait(50);
+  const [first, second] = tabNames(app);
+  if (!first || !second) throw new Error("タブが2つありません");
+  await revealTabBar(app, 1);
+  await app.press("id:tab-bar-zoom >> nth=1");
+  await app.wait(50);
+  expect(tabNames(app)).toEqual([second]);
+  await revealTabBar(app);
+  await app.press("id:tab-bar-zoom >> nth=0");
+  await app.wait(50);
+  expect(tabNames(app)).toEqual([first, second]);
+});
+
+test("端末のタブには種類のアイコンを出す", async () => {
+  const app = await open("./fixtures/board.tsx", { width: 800, height: 600, platform: "windows" });
+  await app.wait(50);
+  expect(app.count("id:tab-glyph")).toBe(2);
+  expect(app.count("id:tab-agent-working")).toBe(0);
+});

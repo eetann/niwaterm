@@ -917,7 +917,8 @@ export function resolveCustomViews(
     const preferredId = isNonEmptyString(user.id) ? slugifyViewId(user.id) : slugifyViewId(name);
     const id = uniqueViewId(preferredId === "" ? `custom-view-${index + 1}` : preferredId, usedIds);
     usedIds.add(id);
-    views.push({ id, name, url, handlerNames: Object.keys(handlers) });
+    const icon = isNonEmptyString(user.icon) ? user.icon.trim() : (Array.from(name)[0] ?? "?");
+    views.push({ id, name, icon, url, handlerNames: Object.keys(handlers) });
     handlersById[id] = handlers;
   }
   return { views, handlersById };

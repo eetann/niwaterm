@@ -178,7 +178,7 @@ test("サイドバーの境目はドラッグしている間も幅が追従し�
   expect(app.texts()).toContain("width:268");
 });
 
-test("ズーム中・起動時レイアウトに紐づけたBoardにはアイコンが付き、2つ目のワークスペースの上に区切り線が出る", async () => {
+test("ズーム中・起動時レイアウトに紐づけたBoardにはアイコンが付き、2つ目のワークスペースの上に区切りの余白が入る", async () => {
   const app = await open("./fixtures/sidebar-status.tsx", { width: 900, height: 600 });
   await app.wait(50);
   expect(app.count("id:sidebar-workspace")).toBe(2);

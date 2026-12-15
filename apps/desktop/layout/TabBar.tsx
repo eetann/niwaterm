@@ -1,15 +1,24 @@
 // タイルのタブバー。タブの切り替え・閉じる・右クリックメニュー（名前の変更・ズーム）と、
-// 新しいタブ（シェルの選択）を置く。
+// 新しいタブ（シェルの選択）、右端にタイルの分割・ズームを置く。
 
 import { AnimatedValue, type Point, signal, Text, View } from "nsh";
 import { ContextMenu, Menu, MenuItem } from "nsh/base";
-import type { ShellProfile } from "@niwaterm/config";
+import type { KeybindAction, ShellProfile } from "@niwaterm/config";
 import { resolveShellProfileCommand } from "../../../src/core/shell-profiles";
 import type { TabId, TileLeaf } from "../../../src/core/tile-layout";
 import { Hint, ICON_BUTTON_CLASS } from "../ui/hint";
 import { HintLabel } from "../ui/hint-mode";
-import { Bell, ChevronDown, Icon, Plus, X } from "../ui/icons";
-import type { AppState } from "./app-state";
+import {
+  Bell,
+  ChevronDown,
+  CircleQuestionMark,
+  Icon,
+  type IconPaths,
+  lucideIcon,
+  Plus,
+  X,
+} from "../ui/icons";
+import type { AppState, LayoutView } from "./app-state";
 
 export interface TabBarProps {
   app: AppState;
@@ -21,6 +30,8 @@ export interface TabBarProps {
   newTabShortcut?: () => string | undefined;
   /** 新しいブラウザタブを開くキー。タブの種類メニューの「ブラウザ」に添える */
   newBrowserTabShortcut?: () => string | undefined;
+  /** 右端のボタン（分割・ズーム）のツールチップに添えるキー */
+  shortcutFor?: (action: KeybindAction) => string | undefined;
   /** タブの名前を変える入力欄を開く */
   onRename(tabId: TabId, current: string): void;
   /** メニューを閉じた後などに、フォーカス中のタイルの端末へ入力を戻す */
@@ -32,6 +43,50 @@ export interface TabBarProps {
   onTabDragStart?(tabId: TabId, origin: Point, dx: AnimatedValue, dy: AnimatedValue): void;
   /** タブを離した。`translation`は押した位置からの移動量で、取り消したときはnull */
   onTabDragEnd?(tabId: TabId, translation: Point | null): void;
+}
+
+const TERMINAL = lucideIcon("terminal") ?? CircleQuestionMark;
+const GLOBE = lucideIcon("globe") ?? CircleQuestionMark;
+const COLUMNS_2 = lucideIcon("columns-2") ?? CircleQuestionMark;
+const ROWS_2 = lucideIcon("rows-2") ?? CircleQuestionMark;
+const MAXIMIZE_2 = lucideIcon("maximize-2") ?? CircleQuestionMark;
+const MINIMIZE_2 = lucideIcon("minimize-2") ?? CircleQuestionMark;
+
+/**
+ * タブで動いているエージェントの、点で知らせる状態。待機中（idle）は知らせることが無いので出さない。
+ * タブ変数はサイドバー用の一覧にしか載っていないので、アクティブなBoardのものを引く
+ */
+export function tabAgentDot(view: LayoutView, tabId: TabId): "working" | "blocked" | null {
+  const workspace = view.workspaces.find((w) => w.workspaceId === view.activeWorkspaceId);
+  const board = workspace?.boards.find((b) => b.boardId === workspace.activeBoardId);
+  const vars = board?.tabVars[tabId];
+  if (!vars?.["agent"]) return null;
+  const status = vars["agent_status"];
+  return status === "working" || status === "blocked" ? status : null;
+}
+
+/** タブ名の左の目印。エージェントが動いている間は状態色の点、それ以外は種類（端末・ブラウザ）のアイコン */
+function TabGlyph(props: { app: AppState; tabId: TabId; active: boolean }) {
+  const view = props.app.view;
+  const dot = () => tabAgentDot(view(), props.tabId);
+  const icon = (): IconPaths => (view().browserUrls[props.tabId] !== undefined ? GLOBE : TERMINAL);
+  return (
+    <View testID="tab-glyph" class="size-3 items-center justify-center">
+      <If when={dot()}>
+        {(status) => (
+          <View
+            testID={`tab-agent-${status()}`}
+            class={`size-1.5 rounded-full ${status() === "blocked" ? "bg-warning" : "bg-info"}`}
+          />
+        )}
+      </If>
+      <If when={dot() === null}>
+        {() => (
+          <Icon icon={icon()} color={props.active ? "foreground" : "muted-foreground"} size={12} />
+        )}
+      </If>
+    </View>
+  );
 }
 
 const MENU_CLASS = "min-w-40 rounded-md border border-border bg-popover p-1 shadow-md";
@@ -70,14 +125,15 @@ function TabItem(props: TabBarProps & { tabId: TabId }) {
       }}
       class={
         active()
-          ? "cursor-pointer flex-row items-center gap-1 pl-3 pr-1 bg-background border-t-2 border-primary"
-          : "cursor-pointer flex-row items-center gap-1 pl-3 pr-1"
+          ? "cursor-pointer h-5 flex-row items-center gap-1.5 rounded-sm bg-background pl-2 pr-0.5"
+          : "cursor-pointer h-5 flex-row items-center gap-1.5 rounded-sm pl-2 pr-0.5 hover:bg-accent"
       }
       onPress={() => {
         app.manager.switchTab(tile.id, tabId);
         if (app.manager.getFocusedTileId() !== tile.id) app.manager.focusTile(tile.id);
       }}
     >
+      <TabGlyph app={app} tabId={tabId} active={active()} />
       <If when={view().bellTabIds.includes(tabId)}>
         {() => <Icon icon={Bell} color="warning" size={12} />}
       </If>
@@ -115,8 +171,34 @@ function TabItem(props: TabBarProps & { tabId: TabId }) {
   );
 }
 
+/** タブバー右端のボタン */
+function BarButton(props: {
+  testID: string;
+  label: string;
+  icon: IconPaths;
+  shortcut?: string | undefined;
+  onPress: () => void;
+}) {
+  return (
+    <View
+      testID={props.testID}
+      class={`${ICON_BUTTON_CLASS} self-center`}
+      accessibilityLabel={props.label}
+      tooltip={<Hint label={props.label} shortcut={props.shortcut} />}
+      onPress={props.onPress}
+    >
+      <Icon icon={props.icon} color="muted-foreground" size={12} />
+    </View>
+  );
+}
+
 export function TabBar(props: TabBarProps) {
   const { app, tile } = props;
+  const zoomed = () => app.view().zoomedTileId === tile.id;
+  const split = (orientation: "vertical" | "horizontal") => {
+    app.manager.splitTile(tile.id, orientation);
+    props.onRefocus();
+  };
   const newTab = (shellProfileId?: string) => {
     const resolved = resolveShellProfileCommand(props.shellProfiles(), shellProfileId);
     if (!resolved.ok) {
@@ -127,7 +209,7 @@ export function TabBar(props: TabBarProps) {
     props.onRefocus();
   };
   return (
-    <View class="flex-row h-6 items-stretch bg-muted">
+    <View class="flex-row h-6 items-center gap-0.5 bg-muted px-0.5">
       <Each of={tile.tabIds}>{(tabId) => <TabItem {...props} tabId={tabId()} />}</Each>
       <View
         class={`${ICON_BUTTON_CLASS} self-center ml-1`}
@@ -176,6 +258,31 @@ export function TabBar(props: TabBarProps) {
           )}
         </If>
       </Menu>
+      <View class="flex-1" />
+      <BarButton
+        testID="tab-bar-split-vertical"
+        label="左右に分割"
+        icon={COLUMNS_2}
+        shortcut={props.shortcutFor?.("split-vertical")}
+        onPress={() => split("vertical")}
+      />
+      <BarButton
+        testID="tab-bar-split-horizontal"
+        label="上下に分割"
+        icon={ROWS_2}
+        shortcut={props.shortcutFor?.("split-horizontal")}
+        onPress={() => split("horizontal")}
+      />
+      <BarButton
+        testID="tab-bar-zoom"
+        label={zoomed() ? "ズームを解除" : "ズーム表示"}
+        icon={zoomed() ? MINIMIZE_2 : MAXIMIZE_2}
+        shortcut={props.shortcutFor?.("toggle-zoom")}
+        onPress={() => {
+          app.manager.toggleZoomTile(tile.id);
+          props.onRefocus();
+        }}
+      />
     </View>
   );
 }

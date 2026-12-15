@@ -674,7 +674,7 @@ describe("POST /new-tab", () => {
     const { mgr } = createTestWorkspaceManager();
     const tileId = (mgr.snapshot().workspace.board!.layout as TileLeaf).id;
     serve(mgr, () => [
-      { id: "notes", name: "Notes", url: "file:///tmp/notes.html", handlerNames: [] },
+      { id: "notes", name: "Notes", icon: "N", url: "file:///tmp/notes.html", handlerNames: [] },
     ]);
 
     const res = await request("/new-tab", {
@@ -710,8 +710,14 @@ describe("POST /new-tab", () => {
     const { mgr } = createTestWorkspaceManager();
     const tileId = (mgr.snapshot().workspace.board!.layout as TileLeaf).id;
     serve(mgr, () => [
-      { id: "notes", name: "Notes", url: "file:///tmp/notes.html", handlerNames: [] },
-      { id: "worktrees", name: "Worktrees", url: "file:///tmp/worktrees.html", handlerNames: [] },
+      { id: "notes", name: "Notes", icon: "N", url: "file:///tmp/notes.html", handlerNames: [] },
+      {
+        id: "worktrees",
+        name: "Worktrees",
+        icon: "W",
+        url: "file:///tmp/worktrees.html",
+        handlerNames: [],
+      },
     ]);
 
     const res = await request("/new-tab", {
@@ -732,7 +738,7 @@ describe("POST /new-tab", () => {
     const { mgr } = createTestWorkspaceManager();
     const tileId = (mgr.snapshot().workspace.board!.layout as TileLeaf).id;
     serve(mgr, () => [
-      { id: "notes", name: "Notes", url: "file:///tmp/notes.html", handlerNames: [] },
+      { id: "notes", name: "Notes", icon: "N", url: "file:///tmp/notes.html", handlerNames: [] },
     ]);
 
     const res = await request("/new-tab", {
@@ -748,7 +754,7 @@ describe("POST /new-tab", () => {
     const { mgr } = createTestWorkspaceManager();
     const tileId = (mgr.snapshot().workspace.board!.layout as TileLeaf).id;
     serve(mgr, () => [
-      { id: "notes", name: "Notes", url: "file:///tmp/notes.html", handlerNames: [] },
+      { id: "notes", name: "Notes", icon: "N", url: "file:///tmp/notes.html", handlerNames: [] },
     ]);
 
     const res = await request("/new-tab", {
@@ -764,7 +770,7 @@ describe("POST /new-tab", () => {
     const { mgr } = createTestWorkspaceManager();
     const tileId = (mgr.snapshot().workspace.board!.layout as TileLeaf).id;
     serve(mgr, () => [
-      { id: "notes", name: "Notes", url: "file:///tmp/notes.html", handlerNames: [] },
+      { id: "notes", name: "Notes", icon: "N", url: "file:///tmp/notes.html", handlerNames: [] },
     ]);
 
     const res = await request("/new-tab", {
@@ -904,7 +910,7 @@ describe("POST /new-tab", () => {
     const { mgr } = createTestWorkspaceManager();
     const tileId = (mgr.snapshot().workspace.board!.layout as TileLeaf).id;
     serve(mgr, () => [
-      { id: "notes", name: "Notes", url: "file:///tmp/notes.html", handlerNames: [] },
+      { id: "notes", name: "Notes", icon: "N", url: "file:///tmp/notes.html", handlerNames: [] },
     ]);
 
     const res = await request("/new-tab", {
@@ -2489,7 +2495,9 @@ describe("POST /notify", () => {
 });
 
 describe("POST /sidebar-view", () => {
-  const views = [{ id: "notes", name: "Notes", url: "file:///tmp/notes.html", handlerNames: [] }];
+  const views = [
+    { id: "notes", name: "Notes", icon: "N", url: "file:///tmp/notes.html", handlerNames: [] },
+  ];
 
   /** setSidebarViewはserveの最後の引数なので、間の既定値はundefinedで埋める */
   function createServerWith(requested: string[]) {

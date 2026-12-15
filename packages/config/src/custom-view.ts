@@ -26,6 +26,11 @@ export interface CustomViewConfig {
    */
   id?: string;
   name?: string;
+  /**
+   * サイドバーのビュー切り替えのボタンに出す文字。絵文字1つを想定する。
+   * 省略時はnameの1文字目
+   */
+  icon?: string;
   /** niwaterm.config.tsのあるディレクトリからの相対 or 絶対パス。file://として読み込む */
   path?: string;
   /** path未指定時に使う任意URL */
@@ -38,6 +43,8 @@ export interface ResolvedCustomViewConfig {
   /** 解決済みのid。全customViewで一意で、WORKSPACES_VIEW_IDとも衝突しない */
   id: string;
   name: string;
+  /** ビュー切り替えのボタンに出す文字。未指定ならnameの1文字目 */
+  icon: string;
   /** pathが指定されていればfile://に解決済みのURL */
   url: string;
   /**
