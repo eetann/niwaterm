@@ -67,6 +67,8 @@ export interface BoardRenderState {
   autoZoomTabIds: TabId[];
   /** ベルが鳴ったまま未読のタブ。タブバーの印に使う（サイドバーはtabVarsの"bell"を直接見る） */
   bellTabIds: TabId[];
+  /** プロセスが異常終了し、次のキー入力で閉じるのを待っているタブ */
+  exitedTabIds: TabId[];
 }
 
 /** 外部（popup.ts）からTerminalSessionを編入する際に渡すメタ情報。adoptTab参照 */
@@ -378,6 +380,7 @@ export function createBoard(opts: BoardOptions) {
       return;
     }
     exitedTabs.add(tabId);
+    markDirty();
     const reason = code === null ? "シグナルで終了" : `exit code ${code}`;
     sessions
       .get(tabId)
@@ -894,6 +897,7 @@ export function createBoard(opts: BoardOptions) {
       zoomedTileId,
       autoZoomTabIds: [...autoZoomTabIds],
       bellTabIds: [...tabVars].filter(([, vars]) => vars.get(BELL_TAB_VAR)).map(([tabId]) => tabId),
+      exitedTabIds: [...exitedTabs],
     };
   }
 

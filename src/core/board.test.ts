@@ -1813,6 +1813,7 @@ describe("シェルプロセス終了時の挙動(onExit経由)", () => {
 
     expect(allClosed).toBe(false);
     expect((ws.snapshot().layout as TileLeaf).tabIds).toEqual([tabId]);
+    expect(ws.snapshot().exitedTabIds).toEqual([tabId]);
     expect(created[0]?.notices.join("")).toContain("exit code 1");
   });
 

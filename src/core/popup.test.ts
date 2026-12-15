@@ -77,7 +77,7 @@ describe("popup holdOnExit", () => {
   test("指定するとcommandが終わっても開いたまま終了コードを出す", () => {
     const { popup, session } = openSpawnedPopup(true);
     session.exit(1);
-    expect(popup.snapshot()).not.toBeNull();
+    expect(popup.snapshot()?.exited).toBe(true);
     expect(session.notices.join("")).toContain("exit code 1");
   });
 
@@ -162,7 +162,13 @@ describe("popupのサイズ・表示", () => {
       createSession: fakeSessionFactory(handle),
     });
     popup.open({ width: 90, height: 60 }, { cols: 80, rows: 24 });
-    expect(popup.snapshot()).toEqual({ tabId: "tab-1", visible: true, width: 90, height: 60 });
+    expect(popup.snapshot()).toEqual({
+      tabId: "tab-1",
+      visible: true,
+      width: 90,
+      height: 60,
+      exited: false,
+    });
   });
 
   test("枠の移動・リサイズは、ウィンドウからはみ出さない値へ直す", () => {

@@ -25,6 +25,8 @@ export interface LayoutView {
   tabNames: Record<TabId, string>;
   /** ベルが鳴ったまま見ていないタブ */
   bellTabIds: TabId[];
+  /** プロセスが終わり、次のキー入力で閉じるのを待っているタブ。端末へは送らずアプリが受け取る */
+  exitedTabIds: TabId[];
   /** フォーカスしたらズームするタブ */
   autoZoomTabIds: TabId[];
   /** ブラウザタブ（カスタムビューを含む）の、開いたときのURL */
@@ -58,6 +60,7 @@ function toView(state: AppRenderState): LayoutView {
     zoomedTileId: board?.zoomedTileId ?? null,
     tabNames: board?.tabNames ?? {},
     bellTabIds: board?.bellTabIds ?? [],
+    exitedTabIds: board?.exitedTabIds ?? [],
     autoZoomTabIds: board?.autoZoomTabIds ?? [],
     popup: state.workspace.popup,
     browserUrls,
@@ -127,6 +130,7 @@ const EMPTY_VIEW: LayoutView = {
   zoomedTileId: null,
   tabNames: {},
   bellTabIds: [],
+  exitedTabIds: [],
   autoZoomTabIds: [],
   popup: null,
   browserUrls: {},

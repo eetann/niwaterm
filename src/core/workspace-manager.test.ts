@@ -2118,6 +2118,7 @@ describe("openPopup / closePopup / togglePopupVisibility / promotePopup", () => 
       height: undefined,
       x: undefined,
       y: undefined,
+      exited: false,
     });
     expect(mgr.openPopup()).toBeNull();
   });
@@ -2290,6 +2291,7 @@ describe("openPopup / closePopup / togglePopupVisibility / promotePopup", () => 
       height: undefined,
       x: undefined,
       y: undefined,
+      exited: false,
     });
   });
 
@@ -2318,6 +2320,7 @@ describe("openPopup / closePopup / togglePopupVisibility / promotePopup", () => 
       height: 50,
       x: undefined,
       y: undefined,
+      exited: false,
     });
   });
 

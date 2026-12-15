@@ -22,6 +22,8 @@ export interface PopupRenderState {
   /** ウィンドウ左上を原点とする表示位置（0〜100のパーセント）。未指定は中央 */
   x?: number;
   y?: number;
+  /** holdOnExitで開いたコマンドが終わり、次のキー入力で閉じるのを待っている */
+  exited: boolean;
 }
 
 export interface OpenPopupOptions {
@@ -166,6 +168,7 @@ export function createPopup(opts: PopupOptions) {
           return;
         }
         exited = true;
+        opts.onDirty();
         const reason = code === null ? "シグナルで終了" : `exit code ${code}`;
         session?.showNotice(`\r\n[終了しました (${reason})。何かキーを押すと閉じます]\r\n`);
       },
@@ -386,7 +389,7 @@ export function createPopup(opts: PopupOptions) {
   }
 
   function snapshot(): PopupRenderState | null {
-    return tabId ? { tabId, visible, width, height, x, y } : null;
+    return tabId ? { tabId, visible, width, height, x, y, exited } : null;
   }
 
   /** サイドバー一覧用の軽量な参照。非アクティブなWorkspaceでもポップアップの有無・表示状態を把握できるようにする */

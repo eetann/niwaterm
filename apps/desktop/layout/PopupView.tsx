@@ -160,6 +160,8 @@ function PopupBox(props: PopupViewProps & { popup: PopupRenderState }) {
   const tabId = popup.tabId;
   // セッションが起動したら（番号が変わったら）端末の部品を作り直す
   const sessionKey = computed(() => app.view().sessionIds[tabId] ?? 0);
+  // 端末はキーをPTYへ直接書くので、コマンドが終わった後はキーを止めてアプリへ回し、閉じさせる
+  const exited = () => app.view().popup?.exited === true;
   const scrolled = signal(false);
   const composing = signal("");
   const hoverMode = () => props.toolbarMode?.() === "hover";
@@ -218,10 +220,15 @@ function PopupBox(props: PopupViewProps & { popup: PopupRenderState }) {
                 lineHeight={props.lineHeight()}
                 fontFamily={props.fontFamily?.() ?? null}
                 focus={!props.refocusing()}
-                holdInput={props.holdInput() || inCopyMode(id()) || hintActive()}
+                holdInput={props.holdInput() || inCopyMode(id()) || hintActive() || exited()}
                 composeOutside={inCopyModeSearch(id())}
                 onCompositionChange={(e) => composing.set(e.text)}
-                onHeldKey={(e) => props.onHeldKey(e.text)}
+                onHeldKey={(e) => {
+                  // prefixの2打目待ち・コピーモード・ヒントのキーを先に通す
+                  if (exited() && !props.holdInput() && !inCopyMode(id()) && !hintActive()) {
+                    app.manager.handleInput(tabId, e.text ?? "");
+                  } else props.onHeldKey(e.text);
+                }}
                 onResize={(e) =>
                   app.manager.handleResize(tabId, e.cols, e.rows, e.cellWidth, e.cellHeight)
                 }

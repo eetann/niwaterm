@@ -171,6 +171,8 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
   // セッションが起動したら（番号が変わったら）端末の部品を作り直す
   const sessionKey = computed(() => app.view().sessionIds[tabId] ?? 0);
   const browserActive = () => app.view().browserUrls[tabId] !== undefined;
+  // 端末はキーをPTYへ直接書くので、終了したタブではキーを止めてアプリへ回し、タブを閉じさせる
+  const exited = () => app.view().exitedTabIds.includes(tabId);
   // 背面のタブは描かないが、PTYの起動を待っているものには前面のタブと同じ大きさを配って起動させる
   const applySize = (cols: number, rows: number, cellWidth: number, cellHeight: number) => {
     app.manager.handleResize(tabId, cols, rows, cellWidth, cellHeight);
@@ -268,10 +270,15 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
                       focused() && !props.refocusing() && !props.popupVisible() && !browserActive()
                     }
                     // コピーモード中は打った文字をシェルへ送らず、コピーモードのキーに回す
-                    holdInput={props.holdInput() || inCopyMode(id()) || hintActive()}
+                    holdInput={props.holdInput() || inCopyMode(id()) || hintActive() || exited()}
                     composeOutside={inCopyModeSearch(id())}
                     onCompositionChange={(e) => composing.set(e.text)}
-                    onHeldKey={(e) => props.onHeldKey(e.text)}
+                    onHeldKey={(e) => {
+                      // prefixの2打目待ち・コピーモード・ヒントのキーを先に通す
+                      if (exited() && !props.holdInput() && !inCopyMode(id()) && !hintActive()) {
+                        app.manager.handleInput(tabId, e.text ?? "");
+                      } else props.onHeldKey(e.text);
+                    }}
                     onResize={(e) => resize(e.cols, e.rows, e.cellWidth, e.cellHeight)}
                     onFocus={() => {
                       if (app.manager.getFocusedTileId() !== tile.id)
