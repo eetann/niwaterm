@@ -415,7 +415,7 @@ done
 # 起動するのはビルド成果物に焼き込まれたコードのため）ので、同期とビルドまでこのタスクで行う。
 # 起動は含めない（タスクバーから起動する運用を前提にしているため。win:buildのコメントも参照）。
 [tasks."daily:merge-dev"]
-description = "daily側(mainブランチ)でdevブランチの変更をff-onlyで取り込み、依存関係とvendorを入れ直し、ビルドまで済ませる（起動はしない）"
+description = "daily側(mainブランチ)でdevブランチの変更をff-onlyで取り込み、依存関係とvendorを入れ直し、Electrobun版のビルドとnsh版のパッケージまで済ませる（起動はしない）"
 run = '''
 current_branch=$(git branch --show-current)
 if [ "$current_branch" != "main" ]; then
@@ -441,6 +441,8 @@ if grep -qi microsoft /proc/version 2>/dev/null; then
 else
   bun x electrobun build --env=dev
 fi
+# nsh版は起動中のdailyのまま入れ替えられる。新しい版は次にdailyを起動し直したときに使われる
+mise run nsh:package
 '''
 
 # niwaterm CLIのリンク。ワークツリーごとに別名で共存させる。

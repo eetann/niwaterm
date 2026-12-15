@@ -169,12 +169,10 @@ Copy-Item -Recurse $env:APPDATA\niwaterm-daily.electrobun-backup $env:APPDATA\ni
 
 ### 更新する
 
-mainへ変更を取り込んだら、Electrobun版とnsh版を別々にビルドする。`daily:merge-dev`がビルドするのはElectrobun版だけ。
+main側で`mise run daily:merge-dev`を流すと、devの取り込みからElectrobun版のビルド（`win:build`）とnsh版のパッケージ（`nsh:package`）まで済む。nsh版だけ作り直すときはmain側で`mise run nsh:package`。
 
-- Electrobun版: `mise run daily:merge-dev`（または`win:sync` → `win:build`）
-- nsh版: main側で`mise run nsh:package`。dailyを起動したまま、dailyのタブの中から流してよい。新しい版は次にdailyを起動し直したときに使われる
-
-Electrobun版は、更新するdailyのタブの中から実行すると自分ごと止めてしまう。wipのタブかWindows Terminalから実行するか、もう片方のdailyへ切り替えてからそのタブで実行する。
+- nsh版のdailyは起動したまま、dailyのタブの中から流してよい。新しい版は次にdailyを起動し直したときに使われる
+- Electrobun版のdailyは、更新するdailyのタブの中から実行すると自分ごと止めてしまう。wipのタブかWindows Terminalから実行するか、もう片方のdailyへ切り替えてからそのタブで実行する。
 
 ### 起動中のパッケージを入れ替える（Windows）
 
