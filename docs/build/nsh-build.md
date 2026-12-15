@@ -58,7 +58,7 @@ curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.9.0 sh
 | --- | --- |
 | `mise run nsh:start` | 開発モード（`nsh run`）で起動する。TSXの変更はホットリロード、Rustの変更は再ビルドして再起動 |
 | `mise run nsh:stop` | Windowsで起動中のnsh版を止める（このワークツリーのものだけ）。macOSは`nsh:start`をCtrl+Cで止める |
-| `mise run nsh:package` | リリースパッケージを作る。出力は`apps/desktop/.nsh/out/`（Windowsは`<アプリ名>\<アプリ名>.exe`、macOSは`<アプリ名>.app`） |
+| `mise run nsh:package` | リリースパッケージを作る。出力は`apps/desktop/.nsh/out/`（Windowsは`<アプリ名>\<アプリ名>.exe`、macOSは`<アプリ名>.app`）。Windowsでは起動中のまま流してよい（下の「起動中のパッケージを入れ替える」） |
 | `mise run nsh:test [ファイル名の一部]` | `bun test`・`nsh test`・nsh版のパッケージへのE2Eをまとめて流す |
 | `mise run nsh:test --no-e2e` | E2Eを飛ばす |
 | `mise run nsh:lint` | Rust拡張を`cargo fmt --check`・`cargo clippy -D warnings`で検査する。clippyはWSLならWindows側のcargoで回す |
@@ -172,9 +172,21 @@ Copy-Item -Recurse $env:APPDATA\niwaterm-daily.electrobun-backup $env:APPDATA\ni
 mainへ変更を取り込んだら、Electrobun版とnsh版を別々にビルドする。`daily:merge-dev`がビルドするのはElectrobun版だけ。
 
 - Electrobun版: `mise run daily:merge-dev`（または`win:sync` → `win:build`）
-- nsh版: main側で`mise run nsh:stop` → `mise run nsh:package`。起動中のexeはロックされて上書きできないので、先に止める
+- nsh版: main側で`mise run nsh:package`。dailyを起動したまま、dailyのタブの中から流してよい。新しい版は次にdailyを起動し直したときに使われる
 
-どちらも、更新するdailyのタブの中から実行すると自分ごと止めてしまう。wipのタブかWindows Terminalから実行するか、もう片方のdailyへ切り替えてからそのタブで実行する。
+Electrobun版は、更新するdailyのタブの中から実行すると自分ごと止めてしまう。wipのタブかWindows Terminalから実行するか、もう片方のdailyへ切り替えてからそのタブで実行する。
+
+### 起動中のパッケージを入れ替える（Windows）
+
+Windowsでは起動中のexe・DLLを上書きも削除もできないが、名前は変えられる。`nsh:package`はこれを使って、起動中でもパッケージを入れ替える。
+
+1. 作業用の`apps/desktop/.nsh/staging/`へパッケージする（`nsh package --out`）。nshは出力先のフォルダを丸ごと消してから作るので、起動中のフォルダへ直接は出せない
+2. `scripts/install-nsh-package.ps1`が、ファイルを1つずつ`.nsh/out/<アプリ名>/`へ写す。消せないファイル（起動中のexe・`ghostty-vt.dll`・`conpty.dll`・`OpenConsole.exe`）は`<名前>.old`へ名前を変えてどかしてから置く
+3. 動いている版はそのまま動き続け、次に起動したときに新しい版になる。どかした`.old`は次に入れ替えるときに消す（古い版がまだ動いていれば残す）
+
+- 入れ替えてから再起動するまでの間、動いている古い版は新しい`niwaterm-config/`を読む（設定のホットリロード）。設定の型やAPIを変えた版を入れたら、早めに起動し直す
+- 起動中に入れ替えたフォルダから`.iss`でインストーラを作ると、`.old`も拾われる。インストーラを作るときは止めてから入れ替え直す
+- 再起動するまでの間に新しく開くシェルは、読み込み済みの古い`conpty.dll`から入れ替えた後の`OpenConsole.exe`を起動する。ConPTYの版を上げたら早めに起動し直す
 
 ## nshのバージョンを上げる
 
@@ -190,6 +202,6 @@ mainへ変更を取り込んだら、Electrobun版とnsh版を別々にビルド
 ## ハマりどころ
 
 - **一時ウィンドウ（`window new`）の中身は、OSのウィンドウが出てから描く**。nshは開く途中で中身をメインウィンドウの大きさで一度並べるので、先に描くとターミナルがその大きさでPTYを起動・リサイズしてしまう（macOSで起きる）。`App.tsx`は`WindowRef.state()`が埋まるまで`BoardView`を出さない
-- **Windowsでは起動中のexeがロックされる**。起動したままRustを直したり`nsh:package`したりすると書き込めずに失敗するので、先に`mise run nsh:stop`で止める
+- **Windowsでは起動中のexeがロックされる**。`nsh:start`で起動したままRustを直すと（`nsh:lint`・`cargo test`の同期でも）、`nsh run`が作り直そうとして書き込めずに失敗し、画面が真っ白になる。`mise run nsh:stop` → `nsh:start`で戻る。`nsh:package`は起動中のまま流してよい（「起動中のパッケージを入れ替える」）
 - **`win:sync`は`target/`・`.nsh/`を同期から外している**。Windows側のビルド成果物なので、`rsync --delete`で消すと毎回nshとRustの全体を再ビルドすることになる（初回は数分かかる）
 - **`ext/`の`Cargo.lock`はWindows側で書き換わる**。`win:sync`はWSL→Windowsの一方向なので、`nsh:test`・`nsh:package`の最後にWindows側のlockをWSL側へ取り戻している（`nsh:pull-lock`）。`nsh:start`だけで依存を変えたときは`mise run nsh:pull-lock`を手で叩く。なお、このlockが固定するのはクレート単体のビルド（`cargo test`）の依存で、アプリ本体はnshが`.nsh/rust/`に生成するワークスペースのlockで別に解決される

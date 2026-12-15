@@ -606,7 +606,9 @@ else
 fi
 '''
 
-# Windows実機で起動中のexeはロックされて上書きできないため、パッケージ前にnsh:stopで止めておく
+# Windows実機では起動中のexeを上書きできないので、作業用の.nsh/staging/へパッケージしてから、
+# 起動中のファイルを.oldへどかして.nsh/out/へ入れ替える（scripts/install-nsh-package.ps1）。
+# 起動中のまま流してよく、新しい版は次に起動したときに使われる
 [tasks."nsh:package"]
 description = "nsh版のリリースパッケージを作る（mainはdaily、それ以外はwip。WSLならWindows実機へ同期してWindows向け、macOSならmacOS向け）。出力はapps/desktop/.nsh/out/"
 run = '''
@@ -616,14 +618,14 @@ if grep -qi microsoft /proc/version 2>/dev/null; then
   mise run win:sync
   WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
   STATUS=0
-  powershell.exe -NoProfile -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); \$env:NIWATERM_APP_NAME='$APP_NAME'; cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME\apps\desktop; cmd /c 'nsh package --target windows $ARGS 2>&1'; exit \$LASTEXITCODE" || STATUS=$?
+  powershell.exe -NoProfile -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); \$env:NIWATERM_APP_NAME='$APP_NAME'; cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME\apps\desktop; cmd /c 'nsh package --target windows --out .nsh/staging $ARGS 2>&1'; exit \$LASTEXITCODE" || STATUS=$?
   mise run nsh:pull-lock
   mise run nsh:pull-types
   [ "$STATUS" = 0 ] || exit $STATUS
   # Rust拡張が実行時に読み込むlibghostty-vtと、同梱するConPTY（ADR 0009）を実行ファイルの隣へ置く。
   # Rust拡張はまず実行ファイルの隣を探す。nshが作るzipには入らないが、インストーラ（.iss）は
   # このフォルダを丸ごと拾う
-  OUT="$NIWATERM_WIN_WORKTREES_ROOT/$WORKTREE_NAME/apps/desktop/.nsh/out/$APP_NAME"
+  OUT="$NIWATERM_WIN_WORKTREES_ROOT/$WORKTREE_NAME/apps/desktop/.nsh/staging/$APP_NAME"
   VENDOR="$NIWATERM_WIN_WORKTREES_ROOT/$WORKTREE_NAME/vendor/libghostty/bin"
   if [ ! -f "$VENDOR/ghostty-vt.dll" ]; then
     echo "ghostty-vt.dllがありません。先に mise run build:vendor:win を実行してください" >&2
@@ -658,6 +660,10 @@ cp -RL .config-types-build/. "$CONFIG_TYPES/"
 # （codesign --verifyが落ちる）。nshと同じアドホック署名で掛け直す
 if [ "$(uname)" = "Darwin" ]; then
   codesign --force --sign - --preserve-metadata=entitlements,requirements,flags,runtime "apps/desktop/.nsh/out/$APP_NAME.app"
+fi
+# 起動中でも入れ替えられるよう、作業用のフォルダから出力先へ移す。zipと.issも出力先へ写す
+if grep -qi microsoft /proc/version 2>/dev/null; then
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$d = \$env:USERPROFILE + '\niwaterm-worktrees\\$WORKTREE_NAME\apps\desktop\.nsh'; & (\$env:USERPROFILE + '\niwaterm-worktrees\\$WORKTREE_NAME\scripts\install-nsh-package.ps1') -From (\$d + '\staging\\$APP_NAME') -To (\$d + '\out\\$APP_NAME'); Copy-Item -Force (\$d + '\staging\\$APP_NAME.*') (\$d + '\out\')" || exit $?
 fi
 '''
 
