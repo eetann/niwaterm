@@ -156,7 +156,6 @@ fi
 # 起動中のelectrobun devプロセスは同じファイルを共有ロックで掴み続ける。ホーム配下の
 # ユーザー単位のパスなのでproject_rootを分けても競合し、後発の起動が無期限にブロックされる。
 # HUTCH_HOME自体をアプリ名別に分けて回避する
-# （詳細: docs/known-issues/hutch-electrobun-release-lock-blocks-concurrent-dev.md）
 APP_NAME="${NIWATERM_APP_NAME:-niwaterm-wip}"
 # wip専用の設定ディレクトリはwip起動時にだけ渡す。dailyへ渡ると普段遣いのインスタンスが
 # 検証用の設定で起動してしまう

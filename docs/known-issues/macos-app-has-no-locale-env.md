@@ -38,7 +38,3 @@ mkdir -p /tmp/jp && touch /tmp/jp/日本語.txt
 script -q /dev/null env -u LANG -u LC_ALL -u LC_CTYPE ls /tmp/jp   #=> ?????????.txt
 script -q /dev/null env -u LC_ALL -u LC_CTYPE LANG=ja_JP.UTF-8 ls /tmp/jp   #=> 日本語.txt
 ```
-
-## 関連
-
-- [pbcopy/pbpasteのロケール問題](./macos-pbcopy-needs-utf8-locale.md) — 同じ原因でクリップボードが化ける

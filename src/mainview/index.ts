@@ -2367,7 +2367,6 @@ function ensureBrowserTabContent(tabId: TabId, tileContentEl: HTMLDivElement, ur
   const handleDomReady = () => {
     browserDomReadyByTabId.set(tabId, true);
     // 生成直後にネイティブ側がまだ受け取れずに捨てた矩形を送り直す
-    // （docs/known-issues/electrobun-webview-loses-resize-sent-before-ready.md）
     webviewEl.syncDimensions(true);
     if (tabCustomViewId) {
       injectCustomViewBridge(webviewEl, tabCustomViewId);
@@ -2376,8 +2375,7 @@ function ensureBrowserTabContent(tabId: TabId, tileContentEl: HTMLDivElement, ur
   webviewEl.on("dom-ready", handleDomReady);
   attachBrowserKeyForward(webviewEl);
   // 初回ロードのドキュメントにElectrobunのpreload（イベントブリッジ）が入らないことがあり、
-  // そうなるとdom-ready等のページ発のイベントが届かず、読み込み中のまま扱われ続ける
-  // （詳細: docs/known-issues/electrobun-webview-first-document-misses-preload.md）。
+  // そうなるとdom-ready等のページ発のイベントが届かず、読み込み中のまま扱われ続ける。
   // 初回のdid-navigateからしばらくdom-readyが来なければ読み込み状態を問い合わせ、
   // 返事が無ければブリッジが無いと見なして1回だけ読み込み直す
   const checkInitialLoad = () => {
@@ -2593,7 +2591,6 @@ function htmlOverlayOpen(): boolean {
 /**
  * オーバーレイの開閉に合わせて、webview（ブラウザタブ・サイドバーのcustomView）を出し入れする。
  * 隠すだけではマウスイベントを奪い続けるためpassthroughも併用する
- * （docs/known-issues/electrobun-hidden-webview-still-eats-mouse-events.md）
  */
 function updateWebviewOverlayVisibility(): void {
   const suppressed = htmlOverlayOpen();
@@ -2611,7 +2608,6 @@ function updateWebviewOverlayVisibility(): void {
  * toggleHiddenも併せて呼ぶ必要がある。
  * さらにtoggleHiddenだけでは描画が消えてもマウスイベントは奪われたままで、背面に来た
  * ターミナルがクリック・ホバーに反応しなくなるため、togglePassthroughも併せて呼ぶ
- * （docs/known-issues/electrobun-hidden-webview-still-eats-mouse-events.md）。
  */
 function setTabVisible(tabId: TabId, visible: boolean): void {
   const tabContentEl = tabContentElByTabId.get(tabId);
@@ -2880,8 +2876,7 @@ function renderTileTabBar(tileId: TileId): void {
 // 1行分の高さをターミナルへ譲り、タイル上端へマウスが入っている間だけ重ねて出す。
 // タブが2つ以上あるタイルは識別のためにタブバーが常に要るので対象外。
 // ブラウザタブも対象外にする: ネイティブのオーバーレイ(OOPIF)がHTMLより手前に描かれるため
-// 重ねても見えず、マウスイベントも奪われてホバーを拾えない
-// （docs/known-issues/electrobun-hidden-webview-still-eats-mouse-events.md）。
+// 重ねても見えず、マウスイベントも奪われてホバーを拾えない。
 
 /** そのタイルのタブバーを重ね置きにするか決め、.overlayを付け外しする */
 /** タブバーを重ね置き（高さを取らない）にするか。画面に出ていないBoardの実測でも同じ判定を使う */
@@ -3614,8 +3609,7 @@ function setSidebarView(viewId: string): void {
 /**
  * 表示中のビューのOOPIFだけを見せ、残りは隠したうえでマウスイベントも通す。
  * サイドバーごと閉じている間はどのビューも出さない（OOPIFはCSSの管轄外なので、
- * サイドバーをdisplay:noneにしてもネイティブ側のオーバーレイは残り続ける。
- * docs/known-issues/electrobun-hidden-webview-still-eats-mouse-events.md）
+ * サイドバーをdisplay:noneにしてもネイティブ側のオーバーレイは残り続ける）
  */
 function updateCustomViewPanelVisibility(): void {
   for (const [viewId, panel] of customViewPanelById) {
@@ -4644,7 +4638,7 @@ function collectHintTargets(): HintTarget[] {
     const tileId = leaf.id;
     const tileEl = tileElByTileId.get(tileId);
     // ブラウザタブを表示中のタイルはネイティブのオーバーレイ(OOPIF)がHTMLより手前に描かれるため、
-    // タイル中央へ置いたラベルが見えない（docs/known-issues/electrobun-hidden-webview-still-eats-mouse-events.md）。
+    // タイル中央へ置いたラベルが見えない。
     // タブバーはオーバーレイ表示にならない＝ラベルを重ねられるので、タブ側のラベルで代替する
     const browserActive = browserElByTabId.has(leaf.activeTabId);
     if (tileEl && !browserActive) {
@@ -5139,7 +5133,6 @@ let imeFocusRecoveryScheduled = false;
  * 各UIの閉じ処理でもimeElへ戻しているが、対象が変わらないときの早期returnやRadixの
  * フォーカス復帰との前後関係で取りこぼすことがある。取りこぼすとASCIIだけ打てて日本語入力が
  * できない状態が残り続けるため、最後の砦としてここで一元的に拾い直す。
- * 詳細: docs/known-issues/chromium-disables-ime-when-focus-leaves-textarea.md
  */
 function recoverImeFocus(): void {
   const selection = window.getSelection();
@@ -5611,7 +5604,7 @@ window.addEventListener("blur", () => {
 // documentレベルで委譲し、タイル・popup両方のターミナル出力内リンクをまとめて扱う。
 // 開く判断はclickではなくmouseupで行う: WebView2はOSC 8の<a>上でのctrl+クリックを
 // 「新しいウィンドウで開く」操作として自前で処理し、clickイベントをDOMへ配らない
-// （mousedown/mouseupは届く）。詳細: docs/known-issues/webview2-swallows-ctrl-click-on-anchor.md
+// （mousedown/mouseupは届く）
 document.addEventListener("mouseup", (e) => {
   const link = pressedLink;
   pressedLink = null;
@@ -5755,7 +5748,6 @@ sendMessage("windowFocusChanged", { focused: document.hasFocus() });
 // 一定時間bunからの応答が無ければソケットを閉じ、Electroviewが持つプロセス内の
 // フォールバック経路(__electrobunHostBridge = WebView2のhostObject)へ逃がす。単独起動なら
 // 応答が即座に来てこのタイマーは空振りするため、通常経路の性能には影響しない。
-// 詳細: docs/known-issues/electrobun-rpc-socket-port-collision-on-windows.md
 const HOST_RPC_FALLBACK_TIMEOUT_MS = 1500;
 setTimeout(() => {
   if (hostRpcReplyReceived) return;

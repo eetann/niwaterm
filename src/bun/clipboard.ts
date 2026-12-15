@@ -16,7 +16,6 @@ const isWindows = process.platform === "win32";
  * 非ASCIIが化けるか、変換できずクリップボードが空になる。.appから起動したniwatermは
  * ロケール変数を持たないので明示する。他のロケール変数より優先されるLC_ALLを使い、
  * ユーザー環境側の設定に左右されないようにする
- * （詳細: docs/known-issues/macos-pbcopy-needs-utf8-locale.md）
  */
 const macClipboardEnv = { ...process.env, LC_ALL: "en_US.UTF-8" };
 

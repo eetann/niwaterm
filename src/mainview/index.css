@@ -317,7 +317,6 @@ html.has-status-bar {
  * ただしこのpointer-events:noneが効くのは<electrobun-webview>という軽量DOM要素まで。
  * 実体のネイティブオーバーレイ(OOPIF)はCSSの管轄外で、toggleHidden()で見えなくしても
  * マウスイベントだけは奪い続けるため、JS側でtogglePassthrough()も併用する必要がある
- * （docs/known-issues/electrobun-hidden-webview-still-eats-mouse-events.md）
  */
 #sidebar-body {
   position: relative;

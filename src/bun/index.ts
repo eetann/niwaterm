@@ -482,7 +482,6 @@ const views = new Map<WindowId, WindowView>();
  * Electroviewを作るため、そこで処理されたrenderは後ろで宣言されたconst（hoverButtons等）に
  * 触れてReferenceErrorで途中終了し、タブのResizeObserverが付かないままPTYが2x2で起動する。
  * readyのハンドラがrender・config等を一式送り直すので、それまでの分は捨ててよい
- * （詳細: docs/known-issues/electroview-processes-early-messages-during-module-init.md）
  */
 function rpcSendOf(windowId: WindowId): any {
   const view = views.get(windowId);
@@ -574,7 +573,6 @@ function dropSentKittyImages(view: WindowView, snap: AppRenderState): void {
  * ここでは結果が前回と変わったときだけ送る。
  * ブラウザタブ・customViewタブを外すのは、OOPIFがHTMLより手前に描かれて重ねても見えず、
  * マウスイベントも奪われてホバーを拾えないため
- * （docs/known-issues/electrobun-hidden-webview-still-eats-mouse-events.md）
  */
 function sendHoverButtonTabs(view: WindowView, snap: AppRenderState): void {
   const board = snap.workspace.boards.find((entry) => entry.active);
@@ -1935,7 +1933,7 @@ function focusWebviewOnce(windowId: WindowId): void {
   if (!view || view.webviewFocused) return;
   view.webviewFocused = true;
   // WindowsではactivateWindow（ネイティブのactivateWindow）がwebviewのOSキーボードフォーカスを
-  // 壊し、物理クリックまでキー入力が一切届かなくなる（docs/known-issues/windows-popup-activatewindow-focus-loss.md）。
+  // 壊し、物理クリックまでキー入力が一切届かなくなる。
   // 加えてウィンドウ生成時点ではWebView2のコントローラがまだ無く、生成時のactivateではweb contentへ
   // フォーカスが渡らない。showWindow(activate:true)ならネイティブ側がFocusActiveView()＝
   // MoveFocus(PROGRAMMATIC)まで行うため、webviewの準備ができたready受信時に一度だけ呼ぶ

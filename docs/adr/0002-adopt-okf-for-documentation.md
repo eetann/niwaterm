@@ -134,7 +134,7 @@ docs/
     0001-....md
     0002-....md
   known-issues/  # Known Issue。既知の不具合の原因調査・対処記録
-    windows-pty-dispose-use-after-free.md
+    windows-spawn-console-window-steals-focus.md
   brand/      # Brand Guide。ロゴの元データとブランドの決まりごと
     brand-guide.md
     logo.svg

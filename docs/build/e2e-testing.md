@@ -46,7 +46,7 @@ $env:NIWA_E2E_WSL_DISTRO = "NixOS"; bun e2e/run.ts windows
 - `NIWATERM_CONFIG_DIR` — 設定ディレクトリ。ハーネスが`niwaterm.config.ts`を書く
 - CLI側は`NIWATERM_SOCKET`で上のソケットを指す。起動元から`NIWATERM_*`は引き継がない（niwatermのタブ内から流しても、常用中のインスタンスへ繋がらないように）
 
-electrobun devを経由せずlauncherを直接起動するのは、Hutchのグローバルなビルドロックで常用中のインスタンスとぶつかるため（[Hutchのロックの件](/known-issues/hutch-electrobun-release-lock-blocks-concurrent-dev.md)）。止めるときは起動したPIDから子孫ごと止める。プロセス名や実行パスで探すと、同じビルドで動いている手元のwipまで巻き込む。
+electrobun devを経由せずlauncherを直接起動するのは、Hutchのグローバルなビルドロックで常用中のインスタンスとぶつかるため（[macOSの手順](./macos-build.md)の「3. 起動する」）。止めるときは起動したPIDから子孫ごと止める。プロセス名や実行パスで探すと、同じビルドで動いている手元のwipまで巻き込む。
 
 別実装をこのテストに載せるには、上の2つの環境変数（`NIWATERM_STATE_DIR`・`NIWATERM_CONFIG_DIR`）を同じ意味で受け付ければよい。
 

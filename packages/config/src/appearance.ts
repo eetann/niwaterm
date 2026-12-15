@@ -91,7 +91,7 @@ export interface AppearanceConfig {
   /**
    * タブが1つだけのタイルでタブバーに1行分の高さを常時割くかどうか。
    * ブラウザタブだけのタイルは"auto"でも常時表示のまま（ネイティブのwebviewはHTMLより手前に
-   * 描かれるため重ねられない。docs/known-issues/electrobun-hidden-webview-still-eats-mouse-events.md）
+   * 描かれるため重ねられない）
    */
   tabBar?: TabBarMode;
   /**

@@ -11,7 +11,6 @@ export default {
 	app: {
 		// stable/canaryチャンネルは配布用インストーラ作成が目的でビルド後すぐ直接実行できる
 		// appバンドルを作らないため採用していない
-		// （詳細: docs/known-issues/windows-stable-build-not-directly-runnable.md）
 		name: appName,
 		// identifierをアプリ名ごとに分離する。Electrobunネイティブ層はWindowsのWebView2用
 		// UserDataFolderを`%LOCALAPPDATA%/<identifier>/<channel>/WebView2`という式のみで
@@ -69,7 +68,6 @@ export default {
 		// Windowsのdevビルドはlauncherが子のbun.exeをコンソール付きで起動するため、
 		// Explorer(タスクバーのショートカット等)から起動するとWindows Terminalのウィンドウが開き、
 		// それを閉じるとniwatermごと終了してしまう。bun.exeをGUI subsystemへ書き換えて抑止する
-		// (詳細: docs/known-issues/windows-taskbar-launch-opens-windows-terminal.md)
 		postBuild: "scripts/patch-win-bun-subsystem.ts",
 	},
 } satisfies ElectrobunConfig;

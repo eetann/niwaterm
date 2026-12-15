@@ -28,7 +28,7 @@ export interface ImeFocusState {
  *
  * Chromiumは編集可能要素にフォーカスが無いとOSのIMEを無効にするため、bodyやボタンへ
  * フォーカスが移ったままだと、documentレベルのkeydownで拾うASCIIは打てるのに日本語入力だけが
- * できない状態になる。詳細: docs/known-issues/chromium-disables-ime-when-focus-leaves-textarea.md
+ * できない状態になる
  */
 export function shouldRecoverImeFocus(state: ImeFocusState): boolean {
   // 他アプリやブラウザタブ（HTMLの外に重なるネイティブwebview）がキーボードフォーカスを

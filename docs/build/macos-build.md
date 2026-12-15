@@ -114,7 +114,6 @@ mise run start
 `niwaterm-wip`）、あわせて`HUTCH_HOME`を`$HOME/.hutch-daily` / `$HOME/.hutch-wip`へ分ける。
 Hutchのelectrobunリリースロックがユーザーのホーム配下でグローバルなため、これを分けないと
 **wipとdailyの同時起動ができない**（後発のビルドが無期限にスタックする）。
-機序と一次証拠: docs/known-issues/hutch-electrobun-release-lock-blocks-concurrent-dev.md
 
 新しい`HUTCH_HOME`は初回にelectrobun・cottontail・bunツールチェーンのダウンロードが走る
 （約171MB）。`cp -R ~/.hutch ~/.hutch-wip`のように既存ストアをコピーすれば省ける。
@@ -130,8 +129,7 @@ niwaterm自体の開発中は上記のdevビルド（appフォルダ名`niwaterm
 
 普段遣い用も**devチャンネルのままアプリ名だけ`NIWATERM_APP_NAME`環境変数で変える**方式を採る
 （stable/canaryチャンネルは配布用インストーラ作成が目的でビルド後すぐ直接実行できるappバンドルを
-作らないため採用していない。詳細: [Windowsのstable/canaryビルドはそのまま直接実行できる展開済みappバンドルを作らない](/known-issues/windows-stable-build-not-directly-runnable.md)、
-macOSでも同じ設計上の制約が該当する）。設定ファイル・IPCソケットはアプリ名別に分離されている
+作らないため採用していない。Windows・macOSとも同じ）。設定ファイル・IPCソケットはアプリ名別に分離されている
 （`src/bun/app-paths.ts`参照）ため、devビルドと同時に起動しても干渉しない。
 
 普段遣い用は`main`ブランチ（メインワークツリー）側で`mise run start`する。`start`タスクが

@@ -243,8 +243,7 @@ niwaterm自体の開発中は上記の開発中ビルドwip（`electrobun dev`�
 
 普段遣い用も**devチャンネルのままアプリ名だけ`NIWATERM_APP_NAME`環境変数で変える**方式を採る。
 stable/canaryチャンネルは配布用インストーラ(self-extractor)作成が目的で、ビルド後すぐ直接実行
-できる展開済みappバンドルを作らない設計になっているため採用していない
-（詳細: [Windowsのstable/canaryビルドはそのまま直接実行できる展開済みappバンドルを作らない](/known-issues/windows-stable-build-not-directly-runnable.md)）。
+できる展開済みappバンドルを作らない設計になっているため採用していない。
 
 設定ファイル・IPCソケット・WSLブリッジポートはアプリ名別に分離されている
 （`src/bun/app-paths.ts`・`src/bun/ipc-server.ts`参照）ため、wipビルドと同時に起動しても干渉しない。
@@ -281,8 +280,6 @@ vendorの同期に続けて、`win:sync` → `win:build`でWindows側の同期�
 > 別のHutchプロセスの起動処理が完全にブロックされる（実機で確認済み。`--watch`の有無は無関係）。
 > 先発側を止めた瞬間に後発側は即座に前進するため、デッドロックではなく
 > 「先発が生きている間だけ後発を待たせる」直列化。
-> 機序と一次証拠: docs/known-issues/hutch-electrobun-release-lock-blocks-concurrent-dev.md
->
 > **対策**: `mise run start` / `win:start`は`HUTCH_HOME`を`$HOME/.hutch-wip` /
 > `$HOME/.hutch-daily`へ自動的に分けるため、通常はそのまま同時起動できる（ホットリロードも
 > 維持される）。新しい`HUTCH_HOME`は初回にダウンロードが走るので、
@@ -356,8 +353,7 @@ electrobunはビルドの度に`buildFolder`配下を丸ごと作り直すため
 > `launcher.exe`ではなく子の`bun.exe`のため、引数なしの`bun.exe`がピン留めされ、起動しても
 > 一瞬ウィンドウが見えて消えるだけになる。また、`bun.exe`のPE Subsystemを書き換えていないビルドは
 > Explorerから起動するとWindows Terminalのウィンドウが一緒に開き、それを閉じるとniwatermごと終了する
-> （`scripts/patch-win-bun-subsystem.ts`をpostBuildフックで適用済み。詳細:
-> [タスクバーからdev/dailyビルドを起動するとWindows Terminalが開き、閉じるとniwatermごと終了する](/known-issues/windows-taskbar-launch-opens-windows-terminal.md)）。
+> （`scripts/patch-win-bun-subsystem.ts`をpostBuildフックで適用済み）。
 
 ### `browser-screenshot` が動かない（Bun本体の既知issue）
 
@@ -503,9 +499,8 @@ WSL判定に該当しない限りTCPブリッジ側は使われない。
 | `niwa ping`等のCLIコマンドが応答なしでハングする                        | niwaterm自体の問題ではなく検証時の起動方法が原因のことが多い。`Start-Process`で起動する場合は`-NoNewWindow`を付ける（付けないとIPCサーバーへの接続がハングする現象を確認した）                                                                                                                                                                                                       |
 | WSLディストロのタブ内で`niwa`が`command not found`                      | WSLディストロには別途`bun link`が要る（「6-1. WSLディストロ内でも別途CLIセットアップが要る」参照）。Windows側リポジトリでのlinkとは独立                                                                                                                                                                                                                                              |
 | WSLディストロのタブ内で`niwa ping`等が「アプリが起動していない可能性があります」「接続できませんでした」等で失敗する | 「6-2. WSL→WindowsはTCPブリッジ経由で接続する」参照。Windows側アプリが古くTCPブリッジ非対応、ブリッジのポートがbindできずlistenしていない、のいずれか。アプリ起動ログの`[bun] wsl bridge listening on ...`の有無で切り分ける（[WSLミラーモードでTCPブリッジがlistenできず、CLIが繋がらない](/known-issues/wsl-mirrored-mode-breaks-tcp-bridge.md)参照） |
-| `send-keys`等でPTYへ書き込んだ直後にniwatermアプリ自体が`Segmentation fault`でクラッシュする | [Windows実機: PTY終了直後のdispose()でuse-after-freeクラッシュ](/known-issues/windows-pty-dispose-use-after-free.md)参照                                                                                                                                                                                                                                          |
-| タスクバーにピン留めしたアイコンから起動できない（ウィンドウが一瞬見えて消える） | ピン留め対象が`launcher.exe`ではなく`bun.exe`になっている。[タスクバーからdev/dailyビルドを起動するとWindows Terminalが開き、閉じるとniwatermごと終了する](/known-issues/windows-taskbar-launch-opens-windows-terminal.md)参照 |
-| Explorerから起動するとWindows Terminalも開き、閉じるとniwatermも終了する | devビルドのlauncherが`bun.exe`をコンソール付きで起動するため。postBuildフック(`scripts/patch-win-bun-subsystem.ts`)適用後のビルドで解消する。[同上](/known-issues/windows-taskbar-launch-opens-windows-terminal.md) |
+| タスクバーにピン留めしたアイコンから起動できない（ウィンドウが一瞬見えて消える） | ピン留め対象が`launcher.exe`ではなく`bun.exe`になっている。「タスクバーから起動する」の手順でショートカットを作り直す |
+| Explorerから起動するとWindows Terminalも開き、閉じるとniwatermも終了する | devビルドのlauncherが`bun.exe`をコンソール付きで起動するため。postBuildフック(`scripts/patch-win-bun-subsystem.ts`)適用後のビルドで解消する |
 
 ## 既知の差異・制約
 
@@ -518,8 +513,6 @@ WSL判定に該当しない限りTCPブリッジ側は使われない。
 - ConPTYは子プロセスの出力より前に短いVT初期化シーケンス（`\x1b[?9001h\x1b[?1004h...`）を出力する
 - Windowsにはプロセスグループもシグナルも無いため、macOSで行っているSIGINT/SIGWINCHの補完送出は行わない
   （ConPTY側がCtrl+Cとサイズ変更を子へ伝える）
-- PTY終了直後にniwatermアプリがクラッシュすることがある既知の不具合について:
-  [Windows実機: PTY終了直後のdispose()でuse-after-freeクラッシュ](/known-issues/windows-pty-dispose-use-after-free.md)参照
 
 ### キーバインドの既定値
 

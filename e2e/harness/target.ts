@@ -15,7 +15,6 @@ function mainBundlePath(launcher: string): string {
  * 起動する実行ファイル。NIWA_E2E_LAUNCHERがあればそれを使う（nsh版など別実装を流すときの口）。
  * 無ければElectrobun版のwipビルドのlauncherを探す。electrobun devを経由しないのは、Hutchの
  * グローバルなビルドロックで常用中のインスタンスの起動・ビルドとぶつかるため
- * （docs/known-issues/hutch-electrobun-release-lock-blocks-concurrent-dev.md）
  *
  * 出力先はビルド時にNIWATERM_APP_NAMEを渡したか（electrobun.config.tsのbuildFolder）で変わり、
  * 両方に成果物が残っていることがあるため、新しいほうを使う

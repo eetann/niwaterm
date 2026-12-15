@@ -34,7 +34,7 @@ nsh版で試したところ繋ぐことには成功しても`SetForegroundWindow
 ウィンドウへ移る。`niwa tab focus`・ポップアップの昇格・通知のクリックは、どれもこの`activateWindow`を通る。
 
 - 前面化した後は、ウィンドウをクリックしなくてもキー入力が端末へ届く。Electrobun版のように前面化で
-  キーボードフォーカスが壊れること（[Windows実機: activateWindow()でpopup表示直後にキー入力が届かなくなる](./windows-popup-activatewindow-focus-loss.md)）は無い。nsh版の端末はWebView2ではないため
+  キーボードフォーカスが壊れることは無い。nsh版の端末はWebView2ではないため
 - 合成したAltの押し下げは前面にいたアプリへ、離しはniwatermへ届く
 - nshを上げたら、`focus()`だけで前面へ出るようになっていないかを確かめ、出るならこの回避策を外す
 

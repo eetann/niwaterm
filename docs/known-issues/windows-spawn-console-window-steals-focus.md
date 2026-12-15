@@ -16,7 +16,7 @@ Windows実機で、ペースト（`paste-clipboard`）や`niwa.shell.run`を使�
 
 **niwaterm本体のプロセス（`bun.exe`）はコンソールを持たない。**
 タスクバー・Explorerからの起動でWindows Terminalが開くのを避けるため、`bun.exe`のPE Subsystemを
-`WINDOWS_GUI`へ書き換えている（[タスクバーからdev/dailyビルドを起動するとWindows Terminalが開く](/known-issues/windows-taskbar-launch-opens-windows-terminal.md)）。
+`WINDOWS_GUI`へ書き換えている。
 GUI subsystemの実行ファイルにはローダーがコンソールを自動割り当てしないため、
 ターミナル以外から起動したniwatermはコンソールを一切持たない状態で動く。
 
@@ -65,7 +65,4 @@ Bun.spawn(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps], {
 
 ## 関連
 
-- [タスクバーからdev/dailyビルドを起動するとWindows Terminalが開き、閉じるとniwatermごと終了する](/known-issues/windows-taskbar-launch-opens-windows-terminal.md) — `bun.exe`をGUI subsystemへ書き換えている経緯
-- [activateWindow()でpopup表示直後にキー入力が届かなくなる](/known-issues/windows-popup-activatewindow-focus-loss.md) — 同じくWindows実機でフォーカスを失う別原因の症状
-- [Electrobunのデスクトップ通知がシェルに登録されない](/known-issues/windows-shell-notifyicon-not-registered.md) — `windows-notification.ts`がPowerShellを起動している理由
 - [Windowsでのビルド・実行手順](/build/windows-build.md)

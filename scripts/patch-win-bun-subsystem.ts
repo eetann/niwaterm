@@ -13,7 +13,6 @@
 // bun.exeをGUI subsystemにするとコンソールの自動割り当て自体が起きなくなる。
 // 親がコンソールを持つ場合（`mise run start`経由）は標準出力をそのまま継承するため、
 // 開発時のログ出力は失われない（Windows実機で確認済み）。
-// 詳細: docs/known-issues/windows-taskbar-launch-opens-windows-terminal.md
 import { Glob } from "bun";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
