@@ -355,7 +355,7 @@ description = "Windows実機でniwatermのdevビルドのみ行う（起動は�
 run = '''
 WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
 # 単体で叩かれても対象を取り違えないよう、win:stop:mineと同じくブランチから判定する
-# （daily:merge-dev等から呼ばれた場合はそちらが解決したNIWATERM_APP_NAMEを優先する）
+# （呼び出し元が解決したNIWATERM_APP_NAMEがあればそれを優先する）
 if [ -n "$NIWATERM_APP_NAME" ]; then
   APP_NAME="$NIWATERM_APP_NAME"
 elif [ "$(git branch --show-current)" = "main" ]; then
@@ -370,7 +370,7 @@ HUTCH_SUFFIX="${APP_NAME#niwaterm-}"
 RUNNING=$(powershell.exe -NoProfile -Command "@(Get-CimInstance Win32_Process | Where-Object { \$_.ExecutablePath -like '*$APP_NAME-dev\*' }).Count" | tr -d '\r')
 if [ "${RUNNING:-0}" != "0" ]; then
   echo "$APP_NAME が起動中のためビルドできません（成果物フォルダを作り直す際にファイルがロックされる）。終了してから再実行してください: mise run win:stop:mine" >&2
-  echo "なお、このタスクを$APP_NAMEのタブ内から実行していると自分ごと巻き込むので、別インスタンス（wip側のタブ等）かWindows Terminalから実行すること。daily:merge-dev経由なら再実行しても安全（マージ・同期は冪等）" >&2
+  echo "なお、このタスクを$APP_NAMEのタブ内から実行していると自分ごと巻き込むので、別インスタンス（wip側のタブ等）かWindows Terminalから実行すること" >&2
   exit 1
 fi
 # HUTCH_HOMEを分ける理由はstartタスクのコメント参照（WSL側のexportは伝わらないため明示的に渡す）
@@ -412,10 +412,10 @@ done
 # vendor/はgitignore対象（worktree作成時は.gtrconfigのpostCreateフックでmainからコピーされる）
 # なので、devで検証済みのビルド成果物をここでmain側にもコピーして反映する。
 # 取り込みだけではタスクバーのショートカットから起動するdailyに反映されない（ショートカットが
-# 起動するのはビルド成果物に焼き込まれたコードのため）ので、同期とビルドまでこのタスクで行う。
-# 起動は含めない（タスクバーから起動する運用を前提にしているため。win:buildのコメントも参照）。
+# 起動するのはパッケージ）ので、nsh版のパッケージまでこのタスクで行う。
+# 起動は含めない（タスクバーから起動する運用を前提にしているため）。
 [tasks."daily:merge-dev"]
-description = "daily側(mainブランチ)でdevブランチの変更をff-onlyで取り込み、依存関係とvendorを入れ直し、Electrobun版のビルドとnsh版のパッケージまで済ませる（起動はしない）"
+description = "daily側(mainブランチ)でdevブランチの変更をff-onlyで取り込み、依存関係とvendorを入れ直し、nsh版のパッケージまで済ませる（起動はしない）"
 run = '''
 current_branch=$(git branch --show-current)
 if [ "$current_branch" != "main" ]; then
@@ -431,15 +431,6 @@ elif [ -d "$DEV_WORKTREE/vendor" ]; then
   rm -rf vendor
   cp -r "$DEV_WORKTREE/vendor" vendor
   echo "vendorを$DEV_WORKTREEから同期しました"
-fi
-# ここから先はstartタスクから起動（win:start / electrobun dev）だけを除いた内容
-export NIWATERM_APP_NAME=niwaterm-daily
-export HUTCH_HOME="$HOME/.hutch-daily"
-if grep -qi microsoft /proc/version 2>/dev/null; then
-  mise run win:sync
-  mise run win:build
-else
-  bun x electrobun build --env=dev
 fi
 # nsh版は起動中のdailyのまま入れ替えられる。新しい版は次にdailyを起動し直したときに使われる
 mise run nsh:package

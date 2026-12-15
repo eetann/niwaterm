@@ -269,8 +269,8 @@ WSLから同期・起動する場合は、mainブランチ側のディレクト�
 ディレクトリ名は自動解決する）、停止は現在のブランチに対応する方だけなら`mise run win:stop:mine`、
 両方まとめてなら`win:stop`。dev側の変更をdaily側へ取り込むには、mainブランチ側で
 `mise run daily:merge-dev`（`main`ブランチであることを確認した上でff-onlyマージ + `bun install` +
-vendorの同期に続けて、`win:sync` → `win:build`でWindows側の同期とビルドまで行う。起動は含めないので、
-そのままタスクバーのショートカットから起動すれば反映されている）。
+vendorの同期に続けて、nsh版のパッケージ（`nsh:package`）まで行う。Electrobun版はビルドしないので、
+Electrobun版のdailyを更新するときは`win:sync` → `win:build`を手で流す）。
 
 > **project_root分離だけでは`electrobun dev`（`mise run start`）の同時起動はできない。** Hutchは
 > `<hutch_home>/releases/electrobun/<version>/<platform>.lock`という**ユーザーのホーム配下で
@@ -341,13 +341,11 @@ $lnk.Save()
 
 ショートカットが実行するのは`Resources/app`へ焼き込まれたアプリコードなので、WSL側のソースを
 `win:sync`しただけでは反映されない。**タスクバー起動側を最新にするにはビルドが必要**。dev側の変更を
-取り込むなら`mise run daily:merge-dev`（マージから同期・ビルドまで行い、起動はしない）、main側で
-直接いじった場合は`mise run win:sync` → `mise run win:build`（`electrobun build --env=dev`を起動なしで実行する）。
+取り込んだ後、またはmain側で直接いじった場合は`mise run win:sync` → `mise run win:build`（`electrobun build --env=dev`を起動なしで実行する）。
 electrobunはビルドの度に`buildFolder`配下を丸ごと作り直すため、**対象アプリの起動中はビルドできない**
 （ファイルがロックされEACCESになる）。`win:build`は起動中を検出したら中断するので、先にウィンドウを
 閉じるか`mise run win:stop:mine`してから実行する。daily自身のタブから実行すると自分ごと止めることに
-なるので、wip側のタブやWindows Terminalから実行するのが楽（`daily:merge-dev`はマージ・同期とも冪等なので
-やり直しても安全）。
+なるので、wip側のタブやWindows Terminalから実行するのが楽。
 
 > **起動中のウィンドウを右クリックしてピン留めしてはいけない。** アプリのウィンドウを所有しているのは
 > `launcher.exe`ではなく子の`bun.exe`のため、引数なしの`bun.exe`がピン留めされ、起動しても
@@ -414,8 +412,8 @@ WSL側のソースを直接指すので、`niwa-dev`はワークツリーを更�
 WSL側の設定ディレクトリ（`~/.config/niwaterm`）の補完用型定義（`.niwaterm-types/`）は、アプリの起動時には
 更新されない（アプリが同期するのはWindows側の設定ディレクトリだけ）。WSL側で`niwa init` / `niwa-dev init`を
 実行すると、そのワークツリーの`.config-types-build/`からコピーされる。`.config-types-build/`はWindows側の
-ビルド（preBuild）で生成されるもので、`win:start`（`mise run start`）と`win:build`（`daily:merge-dev`）が
-ビルド後に`win:pull-config-types`でWSL側へ取り戻している。niwatermを更新して設定ファイルで型エラーが
+ビルド（preBuild）で生成されるもので、`win:start`（`mise run start`）と`win:build`が
+ビルド後に`win:pull-config-types`でWSL側へ取り戻している（nsh版の`nsh:package`はWSL側で作る）。niwatermを更新して設定ファイルで型エラーが
 出たら、取り込み・ビルドのあとに`niwa init`を実行し直す。
 
 ### 6-2. WSL→WindowsはTCPブリッジ経由で接続する
