@@ -1745,7 +1745,7 @@ export function createIpcHandler(deps: IpcHandlerDeps): IpcHandler {
 
   // ブラウザタブの現在URLをheadless WebView（Bun.WebView）で別途開き直してスクリーンショットを取得する。
   // 表示中タブとは別インスタンスのため「今見えている状態そのもの」ではなく
-  // 「同じURLを新規に開いた場合の見た目」になる点に注意（詳細: src/bun/browser-screenshot.ts）
+  // 「同じURLを新規に開いた場合の見た目」になる点に注意（詳細: packages/cli/src/capture-url.ts）
   app.get("/browser-screenshot", async (c) => {
     const tabId = c.req.query["tabId"];
     if (!tabId) return c.json({ ok: false, error: "expected ?tabId=<tabId>" }, 400);
@@ -1895,7 +1895,7 @@ export function createIpcHandler(deps: IpcHandlerDeps): IpcHandler {
   });
 
   // OSのデスクトップ通知を出す（config内のniwa.notifyと同じ実体）。クリックしてもniwatermへの
-  // フォーカス移動は行わない（現時点ではElectrobun側にクリック検知の仕組みが無いための制約）
+  // フォーカス移動は行わない（通知のクリックを検知する仕組みが無いための制約）
   app.post("/notify", (c) => {
     const body = readJsonBody(c);
     if (body === undefined) return c.json({ ok: false, error: "invalid JSON body" }, 400);

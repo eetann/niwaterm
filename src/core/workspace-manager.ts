@@ -54,7 +54,7 @@ export interface AppRenderState {
   /** サイドバー描画用。全ワークスペースのレイアウト骨格（PTY内容は含まない、listWorkspaces()と同一データ） */
   workspaces: WorkspaceListEntry[];
   /**
-   * 全ワークスペースの、PTY未起動のタブを持つBoard。画面に出ていないタブはmainviewが
+   * 全ワークスペースの、PTY未起動のタブを持つBoard。画面に出ていないタブは画面側が
    * 見えない場所で実測してresizeを送り、表示前にPTYを起動させる
    */
   pendingSpawnLayouts: PendingSpawnLayout[];

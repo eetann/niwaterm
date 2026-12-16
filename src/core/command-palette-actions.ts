@@ -1,7 +1,7 @@
 // コマンドパレットに表示するアクション一覧。KEYBIND_ACTIONS（command-palette自体は除く）を
 // ラベル・アイコン・カテゴリと対応付ける。実行はtile-keybindings.tsのactionToTileCommand→
 // 各アプリのコマンド処理へ委譲するため、ここでは表示情報のみを持つ。アイコンはlucideの名前で持ち、
-// Electrobun版はsrc/mainview/command-palette-actions.ts、nsh版はapps/desktop/ui/icons.tsxで部品に直す。
+// 部品への変換はapps/desktop/ui/icons.tsxが行う。
 //
 // 検索対象（CommandItemのvalue）は英語ラベル(labelEn)にしている。IME切り替えなしで
 // 検索できるようにするための意図的な選択で、日本語ラベル(label)は補助として小さく表示するのみ。

@@ -1,13 +1,13 @@
 //! 設定ファイルをエディタで書くための型定義（`scripts/build-config-types.ts`が作る）を、
-//! 設定ディレクトリの`.niwaterm-types/`へ同期する。形式はElectrobun版の`src/bun/config-module.ts`と同じで、
-//! `niwa init`が作る設定ファイルは`/// <reference path>`でこれを読む。
+//! 設定ディレクトリの`.niwaterm-types/`へ同期する。CLIの`niwa init`も
+//! 同じ形式で同期し、`niwa init`が作る設定ファイルは`/// <reference path>`でこれを読む。
 
 use std::io;
 use std::path::{Path, PathBuf};
 
 /// 設定ディレクトリの下の同期先
 const TYPES_DIR_NAME: &str = ".niwaterm-types";
-/// パッケージに同梱する型定義のフォルダ（`mise run nsh:package`が置く）
+/// パッケージに同梱する型定義のフォルダ（`mise run package`が置く）
 const PACKAGED_DIR_NAME: &str = "niwaterm-config-types";
 /// 中身のハッシュ。一致すれば同期しない
 const STAMP_FILE_NAME: &str = "stamp";

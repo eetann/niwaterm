@@ -75,8 +75,8 @@ export interface CreateNiwaApiDeps {
    */
   getDefaultShell: () => string | undefined;
   /**
-   * OSのデスクトップ通知を出す。niwa-api.tsはElectrobunに直接依存しない設計のため
-   * （テストでモックしやすくするため）、実体（Utils.showNotification）は呼び出し元が注入する
+   * OSのデスクトップ通知を出す。src/core/はアプリの実装に依存しない設計のため
+   * （テストでモックしやすくするため）、実体は呼び出し元が注入する
    */
   sendNotification: (opts: NiwaNotifyOptions) => void;
   /**
@@ -85,8 +85,7 @@ export interface CreateNiwaApiDeps {
    */
   reloadConfig: () => Promise<void>;
   /**
-   * URLをOS既定のブラウザで開く。sendNotificationと同じくElectrobun依存（Utils.openExternal）を
-   * 避けるため実体は呼び出し元が注入する
+   * URLをOS既定のブラウザで開く。sendNotificationと同じく実体は呼び出し元が注入する
    */
   openLinkExternal: (url: string) => void;
   /** link.openの解決済みの値。ホットリロードでの変化を反映するため、呼び出し毎に評価する */
@@ -97,7 +96,7 @@ export interface CreateNiwaApiDeps {
    * 省略時は常にfalse（該当なし）
    */
   openCommandTemplate?: (id: string) => boolean;
-  /** niwa.uiのダイアログ・トーストを出す実体。省略時（Electrobun版）は何も出さない */
+  /** niwa.uiのダイアログ・トーストを出す実体。省略時（テストなど）は何も出さない */
   ui?: NiwaUiHost;
 }
 

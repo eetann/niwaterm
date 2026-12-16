@@ -30,7 +30,7 @@ lint_ts() {
 		echo "$out" >&2
 		case "$out" in
 		*".nsh/tsconfig.json"*)
-			echo "nsh版の型定義が無い。WSLなら mise run nsh:pull-types でWindows側から取り戻す" >&2
+			echo "apps/desktop/の型定義が無い。WSLなら mise run win:pull-types でWindows側から取り戻す" >&2
 			;;
 		esac
 		exit 2

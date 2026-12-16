@@ -1,5 +1,5 @@
-// プロジェクトローカル設定（<projectRoot>/.niwaterm/config.ts）の解決。探し方はElectrobun版の
-// src/bun/project-config.tsと同じで、Board内のタブのcwdからは推測しない:
+// プロジェクトローカル設定（<projectRoot>/.niwaterm/config.ts）の解決。Board内のタブの
+// cwdからは推測しない:
 //
 //   1. CLIから（layout apply等）… 実行したディレクトリから上向きに.niwaterm/を探し、無ければ
 //      gitのメインワークツリー側も見る

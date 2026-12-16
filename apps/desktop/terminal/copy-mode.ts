@@ -1,6 +1,5 @@
 // セッション1つのvi風コピーモード。状態と移動はコアのcopy-mode.tsの純粋関数が持ち、ここは
-// 「行の文字を用意する」「ビューポートを追従させる」「カーソルと選択をRust側に描かせる」を担う
-// （Electrobun版のsrc/bun/terminal-session.tsと同じ分け方）。
+// 「行の文字を用意する」「ビューポートを追従させる」「カーソルと選択をRust側に描かせる」を担う。
 
 import type { TermSession } from "niwaterm-native";
 import {

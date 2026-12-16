@@ -27,7 +27,7 @@ export function fileUrlOf(path: string): string {
 
 /**
  * 設定の値（CSSのbackground-image値か画像ファイルのパス）の描き方。noneや空ならnull。
- * Electrobun版と同じく、CSSの関数形式でない値は画像ファイルのパスとみなす
+ * CSSの関数形式でない値は画像ファイルのパスとみなす
  */
 export function backgroundLayerOf(value: string): BackgroundLayer | null {
   const trimmed = value.trim();

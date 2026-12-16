@@ -1,6 +1,5 @@
 // 設定の`appearance`から、nshのテーマ（shadcn/uiのトークン）を作る。UIの配色はターミナルの
 // 地と文字色・`appearance.ui`から派生させ、サイドバーやメニューもターミナルと揃える。
-// 派生の式はElectrobun版のsrc/mainview/index.cssの`:root`と同じ。
 
 import type { Theme } from "nsh";
 import type { ResolvedAppearanceConfig } from "../../../packages/config/src/appearance";

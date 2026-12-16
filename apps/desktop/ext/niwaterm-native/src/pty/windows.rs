@@ -1,7 +1,6 @@
 //! WindowsのPTY。同梱した新しいConPTY（conpty.dll＋OpenConsole.exe）で疑似コンソールを作る（ADR 0009）。
 //! OS標準のConPTYは子の出力を描き直して流すため、OSC 133の位置ずれやAPC（kittyの画像）の欠落が起きる。
-//! conpty.dllはこのプロセスへ直接読み込む。Electrobun版が中継exe（src/native/conptyrelay.c）を挟むのは、
-//! Bun Worker内でネイティブのスレッドからのコールバックが発火しないことがあるためで、Rustには当てはまらない
+//! conpty.dllはこのプロセスへ直接読み込む（ADR 0009の中継exeは要らない）
 
 use super::{EventSink, PtyCommand, PtySize, Spawned, finish, spawn_reader};
 use std::ffi::{OsStr, c_void};
@@ -63,7 +62,7 @@ pub fn conpty_source() -> io::Result<ConptySource> {
 }
 
 /// conpty.dll・OpenConsole.exeを探す場所。パッケージ版は実行ファイルの隣に置く。
-/// 開発中（`nsh run`・`cargo test`）は`mise run build:native`が取得するvendor/を見る
+/// 開発中（`nsh run`・`cargo test`）は`mise run fetch:conpty`が取得するvendor/を見る
 fn bundled_dir_candidates() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(dir) = std::env::current_exe()

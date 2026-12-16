@@ -1,8 +1,7 @@
 //! libghostty-vtのターミナルエミュレータ。PTYの出力を流し込み、描画用の画面（`Frame`）を
 //! `RenderState`のAPIで読み出す。
 //!
-//! - libghostty-vtは`vendor/libghostty/`にビルドしたものを実行時に読み込む（`ffi`）。
-//!   Electrobun版と同じvendor（scripts/patch-ghostty-formatter.tsのパッチ込み）を使う
+//! - libghostty-vtは`vendor/libghostty/`にビルドしたものを実行時に読み込む（`ffi`）
 //! - 端末で起きたこと（PTYへの応答・ベル・タイトル・OSC 7・OSC 52・OSC 133・同期出力）は、
 //!   `Terminal::new`へ渡したコールバックへ`Event`で届く。コールバックは`write`の中から
 //!   同期的に呼ばれるので、重い処理はせずに送り先へ渡すだけにする

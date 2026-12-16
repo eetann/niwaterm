@@ -1,6 +1,5 @@
 // URLのページをheadlessのBun.WebView（Bun 1.3.12以降、macOSはWKWebView）で開いてPNGにする。
-// アプリ側で撮れないとき（nsh版）に、`browser screenshot`がアプリの代わりに撮る。
-// アプリのElectrobun版（src/bun/browser-screenshot.ts）と同じやり方・同じ大きさにそろえる。
+// アプリはブラウザタブを撮れないので、`browser screenshot`がアプリの代わりに撮る。
 
 const NAVIGATE_TIMEOUT_MS = 15000;
 const VIEWPORT_WIDTH = 1280;

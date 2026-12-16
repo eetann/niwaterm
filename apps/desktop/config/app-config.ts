@@ -1,5 +1,5 @@
 // 設定ファイルを読み、コアのresolveConfigで解決した結果を配る。読み込みと変更検知は
-// user-config.ts（設定VM）、解決の中身はElectrobun版と同じsrc/core/config-resolve.ts。
+// user-config.ts（設定VM）、解決の中身はsrc/core/config-resolve.ts。
 
 import type { NiwaNotifyOptions, ShellProfile } from "@niwaterm/config";
 import { Clipboard, computed, openUrl, signal } from "nsh";

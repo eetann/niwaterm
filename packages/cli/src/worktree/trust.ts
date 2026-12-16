@@ -24,7 +24,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 
-/** プロジェクトルート直下に置く設定ディレクトリ名（src/bun/project-config.tsと同じ値） */
+/** プロジェクトルート直下に置く設定ディレクトリ名（apps/desktop/config/project-config.tsと同じ値） */
 export const PROJECT_CONFIG_DIR_NAME = ".niwaterm";
 
 /**

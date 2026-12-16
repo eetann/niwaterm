@@ -98,7 +98,7 @@ const MENU = lucideIcon("menu") ?? ELLIPSIS;
 
 /**
  * "floating"の取っ手の中身。handle.iconはlucideのアイコン名で、名前でなければ文字として出す。
- * 既定値（DEFAULT_HOVER_HANDLE_ICON）はElectrobun版のHTML向けの文字なので、同じ形のアイコンに置き換える
+ * 既定値（DEFAULT_HOVER_HANDLE_ICON）は文字なので、同じ形のアイコンに置き換える
  */
 function FloatingHandleIcon(props: { icon: string }) {
   const named = props.icon === DEFAULT_HOVER_HANDLE_ICON ? MENU : lucideIcon(props.icon);

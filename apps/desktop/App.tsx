@@ -55,14 +55,13 @@ const focusedWindows = new Set<string>(["main"]);
 /** 開いているOSウィンドウ。キーはWindowManagerのウィンドウid */
 const windowRefs = new Map<string, WindowRef>();
 
-/** コマンドテンプレートの前回入力値の保存先（状態ディレクトリ。Electrobun版と同じファイル） */
+/** コマンドテンプレートの前回入力値の保存先（状態ディレクトリ） */
 const REMEMBERED_VALUES_FILE = "command-template-values.json";
 
 /** UIと端末の配色を設定の`appearance`へ追従させる */
 function useAppTheme(config: AppConfig): void {
   effect(() => {
     const { foreground, background, cursor, ansiColors, ui } = config.resolved().appearance;
-    // 選択と検索の一致はElectrobun版のコピーモードと同じ役割色で塗る
     setTerminalColors({
       foreground,
       background,
@@ -84,7 +83,7 @@ function useAppTheme(config: AppConfig): void {
 }
 
 /**
- * 一時ウィンドウを開く大きさ。Electrobun版と同じく、主ディスプレイの作業領域に対する割合で決める。
+ * 一時ウィンドウを開く大きさ。主ディスプレイの作業領域に対する割合で決める。
  * 指定しないとnshの既定の大きさ（macOSでは480x360）で開き、ターミナルとしては狭すぎる
  */
 function newWindowSize(): { width: number; height: number } {

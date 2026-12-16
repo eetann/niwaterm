@@ -1,5 +1,4 @@
-// コマンドパレットに並べる項目を組み立てる。並び・文言はElectrobun版の
-// src/mainview/react/command-palette.tsxと揃える（アクションの定義は共有のsrc/core/command-palette-actions.ts）。
+// コマンドパレットに並べる項目を組み立てる（アクションの定義はsrc/core/command-palette-actions.ts）。
 
 import type {
   KeybindAction,

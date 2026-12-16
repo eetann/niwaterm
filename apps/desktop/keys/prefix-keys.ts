@@ -1,5 +1,5 @@
 // 設定のキーバインド（tmux風のprefixと2打目、prefix無しの直接ショートカット）をnshのキーへ割り当てる。
-// Electrobun版のcreateKeybindResolverと同じ振る舞いを、キーを打つたびに表を引く代わりに
+// コアのcreateKeybindResolverと同じ振る舞いを、キーを打つたびに表を引く代わりに
 // 「今効くキーだけを割り当てる」形で作る。nshは割り当てたキーしか知らせないため。
 //
 // - prefixを押すと2打目の表を割り当て、端末へは何も送らない（打った文字はペインが`holdInput`で止める）

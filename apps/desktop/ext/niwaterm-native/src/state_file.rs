@@ -1,5 +1,5 @@
-//! 状態ディレクトリ（`paths::state_dir`）のファイルの読み書き。workspaces.jsonなど、
-//! Electrobun版と同じ場所・同じ形式のファイルを扱う。nshのファイルAPIはアプリの領域の外へ
+//! 状態ディレクトリ（`paths::state_dir`）のファイルの読み書き。workspaces.jsonなどを扱う。
+//! nshのファイルAPIはアプリの領域の外へ
 //! 書けないため、Rust側で読み書きする。
 
 use std::path::{Path, PathBuf};

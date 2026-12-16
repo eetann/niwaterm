@@ -1,5 +1,5 @@
-//! 設定ディレクトリ・状態ディレクトリの解決。Electrobun版のsrc/bun/app-paths.ts・src/bun/config.tsと、
-//! CLIのpackages/cli/src/ipc-client.ts・config-dir.tsに同じ規則があり、変えるときは全部揃える
+//! 設定ディレクトリ・状態ディレクトリの解決。CLIのpackages/cli/src/ipc-client.ts・config-dir.tsに
+//! 同じ規則があり、変えるときは全部揃える
 
 use std::path::{Path, PathBuf};
 
@@ -52,7 +52,7 @@ pub fn socket_path(state_dir: &Path) -> PathBuf {
     state_dir.join("niwaterm.sock")
 }
 
-// 相対パスはアプリのcwd基準になり予測しづらいが、Electrobun版のresolve()に合わせて受け付ける
+// 相対パスはアプリのcwd基準になり予測しづらいが、CLI（config-dir.tsのresolve()）に合わせて受け付ける
 fn absolute(dir: &str) -> PathBuf {
     std::path::absolute(dir).unwrap_or_else(|_| PathBuf::from(dir))
 }

@@ -127,7 +127,7 @@ export interface NiwaUiDialogBridge {
 
 export type NiwaUiApiWithBridge = NiwaUiApi & { __dialog: NiwaUiDialogBridge };
 
-/** hostが無い（Electrobun版）ときは何も出さず、答えなしで返す */
+/** hostが無い（テストなど）ときは何も出さず、答えなしで返す */
 export function createNiwaUi(
   host: NiwaUiHost | undefined,
   log: (message: string) => void,

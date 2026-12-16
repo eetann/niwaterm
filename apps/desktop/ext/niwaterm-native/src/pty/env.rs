@@ -1,5 +1,4 @@
-//! タブのシェルへ渡す起動コマンドと環境変数の組み立て。Electrobun版のsrc/bun/pty.ts
-//! （shellCommand・buildEnv）とsrc/bun/macos-locale.tsに同じ規則があり、移行が終わるまでは両方を揃える
+//! タブのシェルへ渡す起動コマンドと環境変数の組み立て。
 
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};

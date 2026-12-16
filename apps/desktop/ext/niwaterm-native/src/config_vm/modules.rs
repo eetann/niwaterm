@@ -133,7 +133,7 @@ pub(super) fn resolve(
         return Ok(package_entry_path.to_path_buf());
     }
     if name == JSX_RUNTIME {
-        // パッケージのソースは平らに置かれる（mise.tomlのnsh:package）ので、入口の隣にある
+        // パッケージのソースは平らに置かれる（mise.tomlのpackage）ので、入口の隣にある
         return Ok(package_entry_path.with_file_name("jsx-runtime.ts"));
     }
     if name.starts_with("node:") || name.starts_with("bun:") {

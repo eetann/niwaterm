@@ -1,8 +1,6 @@
-// bunメインプロセスからブラウザタブ（OOPIF）を操作するための薄いラッパー。
-// 実体はNiwaRPC.webview.requestsを経由してmainview側（src/mainview/index.ts）へ委譲する。
-// rpcはウィンドウ（webview）ごとに別物で、かつsrc/bun/index.tsでこのモジュールより後
-// （BrowserView.defineRPC呼び出し時）に初期化されるため、実体ではなく
-// 「そのタブが載っているウィンドウのrpc」を引くアクセサを受け取る。
+// CLIからブラウザタブを操作するための薄いラッパー。実体（WebViewへの受け渡し）は
+// apps/desktop/browser/browser-bridge.tsが注入するrpcへ委譲する。
+// タブごとに受け渡し先が変わるため、実体ではなく「そのタブのrpc」を引くアクセサを受け取る。
 import type { TabId } from "./tile-layout";
 
 export type BrowserNavigateResult = { ok: true } | { ok: false; error: string };
@@ -17,7 +15,7 @@ export interface BrowserBridge {
   getUrl(tabId: TabId): Promise<BrowserGetUrlResult>;
 }
 
-/** mainview側へ渡すrpc.requestの最小構造インターフェース。NiwaRPCへの直接依存を避けるため */
+/** ブラウザタブへの受け渡しに使うrpc.requestの最小構造インターフェース */
 export interface BrowserBridgeRpc {
   request: {
     browserNavigate(p: {

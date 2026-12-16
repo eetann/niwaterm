@@ -1,5 +1,5 @@
 // キーバインドのコマンド（TileCommand）をWorkspaceManagerなどへの操作にする。
-// 対象はElectrobun版と同じく、フォーカス中のタイル・そのアクティブなタブ・アクティブなBoard・ワークスペース。
+// 対象はフォーカス中のタイル・そのアクティブなタブ・アクティブなBoard・ワークスペース。
 
 import { focusBrowserUrl } from "../browser/BrowserToolbar";
 import { DEFAULT_RESIZE_AMOUNT } from "../../../src/core/niwa-api";

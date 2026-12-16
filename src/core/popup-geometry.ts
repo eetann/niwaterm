@@ -1,7 +1,6 @@
-// ポップアップ枠（#popup-box）のD&Dによる移動・リサイズの幾何計算。
-// bun側（状態の保存前のクランプ）とmainview側（ドラッグ中の追従）の両方から使う。
-// 同じclampPopupGeometryを通すことで「webviewが送った値＝bunが保存する値」になり、
-// ドラッグ確定後のエコー待ち（pendingPopupGeometry）の一致判定が外れない。
+// ポップアップ枠のD&Dによる移動・リサイズの幾何計算。
+// 状態の保存前のクランプとドラッグ中の追従の両方から同じclampPopupGeometryを通すことで、
+// 画面に見えている枠と保存される値がずれない。
 
 /** ウィンドウ（#popupの枠）に対するパーセントで表したポップアップ枠。x/yは左上角 */
 export interface PopupGeometry {

@@ -1,25 +1,23 @@
 // niwatermアプリのIPCサーバーへの接続。
-// ソケットパスの解決ロジックはsrc/bun/app-paths.ts・ipc-server.tsと同じ内容だが、
-// このパッケージは別ワークスペースパッケージでsrc/bunをimportできないため、意図的に重複させている。
-// nsh版のapps/desktop/ext/niwaterm-native/src/paths.rsにも同じ規則がある。
-// 片方だけ変更すると接続できなくなるため、変更時は必ず全部を揃えること。
+// ソケットパスの解決ロジックはアプリ側のapps/desktop/ext/niwaterm-native/src/paths.rs・ipc_server/と
+// 同じ内容だが、CLIはRust拡張を使えないため、意図的に重複させている。
+// 片方だけ変更すると接続できなくなるため、変更時は必ず両方を揃えること。
 //
 // WSL(NixOS等)からは、Windows側アプリのUnix domain socketへ直接接続できない
 // （9p/drvfs越しにソケットファイルとして扱えず、Linux側から見るとただの空のregular fileに
-// なるため。実機検証済み）。そのためWSL上ではsrc/bun/ipc-server.tsが追加でlistenしている
+// なるため。実機検証済み）。そのためWSL上ではアプリのIPCサーバー（ipc_server/）が追加でlistenしている
 // TCPブリッジへ接続する。
 //
-// 開発中ビルド(niwaterm-wip-dev)と普段遣いビルド(niwaterm-daily-dev)を同時に動かすと
-// ソケットパス・ブリッジポートがアプリ名別に分かれる（src/bun/app-paths.ts・ipc-server.ts参照）。
+// 開発中ビルド(niwaterm-wip)と普段遣いビルド(niwaterm-daily)を同時に動かすと
+// ソケットパス・ブリッジポートがアプリ名別に分かれる（paths.rs・ipc_server/参照）。
 // niwatermが起動するPTY内では自インスタンスのNIWATERM_SOCKET/NIWATERM_BRIDGE_PORTが
 // 環境変数として渡るため、それを最優先で使う。未設定（niwatermのタブ外から叩いた場合等）は
 // 普段遣いインスタンスを見に行く。ソケットパスはアプリ名から決まるが、TCPブリッジのポートは
 // OS任せの動的割り当てなので、アプリが書き出したポートファイルを読んで解決する。
 //
-// ディレクトリ名に使うのはappフォルダ名（"-dev"サフィックス付き）ではなくAPP_VARIANT、つまり
-// electrobun.config.tsのapp.nameそのもの（"niwaterm-daily"）である点に注意。"-dev"を付けると
-// 実在しないパスを見に行き、NIWATERM_SOCKET未設定の呼び出しが常に接続失敗する
-// （ipc-server.tsのWSLブリッジポート側も同じ）。
+// ディレクトリ名に使うのはアプリ名（APP_VARIANT、"niwaterm-daily"）そのもので、余計な
+// サフィックスを付けると実在しないパスを見に行き、NIWATERM_SOCKET未設定の呼び出しが常に
+// 接続失敗する（WSLブリッジポート側も同じ）。
 
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -73,7 +71,7 @@ function windowsAppDataFromWsl(): string | null {
 
 /**
  * niwatermアプリが書き出したTCPブリッジのポートファイルを読む
- * （src/bun/ipc-server.tsのbridgePortFilePath参照）。
+ * （apps/desktop/ext/niwaterm-native/src/ipc_server/のBRIDGE_PORT_FILE参照）。
  * ブリッジのポートは他アプリとの衝突を避けるためOSに割り当てさせており固定値がないため、
  * NIWATERM_BRIDGE_PORTが渡っていない場合（niwatermのタブ外から叩いた場合）はこれで解決する。
  * ソケットと違いただのregular fileなので、DrvFs越しでもWSLから読める。
@@ -1639,7 +1637,7 @@ export interface TabInfoItem {
   name: string | null;
 }
 
-/** タブの所在とそれぞれの名前。src/bun/tab-info.tsのTabInfoと揃えること */
+/** タブの所在とそれぞれの名前。src/core/tab-info.tsのTabInfoと揃えること */
 export interface TabInfo {
   workspace: TabInfoItem;
   /** Boardが1つも無いワークスペースのポップアップではnull */

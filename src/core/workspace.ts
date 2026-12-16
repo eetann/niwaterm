@@ -68,7 +68,7 @@ export interface DetachedBoard {
 }
 
 export interface WorkspaceRenderState {
-  /** Boardが1つも無いWorkspaceではnull（mainview側は案内画面を出す） */
+  /** Boardが1つも無いWorkspaceではnull（画面側は案内画面を出す） */
   activeBoardId: BoardId | null;
   /** 表示順 */
   boardIds: BoardId[];
@@ -114,9 +114,9 @@ export interface BoardListEntry {
 }
 
 /**
- * PTY未起動のタブを持つBoard。PTYは実測cols/rowsが届くまで起動しないため、mainviewは
+ * PTY未起動のタブを持つBoard。PTYは実測cols/rowsが届くまで起動しないため、画面側は
  * 画面に出ていないタブ（非アクティブなBoard・ズームで隠れたタイル・背面タブ）について
- * このlayoutを見えない場所に組んで.termの大きさを測り、resizeを送る
+ * このlayoutを見えない場所に組んで端末の大きさを測り、resizeを送る
  */
 export interface PendingSpawnLayout {
   boardId: BoardId;
@@ -1099,8 +1099,7 @@ export function createWorkspace(opts: WorkspaceOptions) {
     const activeBoardState = active.snapshot();
     const popupState = popup.snapshot();
     const popupRenderState = popupState ? popup.renderState() : null;
-    // popupの中身（HTML等）はboard.tabsに同居させる。mainview側は既存のterminalタブ更新ループが
-    // termElByTabId登録済みのtabIdをそのまま拾うため、この形にすると呼び出し側の変更が不要になる
+    // popupの中身（HTML等）はboard.tabsに同居させ、画面側が通常のタブと同じ経路で拾えるようにする
     const board: BoardRenderState =
       popupState && popupRenderState
         ? {

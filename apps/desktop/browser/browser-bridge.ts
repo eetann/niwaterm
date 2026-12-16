@@ -1,5 +1,5 @@
 // CLIの`niwa browser *`から、描いているブラウザタブのWebViewを操作する。
-// 中身の組み立てはElectrobun版と同じコアのcreateBrowserBridgeで、ここはWebViewへの受け渡しだけをする。
+// 中身の組み立てはコアのcreateBrowserBridgeで、ここはWebViewへの受け渡しだけをする。
 
 import type { WebViewProps } from "nsh";
 import { createBrowserBridge, type BrowserBridge } from "../../../src/core/browser-bridge";

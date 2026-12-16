@@ -1,6 +1,6 @@
-// preBuildフックで実行され、ユーザー設定ファイル（niwaterm.config.ts）をエディタで書くための型定義を
+// mise run packageから実行され、ユーザー設定ファイル（niwaterm.config.ts）をエディタで書くための型定義を
 // .config-types-build/に生成する。アプリは起動時にこれを設定ディレクトリの.niwaterm-types/へ同期し
-// （src/bun/config-module.ts）、設定ファイルは`/// <reference path>`でそれを読む。
+// （apps/desktop/ext/niwaterm-native/src/config_types.rs）、設定ファイルは`/// <reference path>`でそれを読む。
 //
 // 生成物:
 //   niwaterm.d.ts  … @niwaterm/configの型を`declare module`で包んだもの＋Bunの型への参照

@@ -1,5 +1,5 @@
 // ワークスペースの状態（workspaces.json）の読み書き。形式はコア（src/core/persistence.ts）が決め、
-// 置き場所はElectrobun版と同じ状態ディレクトリ。ファイルの読み書きはRust拡張が行う。
+// 置き場所は状態ディレクトリ。ファイルの読み書きはRust拡張が行う。
 
 import { AppInfo } from "niwaterm-native";
 import { parsePersistedState, type PersistedState } from "../../../src/core/persistence";

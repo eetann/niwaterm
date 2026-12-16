@@ -261,7 +261,7 @@ fn kill_then_drop_stops_background_job_of_interactive_bash() {
 fn uses_bundled_conpty() {
     assert!(
         matches!(conpty_source(), Ok(ConptySource::Bundled(_))),
-        "{:?}: run `mise run build:native` to fetch conpty.dll and OpenConsole.exe",
+        "{:?}: run `mise run fetch:conpty` to fetch conpty.dll and OpenConsole.exe",
         conpty_source()
     );
 }

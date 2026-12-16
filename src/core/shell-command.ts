@@ -1,5 +1,4 @@
-// タブのシェルを起動するコマンドライン（argv）の組み立て。PTYの実装（Electrobun版のsrc/bun/pty.ts、
-// nsh版のRust拡張）から共通で使う。
+// タブのシェルを起動するコマンドライン（argv）の組み立て。PTYを作るRust拡張へ渡す前に使う。
 
 import type { HostPlatform } from "./host-platform";
 import { windowsPathToWslMountPath } from "./wsl-cwd";

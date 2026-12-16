@@ -3,8 +3,8 @@
 // 素のTSのif文・Bun.spawn・関数呼び出しの並びに任せる。niwaterm固有の状態・操作にアクセスする
 // 部分（タイル・タブ・ポップアップ・Board・ワークスペース・クリップボード）だけをAPIとして提供する。
 //
-// 実装（createNiwaApi相当）はsrc/bun側が持つ。このファイルは型のみで、bun側実装への依存を持たない
-// （このパッケージはmainview側からもimportされるため）。
+// 実装（createNiwaApi）はsrc/core/niwa-api.tsが持つ。このファイルは型のみで、実装への依存を持たない
+// （このパッケージは設定VMからもimportされるため）。
 
 import type { CopyModeAction, CopyModeSearchAction } from "./copy-mode-keybindings";
 import type { KeyBindingString, KeybindAction } from "./keybindings";
@@ -359,7 +359,6 @@ export interface NiwaUiDialogHandle {
  * niwatermの画面にダイアログ・トーストを出す（Neovimの`vim.ui.select`/`vim.ui.input`に近い）。
  * select・input・confirmは、利用者が答えるか閉じるまで待つ。ほかのダイアログが開いていたら、
  * それをキャンセル扱いで閉じてから出す。閉じたら端末へ入力を戻す。
- * nsh版のみ。Electrobun版では何も出さず、select・inputはnull、confirmはfalseを返す
  */
 export interface NiwaUiApi {
   /** 候補から1つ選ばせる。文字を打つと表示名で絞り込む。閉じたらnull */
@@ -552,7 +551,7 @@ export interface Niwa {
   sleep(ms: number): Promise<void>;
   /**
    * OSのデスクトップ通知を出す（クリックしてもniwatermへのフォーカス移動は行わない。
-   * 現時点ではElectrobun側にクリック検知の仕組みが無いための制約）
+   * 通知のクリックを検知する仕組みが無いための制約）
    */
   notify(opts: NiwaNotifyOptions): void;
   /**

@@ -43,7 +43,7 @@ export interface SidebarToolbarComponentConfig extends StatusBarComponentConfig 
   html?: string;
   /**
    * labelの代わりに出すUI部品（`@niwaterm/config`のText・Badge・Iconなど）。source・renderを書いた部品では
-   * 使わない（renderからcontentを返す）。nsh版でだけ描かれ、Electrobun版ではlabel・htmlが出る
+   * 使わない（renderからcontentを返す）
    */
   content?: UiChild;
   /** 押した時に実行するキーバインドのアクション（`quit-app`等）。runと同時には書けない（runが優先される） */

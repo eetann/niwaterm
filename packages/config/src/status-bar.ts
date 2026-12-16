@@ -57,8 +57,7 @@ export interface StatusBarSegment {
   /** 表示するテキスト。htmlを併記した場合はhtmlが優先される */
   text?: string;
   /**
-   * textの代わりに出すUI部品（`@niwaterm/config`のText・Badge・Iconなど）。textより優先される。
-   * nsh版でだけ描かれ、Electrobun版ではtext・htmlが出る
+   * textの代わりに出すUI部品（`@niwaterm/config`のText・Badge・Iconなど）。textより優先される
    */
   content?: UiChild;
   /**

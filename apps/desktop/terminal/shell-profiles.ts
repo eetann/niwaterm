@@ -1,5 +1,5 @@
 // Windowsで、インストール済みのWSLディストロとPowerShellをシェルプロファイルとして見つける
-// （タブバーの＋・コマンドパレットの「新しいタブ」に並ぶ）。Electrobun版のsrc/bun/shell-profiles.tsと同じ。
+// （タブバーの＋・コマンドパレットの「新しいタブ」に並ぶ）。
 
 import type { ShellProfile } from "@niwaterm/config";
 import { ShellRun } from "niwaterm-native";

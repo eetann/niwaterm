@@ -28,7 +28,7 @@ function jsLiteral(value: unknown): string {
 
 /**
  * ページの`window.niwaterm`。呼び出しは`window.nsh.postMessage`でアプリへ送り、結果は
- * `__niwatermResolveCall`で返る。定義し終えた合図に`niwaterm:ready`を投げる（Electrobun版と同じ約束）
+ * `__niwatermResolveCall`で返る。定義し終えた合図に`niwaterm:ready`を投げる
  */
 function bootstrapScript(handlerNames: string[]): string {
   const theme = {

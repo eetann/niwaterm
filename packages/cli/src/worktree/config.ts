@@ -29,8 +29,8 @@
 // （アプリ側resolveProjectRoot()がリンクされたワークツリーからメインツリーの.niwaterm/へ
 // フォールバックするのと同じ結論になる）。
 //
-// 設定ファイルの読み込みはsrc/bun/config.ts・project-config.tsにも実装があるが、このパッケージは
-// 別ワークスペースパッケージでsrc/bunをimportできないため、意図的に重複させている
+// 設定ファイルの読み込みはアプリ側（apps/desktop/config/）にも実装があるが、アプリは設定VMで
+// 評価するためCLIからは使えず、意図的に重複させている
 // （ipc-client.tsのipcSocketPath()・config-dir.tsのconfigDirPath()と同じ方針）。
 // アプリ側のimportFreshConfig()のような一時ディレクトリへのコピーは行わない。あれはBunの
 // import()キャッシュを回避してホットリロードするための仕掛けで、1回で終わるCLIプロセスには要らない。

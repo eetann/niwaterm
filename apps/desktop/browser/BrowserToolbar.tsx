@@ -1,4 +1,4 @@
-// ブラウザタブの上の、戻る・進む・再読み込みのボタンとURL欄。Electrobun版のsrc/mainview/react/browser-toolbar.tsxと同じ振る舞い。
+// ブラウザタブの上の、戻る・進む・再読み込みのボタンとURL欄。
 
 import { signal, untracked, View, type ViewRef } from "nsh";
 import { Input } from "nsh/base";

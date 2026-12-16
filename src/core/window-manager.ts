@@ -7,8 +7,8 @@
 // - メインウィンドウ(persistent: true): 起動時にworkspaces.jsonから復元し、終了時にも書き戻す。1つだけ
 // - 一時ウィンドウ(persistent: false): まっさらな状態で開き、閉じても何も残さない（ブラウザの新規ウィンドウ相当）
 //
-// BrowserWindowの生成・破棄はElectrobun依存のためここでは行わず、onWindowOpened/onWindowClosedで
-// bun/index.tsへ委ねる（このモジュールをElectrobun非依存に保ち、テストできるようにするため）。
+// OSウィンドウの生成・破棄はここでは行わず、onWindowOpened/onWindowClosedで呼び出し元
+// （apps/desktop/）へ委ねる（このモジュールをアプリの実装に依存させず、テストできるようにするため）。
 import type { CopyModeInitialSelection, CopyModeKeyPress } from "./copy-mode";
 import type { MouseEventInput } from "./terminal-session";
 import type { PersistedBoardStartup, PersistedState } from "./persistence";

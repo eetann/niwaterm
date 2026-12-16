@@ -65,8 +65,7 @@ export interface HoverButtonItem {
    */
   html?: string;
   /**
-   * labelの代わりに出すUI部品（`@niwaterm/config`のText・Badge・Iconなど）。htmlより優先される。
-   * nsh版でだけ描かれ、Electrobun版ではlabel・htmlが出る
+   * labelの代わりに出すUI部品（`@niwaterm/config`のText・Badge・Iconなど）。htmlより優先される
    */
   content?: UiChild;
   /** マウスを載せた時に出す説明。省略時はlabelが使われる */
@@ -112,8 +111,7 @@ export interface HoverButtonHandleConfig {
   shape?: HoverButtonHandleShape;
   /**
    * "floating"のときにボタンの中へ出すもの。省略時はDEFAULT_HOVER_HANDLE_ICON。
-   * nsh版ではlucide（https://lucide.dev/icons/）のアイコン名をkebab-caseで書く（アイコン名でなければ文字として出す）。
-   * Electrobun版ではHTMLとしてwebviewへそのまま入る
+   * lucide（https://lucide.dev/icons/）のアイコン名をkebab-caseで書く（アイコン名でなければ文字として出す）
    */
   icon?: string;
 }
