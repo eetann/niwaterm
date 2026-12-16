@@ -160,11 +160,11 @@ function StatusLine(props: { line: () => SidebarBoardStatusLine }) {
           return (
             <View class="flex-row">
               <View
-                class="rounded-xs bg-accent px-1"
+                class="rounded-xs bg-primary px-1"
                 style={current.phase.color ? { backgroundColor: current.phase.color } : undefined}
               >
                 <Text
-                  class={`${STATUS_TEXT_CLASS} font-semibold text-accent-foreground line-clamp-1`}
+                  class={`${STATUS_TEXT_CLASS} font-semibold text-primary-foreground line-clamp-1`}
                 >
                   {current.phase.label}
                 </Text>
@@ -313,7 +313,7 @@ function BoardStateTooltip(props: { board: SidebarBoardItem; rows: SidebarBoardS
             <View class="size-3 items-center justify-center pt-0.5">
               {row().kind === "phase" ? (
                 <View
-                  class="size-2 rounded-full bg-accent"
+                  class="size-2 rounded-full bg-primary"
                   style={
                     props.board.phase?.color
                       ? { backgroundColor: props.board.phase.color }
@@ -529,7 +529,7 @@ function BoardRow(
                 onSelect={() => app.manager.setBoardPhase(board().boardId, phase().id)}
               >
                 <View
-                  class="size-2 rounded-full bg-accent"
+                  class="size-2 rounded-full bg-primary"
                   style={
                     phase().color ? { backgroundColor: phase().color ?? undefined } : undefined
                   }
