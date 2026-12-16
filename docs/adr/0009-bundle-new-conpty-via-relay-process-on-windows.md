@@ -8,7 +8,7 @@ description: WindowsではOS標準のConPTYが子の出力を描き直すため�
 
 ## Status
 
-Accepted
+Accepted（中継exeは[ADR 0010](./0010-move-app-from-electrobun-to-nsh.md)で不要になり、同梱するConPTYを使うことだけが残る）
 
 ## Context
 

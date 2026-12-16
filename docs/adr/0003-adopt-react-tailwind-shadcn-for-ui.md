@@ -8,7 +8,7 @@ description: src/mainviewのUI基盤としてReact + Tailwind CSS v4 + shadcn/ui
 
 ## Status
 
-Accepted
+Superseded by [ADR 0010](./0010-move-app-from-electrobun-to-nsh.md)（nshのTSXではReact・shadcn/uiを使えない）
 
 ## Context
 
