@@ -113,6 +113,8 @@ export function HintLabel(props: { id: string; center?: boolean }) {
     const l = label();
     return l !== undefined && l.startsWith(typed()) ? l : null;
   };
+  // タイル中央のラベルは端末の文字に埋もれやすいので、角のラベルより一回り大きくする
+  const textClass = `font-mono font-semibold ${props.center ? "text-xl" : "text-sm"}`;
   return (
     <If when={shown()}>
       {(l) => (
@@ -125,13 +127,15 @@ export function HintLabel(props: { id: string; center?: boolean }) {
           }
           style={{ pointerEvents: "none" }}
         >
-          <View class="flex-row rounded-sm bg-primary px-1 shadow-md">
-            <Text class="font-mono text-xs font-semibold text-primary-foreground/50">
-              {typed()}
-            </Text>
-            <Text class="font-mono text-xs font-semibold text-primary-foreground">
-              {l().slice(typed().length)}
-            </Text>
+          <View
+            class={
+              props.center
+                ? "flex-row rounded-md bg-primary px-2 py-0.5 shadow-md"
+                : "flex-row rounded-sm bg-primary px-1 shadow-md"
+            }
+          >
+            <Text class={`${textClass} text-primary-foreground/50`}>{typed()}</Text>
+            <Text class={`${textClass} text-primary-foreground`}>{l().slice(typed().length)}</Text>
           </View>
         </View>
       )}
