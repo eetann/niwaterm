@@ -53,13 +53,9 @@
                 "group": [
                   "bun",
                   "bun:*",
-                  "node:*",
-                  "electrobun",
-                  "electrobun/*",
-                  "**/bun/*",
-                  "**/mainview/*"
+                  "node:*"
                 ],
-                "message": "src/core/はBun・Node・Electrobunに依存させない。必要な処理は引数で受け取る"
+                "message": "src/core/はBun・Nodeに依存させない。必要な処理は引数で受け取る"
               }
             ]
           }

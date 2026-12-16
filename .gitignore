@@ -1,15 +1,7 @@
 node_modules/
-# ルート直下のビルド成果物のみ。先頭の"/"が無いとdocs/build/まで巻き込む
-/build/
 dist/
 artifacts/
 *.tsbuildinfo
-
-# electrobun 2.x: Hutchがプロジェクトへ投影するSDK devkit（~/.hutchの共有キャッシュから生成）
-.hutch/
-
-# scripts/build-tailwind.ts(preBuild)がビルドの度に生成するCSS
-.tailwind-build/
 
 # libghostty-vt ビルド成果物（zig build -Demit-lib-vt で再現）
 vendor/
@@ -17,14 +9,8 @@ vendor/
 # mise: 環境依存の値（Windows側ユーザー名等）を上書きするローカル設定
 mise.local.toml
 
-# Hutch/cottontailがビルド時に作る一時ディレクトリ
-.cottontail-tmp/
-
 # プロジェクトローカル設定。中身は各自の作業レイアウト等の個人設定
 .niwaterm/
-
-# Storybookの静的ビルド成果物（bun run build-storybook）
-storybook-static/
 
 # playwright-cliのセッション出力（スナップショット・コンソールログ等）
 .playwright-cli/
@@ -32,5 +18,5 @@ storybook-static/
 # ドキュメントサイト（Astro）が生成する型定義・キャッシュ。ビルド成果物のwebsite/dist/は上のdist/で除外済み
 /website/.astro/
 
-# scripts/build-config-types.ts(preBuild)が生成する、ユーザー設定ファイル向けの型定義
+# scripts/build-config-types.ts（mise run package）が生成する、ユーザー設定ファイル向けの型定義
 /.config-types-build/

@@ -1,45 +1,31 @@
 /**
- * ブラウザタブ・customViewのOOPIF内で押されたprefixキーをmainviewへ転送する。
- * OOPIFはmainviewとは別のネイティブwebviewなので、ページにフォーカスがある間のkeydownは
- * mainviewのdocumentへ届かず、niwatermのキーバインドが一切効かない。dom-ready後にこのスクリプトを
- * executeJavascriptで流し込み、ページ内のcapture phaseでprefixと2打目を横取りして
- * host-message経由でmainviewのkeybindResolverへ渡す（経路はbrowser-js-bridge.tsと同じ）。
+ * ブラウザタブ・customViewのWebView内で押されたprefixキーをアプリへ転送する。
+ * WebViewはアプリのUIとは別のネイティブビューなので、ページにフォーカスがある間のkeydownは
+ * アプリへ届かず、niwatermのキーバインドが一切効かない。ページ読み込み後にこのスクリプトを
+ * 流し込み、ページ内のcapture phaseでprefixと2打目を横取りして、nshのWebViewの
+ * `window.nsh.postMessage`（`onMessage`へ`{"niwatermKey": ...}`のJSONが届く）でアプリへ渡す。
  *
- * ページで既定動作を止めるかはkeydownの中で即決する必要があり、mainviewへ問い合わせる往復は
+ * ページで既定動作を止めるかはkeydownの中で即決する必要があり、アプリへ問い合わせる往復は
  * 待てない。そのため2打目キー待ちの状態はページ側でも持つ。待ち中にもう一度prefixが来たら
  * 横取りせずページへ通す（tmuxのsend-prefix相当）。合成イベントではなく本物のkeydownが
  * ページへ届くので、isTrustedを見るWebアプリでも効く。
  */
 import type { ParsedKeyBinding } from "@niwaterm/config";
-import type { KeyboardEventLike } from "../core/tile-keybindings";
+import type { KeyboardEventLike } from "./tile-keybindings";
 
-/** ページからmainviewへ送るメッセージ。detailのJSONに`niwatermKey`キーで載せる */
+/** ページからアプリへ送るメッセージ。JSONの`niwatermKey`キーに載せる */
 export type BrowserKeyForwardMessage =
   | { kind: "keydown"; event: KeyboardEventLike }
-  // ページがフォーカスを失った。2打目キー待ちのままmainviewへ戻ると、次の打鍵が
-  // 2打目として食われるため、mainview側の待ち状態も解除させる
+  // ページがフォーカスを失った。2打目キー待ちのままアプリへ戻ると、次の打鍵が
+  // 2打目として食われるため、アプリ側の待ち状態も解除させる
   | { kind: "reset" };
-
-/**
- * ページからアプリへの送り方。`electrobun`はElectrobunのhost-message、`nsh`はnshのWebViewの
- * `window.nsh.postMessage`（`onMessage`へ`{"niwatermKey": ...}`のJSONが届く）
- */
-export type BrowserKeyForwardTransport = "electrobun" | "nsh";
-
-const NSH_POST_SOURCE = `if (window.nsh && window.nsh.postMessage) {
-        window.nsh.postMessage(JSON.stringify({ niwatermKey: message }));
-        return;
-      }`;
 
 /**
  * ページにキー転送のリスナを入れる。既に入っていればprefixだけ差し替える
  * （設定のホットリロードでprefixが変わったとき、リスナを二重に登録しないため）。
  * prefixがnullならprefix機能が無効なので、何も横取りしない
  */
-export function buildBrowserKeyForwardScript(
-  prefix: ParsedKeyBinding | null,
-  transport: BrowserKeyForwardTransport = "electrobun",
-): string {
+export function buildBrowserKeyForwardScript(prefix: ParsedKeyBinding | null): string {
   return `(() => {
     const __prefix = ${JSON.stringify(prefix)};
     const __state = window.__niwatermKeyForward;
@@ -51,24 +37,9 @@ export function buildBrowserKeyForwardScript(
     const state = { prefix: __prefix, armed: false };
     window.__niwatermKeyForward = state;
     const post = (message) => {
-      ${transport === "nsh" ? NSH_POST_SOURCE : ""}
-      const bridge = window.__electrobunEventBridge || window.__electrobunInternalBridge;
-      if (!bridge) return;
-      // setTimeoutで包むのはBun FFIとの競合状態を避けるためのworkaround
-      // （electrobun本体のemitWebviewEvent実装と同じ理由・同じ書き方）
-      setTimeout(() => {
-        try {
-          bridge.postMessage(JSON.stringify({
-            id: "webviewEvent",
-            type: "message",
-            payload: {
-              id: window.__electrobunWebviewId,
-              eventName: "host-message",
-              detail: JSON.stringify({ niwatermKey: message }),
-            },
-          }));
-        } catch (e) {}
-      });
+      if (window.nsh && window.nsh.postMessage) {
+        window.nsh.postMessage(JSON.stringify({ niwatermKey: message }));
+      }
     };
     ${PAGE_MATCHER_SOURCE}
     const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta"]);
@@ -109,7 +80,7 @@ export function buildBrowserKeyForwardScript(
 
 /**
  * ページ内でprefixとkeydownを突き合わせる関数のソース。tile-keybindings.tsの
- * keyBodyFromEvent・shiftIsAbsorbedByKeyと同じ判定を、OOPIFへ流し込めるよう自己完結した形で持つ
+ * keyBodyFromEvent・shiftIsAbsorbedByKeyと同じ判定を、ページへ流し込めるよう自己完結した形で持つ
  * （関数をtoStringで渡すと、バンドラが内側の参照を改名したときに壊れるため文字列で書く）。
  * 判定がずれていないかはbrowser-key-forward.test.tsで両者を突き合わせて確かめる
  */
@@ -162,10 +133,9 @@ function isKeyboardEventLike(value: unknown): value is KeyboardEventLike {
   );
 }
 
-/** host-messageのdetailがキー転送のメッセージならそれを返す。それ以外はnull */
+/** WebViewから届いたメッセージがキー転送のものならそれを返す。それ以外はnull */
 export function parseBrowserKeyForwardMessage(detail: unknown): BrowserKeyForwardMessage | null {
-  // detailはJSON文字列のまま届くこともあれば、パース済みのオブジェクトで届くこともある
-  // （host-messageのdetailの形はプラットフォーム依存。custom-view-bridge.tsと同じ扱い）
+  // nshのonMessageはJSON文字列で渡すが、パース済みのオブジェクトも受け付けておく
   let parsed: unknown = detail;
   if (typeof detail === "string") {
     try {

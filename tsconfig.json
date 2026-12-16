@@ -1,12 +1,11 @@
 {
 	"compilerOptions": {
-		"lib": ["ESNext", "DOM", "DOM.Iterable"],
+		"lib": ["ESNext"],
 		"types": ["bun"],
 		"target": "ESNext",
 		"module": "ESNext",
 		"moduleDetection": "force",
 		"allowJs": true,
-		"jsx": "react-jsx",
 		"moduleResolution": "bundler",
 		"allowImportingTsExtensions": true,
 		"verbatimModuleSyntax": true,
@@ -16,13 +15,8 @@
 		"noFallthroughCasesInSwitch": true,
 		"noUnusedLocals": true,
 		"noUnusedParameters": true,
-		"noPropertyAccessFromIndexSignature": true,
-		"paths": {
-			"@/*": ["./src/mainview/*"],
-			"electrobun/bun": ["./.hutch/devkit/api/sdks/main/index.ts"],
-			"electrobun/view": ["./.hutch/devkit/api/browser/index.ts"]
-		}
+		"noPropertyAccessFromIndexSignature": true
 	},
 	"include": ["src/**/*", "e2e/**/*"],
-	"exclude": ["node_modules", "dist", "build"]
+	"exclude": ["node_modules", "dist"]
 }

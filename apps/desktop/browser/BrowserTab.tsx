@@ -9,8 +9,8 @@ import type { KeyboardEventLike } from "../../../src/core/tile-keybindings";
 import {
   buildBrowserKeyForwardScript,
   parseBrowserKeyForwardMessage,
-} from "../../../src/mainview/browser-key-forward";
-import { buildBrowserDragShimScript } from "../../../src/mainview/browser-drag-shim";
+} from "../../../src/core/browser-key-forward";
+import { buildBrowserDragShimScript } from "../../../src/core/browser-drag-shim";
 import { AppInfo } from "niwaterm-native";
 import { hostPlatform } from "../host-platform";
 import type { TabId } from "../../../src/core/tile-layout";
@@ -110,7 +110,7 @@ export function BrowserTab(props: BrowserTabProps) {
   const served = view ? AppInfo.customViewUrl(filePathOf(url)) : null;
   const html = view && served === null ? AppInfo.readTextFile(filePathOf(url)) : null;
   // WindowsのWebView2はページのドラッグをOSへ渡しても戻ってこないので、ページ内で組み立てる
-  // （src/mainview/browser-drag-shim.ts）
+  // （src/core/browser-drag-shim.ts）
   const dragShim = hostPlatform() === "win32" ? buildBrowserDragShimScript() : "";
   const bootstrap = () => (view ? bootstrapScript(view.handlerNames) : "") + keyScript() + dragShim;
   // URL欄には配るURL（127.0.0.1）ではなく、設定に書いたfile:のURLで出す
@@ -126,15 +126,10 @@ export function BrowserTab(props: BrowserTabProps) {
   // prefixが変わったら、読み込み済みのページのリスナへも新しいprefixを渡す（スクリプトは二重に登録しない）
   effect(() => {
     const prefix = props.keys?.prefix() ?? null;
-    untracked(() => slot.get()?.injectJavaScript(buildBrowserKeyForwardScript(prefix, "nsh")));
+    untracked(() => slot.get()?.injectJavaScript(buildBrowserKeyForwardScript(prefix)));
   });
   const keyScript = () =>
-    props.keys
-      ? buildBrowserKeyForwardScript(
-          untracked(() => props.keys?.prefix() ?? null),
-          "nsh",
-        )
-      : "";
+    props.keys ? buildBrowserKeyForwardScript(untracked(() => props.keys?.prefix() ?? null)) : "";
 
   const onMessage = (data: string) => {
     const key = parseBrowserKeyForwardMessage(data);

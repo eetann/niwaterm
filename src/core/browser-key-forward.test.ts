@@ -1,11 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "./testing";
 import { compileKeybindings, type KeyBindingString, parseKeyBindingString } from "@niwaterm/config";
 import {
   type BrowserKeyForwardMessage,
   buildBrowserKeyForwardScript,
   parseBrowserKeyForwardMessage,
 } from "./browser-key-forward";
-import { createKeybindResolver, type KeyboardEventLike } from "../core/tile-keybindings";
+import { createKeybindResolver, type KeyboardEventLike } from "./tile-keybindings";
 
 interface FakeKeydown extends KeyboardEventLike {
   isComposing: boolean;
@@ -15,7 +15,7 @@ interface FakeKeydown extends KeyboardEventLike {
   stopImmediatePropagation(): void;
 }
 
-/** OOPIFのwindowを模したもの。スクリプトが登録したリスナと、ブリッジへ送られたメッセージを持つ */
+/** WebViewのwindowを模したもの。スクリプトが登録したリスナと、window.nsh.postMessageで送られたメッセージを持つ */
 function createFakePage() {
   const listeners = new Map<string, ((e: unknown) => void)[]>();
   const posted: BrowserKeyForwardMessage[] = [];
@@ -23,19 +23,14 @@ function createFakePage() {
     addEventListener(type: string, fn: (e: unknown) => void) {
       listeners.set(type, [...(listeners.get(type) ?? []), fn]);
     },
-    __electrobunEventBridge: {
+    nsh: {
       postMessage(raw: string) {
-        const payload = (JSON.parse(raw) as { payload: { detail: string } }).payload;
-        const message = parseBrowserKeyForwardMessage(payload.detail);
+        const message = parseBrowserKeyForwardMessage(raw);
         if (message) posted.push(message);
       },
     },
   };
   const run = (script: string) => new Function("window", script)(win);
-  // nshのWebViewのwindow.nsh.postMessageの送り先
-  const setSink = (sink: (m: string) => void) => {
-    win["nsh"] = { postMessage: sink };
-  };
   const keydown = (k: string, opts: Partial<KeyboardEventLike> = {}): FakeKeydown => {
     const e: FakeKeydown = {
       key: k,
@@ -59,31 +54,17 @@ function createFakePage() {
   const blur = () => {
     for (const fn of listeners.get("blur") ?? []) fn({});
   };
-  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
-  return { run, keydown, blur, flush, posted, listeners, setSink };
+  return { run, keydown, blur, posted, listeners };
 }
 
 const ctrlS = parseKeyBindingString("ctrl+s");
 
 describe("buildBrowserKeyForwardScript", () => {
-  test("nshのWebViewでは、window.nsh.postMessageで送る", () => {
-    const page = createFakePage();
-    const raw: string[] = [];
-    page.setSink((m) => raw.push(m));
-    page.run(buildBrowserKeyForwardScript(ctrlS, "nsh"));
-    const first = page.keydown("s", { ctrlKey: true, code: "KeyS" });
-    expect(first.prevented).toBe(true);
-    expect(raw.map((m) => parseBrowserKeyForwardMessage(m)?.kind)).toEqual(["keydown"]);
-    // Electrobunのブリッジへは送らない
-    expect(page.posted).toEqual([]);
-  });
-
-  test("prefixと2打目を横取りしてmainviewへ転送する", async () => {
+  test("prefixと2打目を横取りしてアプリへ転送する", () => {
     const page = createFakePage();
     page.run(buildBrowserKeyForwardScript(ctrlS));
     const first = page.keydown("s", { ctrlKey: true, code: "KeyS" });
     const second = page.keydown("h", { code: "KeyH" });
-    await page.flush();
     expect(first.prevented).toBe(true);
     expect(second.prevented).toBe(true);
     expect(page.posted.map((m) => (m.kind === "keydown" ? m.event.key : m.kind))).toEqual([
@@ -92,51 +73,47 @@ describe("buildBrowserKeyForwardScript", () => {
     ]);
   });
 
-  test("prefixでないキーは横取りせず、転送もしない", async () => {
+  test("prefixでないキーは横取りせず、転送もしない", () => {
     const page = createFakePage();
     page.run(buildBrowserKeyForwardScript(ctrlS));
     const e = page.keydown("s", { code: "KeyS" });
-    await page.flush();
     expect(e.prevented).toBe(false);
     expect(page.posted).toEqual([]);
   });
 
-  test("prefixを2回押すと2打目はページへ通す（mainviewにも知らせて待ち状態を揃える）", async () => {
+  test("prefixを2回押すと2打目はページへ通す（アプリにも知らせて待ち状態を揃える）", () => {
     const page = createFakePage();
     page.run(buildBrowserKeyForwardScript(ctrlS));
     page.keydown("s", { ctrlKey: true, code: "KeyS" });
     const second = page.keydown("s", { ctrlKey: true, code: "KeyS" });
     const third = page.keydown("s", { ctrlKey: true, code: "KeyS" });
-    await page.flush();
     expect(second.prevented).toBe(false);
     // 3打目は新しいprefixとして横取りされる
     expect(third.prevented).toBe(true);
     expect(page.posted).toHaveLength(3);
   });
 
-  test("待ち中の修飾キー単体は待ち状態を崩さない", async () => {
+  test("待ち中の修飾キー単体は待ち状態を崩さない", () => {
     const page = createFakePage();
     page.run(buildBrowserKeyForwardScript(ctrlS));
     page.keydown("s", { ctrlKey: true, code: "KeyS" });
     page.keydown("Shift", { shiftKey: true });
     const second = page.keydown("D", { shiftKey: true, code: "KeyD" });
-    await page.flush();
     expect(second.prevented).toBe(true);
     expect(page.posted).toHaveLength(2);
   });
 
-  test("待ち中にページがフォーカスを失うとresetを送る", async () => {
+  test("待ち中にページがフォーカスを失うとresetを送る", () => {
     const page = createFakePage();
     page.run(buildBrowserKeyForwardScript(ctrlS));
     page.keydown("s", { ctrlKey: true, code: "KeyS" });
     page.blur();
     const next = page.keydown("h", { code: "KeyH" });
-    await page.flush();
     expect(next.prevented).toBe(false);
     expect(page.posted.at(-1)).toEqual({ kind: "reset" });
   });
 
-  test("入れ直すとリスナを増やさずprefixだけ差し替える", async () => {
+  test("入れ直すとリスナを増やさずprefixだけ差し替える", () => {
     const page = createFakePage();
     page.run(buildBrowserKeyForwardScript(ctrlS));
     page.run(buildBrowserKeyForwardScript(parseKeyBindingString("ctrl+b")));
@@ -209,13 +186,13 @@ describe("ページ内のprefix判定がkeybindResolverと一致する", () => {
 });
 
 describe("parseBrowserKeyForwardMessage", () => {
-  test("キー転送以外のhost-messageはnull", () => {
+  test("キー転送以外のメッセージはnull", () => {
     expect(parseBrowserKeyForwardMessage(JSON.stringify({ requestId: "x", ok: true }))).toBe(null);
     expect(parseBrowserKeyForwardMessage("not json")).toBe(null);
     expect(parseBrowserKeyForwardMessage({ requestId: "x" })).toBe(null);
   });
 
-  test("パース済みのオブジェクトで届いたdetailも受け取る", () => {
+  test("パース済みのオブジェクトも受け取る", () => {
     expect(parseBrowserKeyForwardMessage({ niwatermKey: { kind: "reset" } })).toEqual({
       kind: "reset",
     });

@@ -1,5 +1,6 @@
-# WindowsでElectrobunアプリをビルド・起動する手順は docs/windows-build.md 参照。
-# ここではその中で毎回発生するWSL→Windows間のファイル同期をタスク化している。
+# WSLからWindows実機でniwatermを動かす手順は docs/build/windows-build.md、nsh版のビルドに要るツールと
+# wip/dailyの棲み分けは docs/build/nsh-build.md 参照。ここではWSL→Windows間のファイル同期を含め、
+# 実行環境で中身が変わる手順をタスク化している。
 #
 # 環境依存の値（Windows側のユーザー名を含むパスなど）はこのファイルにコミットせず、
 # 同じディレクトリに mise.local.toml（.gitignore対象、各自手動作成）を置いて上書きすること。
@@ -10,28 +11,30 @@
 #   NIWATERM_WIP_CONFIG_DIR = 'C:\Users\<ユーザー名>\.config\niwaterm-wip'
 #
 # NIWATERM_WIP_CONFIG_DIRはniwaterm-wipにだけ読ませる設定ディレクトリ(niwaterm.config.ts等の置き場)。
-# 普段遣いの設定を書き換えずに設定まわりを検証するための口で、未設定なら従来どおり
+# 普段遣いの設定を書き換えずに設定まわりを検証するための口で、未設定なら
 # 両方が~/.config/niwaterm/を読む。アプリはWindows実機で動くためWindows側のパスで書き、
 # 中身はniwaterm.config.tsがあればよい(`niwa init`で雛形を作れる)。
 #
 # niwaterm-wip（開発中ビルド）はgtrで作成した追加のgit worktree（devブランチ）で、
 # niwaterm-daily（普段遣いビルド）はこのリポジトリ本体（mainブランチ、gitの
-# メインワークツリー）で動かす運用にしている（electrobun 2.0.1のプロジェクトビルドロックは
-# 同一project_root配下だと同時起動できないため、実体そのものを分離する必要がある）。Windows側もそれぞれ $NIWATERM_WIN_WORKTREES_ROOT/<ディレクトリ名>/ へ配置する。
+# メインワークツリー）で動かす運用にしている。常用中のdailyのパッケージ・開発サーバーを、
+# devでの作業（同期・パッケージの作り直し）が巻き込まないようにするため。
+# Windows側もそれぞれ $NIWATERM_WIN_WORKTREES_ROOT/<ディレクトリ名>/ へ配置する。
 # ディレクトリ名はgit管理下のディレクトリのbasenameをそのまま使うため、mainブランチ側
 # （メインワークツリー）も追加のgit worktreeも同じロジックで解決できる。値自体はどちらの
 # 作業ディレクトリでも共通なので、mise.local.tomlはそれぞれにこの1行をコピーするだけでよい。
 #
 # アプリ名(NIWATERM_APP_NAME)は現在のブランチから自動判定する（mainならniwaterm-daily、
-# それ以外はniwaterm-wip）。詳細はstartタスク参照。
+# それ以外はniwaterm-wip）。アプリ名はRust拡張のbuild.rsがNIWATERM_APP_NAMEからビルド時に
+# 焼き込むので、ビルド・起動の両方で渡す。
 #
 # package.jsonのscriptsとmiseタスクの棲み分け:
 # OS・ブランチに依存しない素のツールチェーン（lint/format/test）だけをpackage.jsonに残し、
-# 実行環境で中身が変わるもの（起動・ネイティブビルド・Windows同期）はすべてここへ集約する。
+# 実行環境で中身が変わるもの（起動・パッケージ・ネイティブビルド・Windows同期）はすべてここへ集約する。
 # 他タスクからしか呼ばれない実処理は`hide = true`で`mise tasks`・補完から隠している
 # （直接`mise run`することは可能）。
 
-# nsh版のRust拡張（apps/desktop/ext/）の整形・静的解析に使う。WSLではnsh版をビルドしないが、
+# Rust拡張（apps/desktop/ext/）の整形・静的解析に使う。WSLではアプリをビルドしないが、
 # Claudeのhook（.claude/hooks/post-edit.sh）が編集した.rsをその場でrustfmtにかけるために入れる。
 # Windows側はrustupのstableを使う（docs/build/nsh-build.md）ので、こちらもstableに揃える
 [tools]
@@ -48,64 +51,13 @@ zig_version = "0.17.0"
 conpty_version = "1.25.260930003"
 conpty_sha256 = "02b07b349af66d801159bdf9e440d4a1ce78bb951f37fc8609731665afdae7ee"
 
-# ネイティブ成果物（libghostty-vtのシム・PTYの制御端末ラッパー）のビルド。何を作るかは
-# 実行環境で決まる（macOSはローカル向けの.dylib、WSLはzigでWindows向けの.dllへクロスビルド）ため、
-# ここで判別して実処理タスクへ振り分ける。
-[tasks."build:native"]
-description = "libghostty-vtのシムとPTYラッパーを現在の環境向けにビルドする（macOSはローカル向け、WSLはWindows向けクロスビルド）"
-run = '''
-if [ "$(uname -s)" = "Darwin" ]; then
-  mise run build:native:mac
-elif grep -qi microsoft /proc/version 2>/dev/null; then
-  mise run build:native:win
-else
-  echo "ネイティブ成果物のビルドはmacOS（ローカル向け）とWSL（Windows向けクロスビルド）のみ対応しています" >&2
-  exit 1
-fi
-'''
+# Windows向けのパッケージへ同梱する新しいConPTY（conpty.dll＋OpenConsole.exe）をvendor/libghostty/bin/へ
+# 取得する（ADR 0009）。macOSでは使わない
+[tasks."fetch:conpty"]
+description = "Windows向けに同梱する新しいConPTY（conpty.dll＋OpenConsole.exe）をNuGetから取得する"
+run = "bun scripts/fetch-conpty.ts {{vars.conpty_version}} {{vars.conpty_sha256}}"
 
-# niwaterm-ptyexecはmacOS専用。WindowsのPTYはConPTYで制御端末の付け替えが不要なため
-# （src/bun/pty.tsのwithPtyExec参照）
-[tasks."build:native:mac"]
-hide = true
-description = "shim・niwaterm-ptyexec・通知ヘルパーをmacOS向けにビルドする（build:nativeから呼ばれる）"
-run = '''
-cc -dynamiclib -Ivendor/libghostty/include src/native/shim.c \
-  -Lvendor/libghostty/lib -lghostty-vt -Wl,-rpath,@loader_path \
-  -o vendor/libghostty/lib/libniwashim.dylib
-cc -O2 src/native/ptyexec.c -o vendor/libghostty/lib/niwaterm-ptyexec
-cc -dynamiclib -fobjc-arc -framework Foundation -framework UserNotifications \
-  src/native/macnotify.m -o vendor/libghostty/lib/libniwamacnotify.dylib
-'''
-
-# zigはWindowsのみDLL本体をbin/へ出す（lib/に入るのはリンク用のインポートライブラリ）。
-# src/bun/ghostty.ts側の探索先もそれに合わせてbin/になっている
-[tasks."build:native:win"]
-hide = true
-description = "shim・ウィンドウ透過ヘルパー・ConPTYの中継exeをWindows向けにクロスビルドし、同梱するConPTYを取得する（build:nativeから呼ばれる）"
-run = '''
-mise exec zig@{{vars.zig_version}} -- zig cc -target x86_64-windows-gnu -shared \
-  -Ivendor/libghostty/include \
-  src/native/shim.c \
-  -Lvendor/libghostty/lib -lghostty-vt \
-  -o vendor/libghostty/bin/niwashim.dll
-# ウィンドウ透過はlibghostty-vtと無関係なのでDLLを分ける（shimはvt本体へ依存するため、
-# 透過だけ使いたい場面でもvtのロードを強制してしまう）
-mise exec zig@{{vars.zig_version}} -- zig cc -target x86_64-windows-gnu -shared \
-  src/native/winwindow.c \
-  -ldwmapi -lgdi32 -luser32 \
-  -o vendor/libghostty/bin/niwawin.dll
-# ConPTYの中継exe（ADR 0009）。GUIサブシステムにするのは、コンソールを持たせないため
-# （コンソールアプリだと起動のたびにコンソールが割り当てられる余地が残る）
-mise exec zig@{{vars.zig_version}} -- zig cc -target x86_64-windows-gnu -O2 -municode \
-  -Wl,--subsystem,windows \
-  src/native/conptyrelay.c \
-  -o vendor/libghostty/bin/niwaterm-conpty.exe
-bun scripts/fetch-conpty.ts {{vars.conpty_version}} {{vars.conpty_sha256}}
-'''
-
-# vendor（libghostty-vt本体）のビルドはシムと違い、libghostty-vtのバージョンを上げるときにしか
-# 実行しないのでbuild:nativeの振り分けには含めない。
+# vendor（libghostty-vt本体）のビルドは、libghostty-vtのバージョンを上げるときにしか実行しない。
 #
 # **`-Doptimize=ReleaseFast`は必須**。zigの既定はDebugで、Debugビルドのlibghostty-vtは
 # PageList.growのたびにPage.verifyIntegrity（全ページ走査の整合性チェック）が走るため、
@@ -113,11 +65,10 @@ bun scripts/fetch-conpty.ts {{vars.conpty_version}} {{vars.conpty_sha256}}
 # 致命的に遅く、シェルの通常出力すらPTY読み取りスレッドを止める
 # （詳細: docs/known-issues/libghostty-vt-debug-build-makes-scrolling-slow.md）
 [tasks."build:vendor:mac"]
-description = "libghostty-vt本体をmacOS向けにビルドする（niwaterm用パッチ適用込み。vendor更新時のみ。要 opensrc でのghosttyソース取得）"
+description = "libghostty-vt本体をmacOS向けにビルドする（vendor更新時のみ。要 opensrc でのghosttyソース取得）"
 run = '''
 SRC="$(opensrc path ghostty-org/ghostty@{{vars.ghostty_ref}})"
 DEST="$PWD/vendor/libghostty"
-bun scripts/patch-ghostty-formatter.ts "$SRC"
 cd "$SRC"
 mise exec zig@{{vars.zig_version}} -- zig build -Demit-lib-vt \
   -Doptimize=ReleaseFast \
@@ -128,9 +79,8 @@ codesign -f -s - "$DEST/lib/libghostty-vt.0.1.0.dylib"
 '''
 
 [tasks."build:vendor:win"]
-description = "libghostty-vt本体をWindows向けにクロスビルドする（niwaterm用パッチ適用込み。vendor更新時のみ。要vendor/libghostty へのghosttyソース配置）"
+description = "libghostty-vt本体をWindows向けにクロスビルドする（vendor更新時のみ。要vendor/libghostty へのghosttyソース配置）"
 run = '''
-bun scripts/patch-ghostty-formatter.ts vendor/libghostty
 cd vendor/libghostty
 # -Dtargetの`-gnu`は必須。ghosttyのbuild.zigはWindowsターゲット時にABIをMSVCへ自動で
 # 切り替えるため、省略するとWSL上に無いMSVCツールチェーンを要求されて失敗する
@@ -140,43 +90,209 @@ mise exec zig@{{vars.zig_version}} -- zig build -Demit-lib-vt \
   --prefix "$PWD"
 '''
 
+# ---- アプリ（apps/desktop、詳細: docs/build/nsh-build.md） ----
 # devモードの起動口はこのタスクに一本化する（package.jsonのscriptsには置かない）。
-# 現在のブランチからアプリ名(wip/daily)を自動判定するため、`start:daily`のような
-# 専用タスクは用意しない。WSLとMac(Linux実機含む)で実行環境が異なるため、ここで判別して分岐する。
-# 停止方法もOSで異なる（Mac等はフォアグラウンド実行なのでCtrl+Cで止まるが、
-# WSL→Windows実機はバックグラウンド起動のため`mise run win:stop:mine`が別途必要）。
+# `nsh run`の開発サーバーのポートはwip/dailyで分ける。同じポートで起動すると、nshが先に
+# 動いている側のセッションを止めて置き換えるため
 [tasks.start]
-description = "現在のブランチに応じてniwatermをdevモードで起動する（mainはdaily扱い、それ以外はwip扱い。WSLならWindows実機へ同期して起動、それ以外はローカルでelectrobun devを起動）"
+description = "現在のブランチに応じてniwatermを開発モード（nsh run）で起動する（mainはdaily扱い、それ以外はwip扱い。WSLならWindows実機へ同期してバックグラウンド起動）"
 run = '''
 if [ "$(git branch --show-current)" = "main" ]; then
-  export NIWATERM_APP_NAME=niwaterm-daily
+  APP_NAME=niwaterm-daily; PORT=8791
+else
+  APP_NAME=niwaterm-wip; PORT=8790
 fi
-# Hutchはelectrobun本体が導入済みかの確認だけでも
-# `~/.hutch/releases/electrobun/<version>/<platform>.lock`を排他ロックで取りに行く一方、
-# 起動中のelectrobun devプロセスは同じファイルを共有ロックで掴み続ける。ホーム配下の
-# ユーザー単位のパスなのでproject_rootを分けても競合し、後発の起動が無期限にブロックされる。
-# HUTCH_HOME自体をアプリ名別に分けて回避する
-APP_NAME="${NIWATERM_APP_NAME:-niwaterm-wip}"
-# wip専用の設定ディレクトリはwip起動時にだけ渡す。dailyへ渡ると普段遣いのインスタンスが
-# 検証用の設定で起動してしまう
-if [ "$APP_NAME" = "niwaterm-wip" ] && [ -n "$NIWATERM_WIP_CONFIG_DIR" ]; then
-  export NIWATERM_CONFIG_DIR="$NIWATERM_WIP_CONFIG_DIR"
-fi
-export HUTCH_HOME="$HOME/.hutch-${APP_NAME#niwaterm-}"
-if [ ! -d "$HUTCH_HOME" ]; then
-  echo "HUTCH_HOME ($HUTCH_HOME) がまだありません。このまま進めるとelectrobun/cottontail/bunの再ダウンロードが走ります。"
-  echo "既存のストアをコピーすれば再ダウンロードを省けます: cp -R ~/.hutch $HUTCH_HOME"
+CONFIG_DIR=""
+if [ "$APP_NAME" = "niwaterm-wip" ]; then
+  CONFIG_DIR="${NIWATERM_CONFIG_DIR:-$NIWATERM_WIP_CONFIG_DIR}"
 fi
 if grep -qi microsoft /proc/version 2>/dev/null; then
   mise run win:sync
-  mise run win:start
+  WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
+  LOG_FILE="/tmp/niwaterm-nsh-${APP_NAME#niwaterm-}.log"
+  nohup powershell.exe -NoProfile -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); \$env:NIWATERM_APP_NAME='$APP_NAME'; \$env:NIWATERM_CONFIG_DIR='$CONFIG_DIR'; cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME\apps\desktop; cmd /c 'nsh run --port $PORT 2>&1'" > "$LOG_FILE" 2>&1 &
+  disown
+  echo "起動しました（バックグラウンド、$APP_NAME）。ログ: $LOG_FILE"
+  echo "停止するには: mise run stop"
 else
-  bun x electrobun dev
+  cd apps/desktop
+  # --nameはmacOSのホストだけが受け付ける（メニューバーのアプリ名）
+  NIWATERM_APP_NAME="$APP_NAME" NIWATERM_CONFIG_DIR="$CONFIG_DIR" nsh run --port "$PORT" --name "$APP_NAME"
+fi
+'''
+
+# 開発用ホストもパッケージ版もこのワークツリーのapps/desktop/配下の実行ファイルなので、実行パスで
+# 絞れば別のワークツリー（dailyなど）を巻き込まない。nsh.exe本体は実行パスが共通のため、
+# このワークツリーのポートを指定したコマンドラインで見分ける
+[tasks.stop]
+description = "Windows実機で起動中のniwaterm（現在のブランチ・ワークツリーのもの）を停止する。macOSはmise run startをCtrl+Cで止める"
+run = '''
+if [ "$(git branch --show-current)" = "main" ]; then PORT=8791; else PORT=8790; fi
+WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
+powershell.exe -NoProfile -Command "\$root = \$env:USERPROFILE + '\niwaterm-worktrees\\$WORKTREE_NAME\apps\desktop\\'; \$procs = Get-CimInstance Win32_Process; \$ours = @(\$procs | Where-Object { \$_.ExecutablePath -and \$_.ExecutablePath.StartsWith(\$root, [StringComparison]::OrdinalIgnoreCase) }); \$nsh = @(\$procs | Where-Object { \$_.Name -eq 'nsh.exe' -and \$_.CommandLine -match '--port $PORT(\s|\$)' }); (\$ours + \$nsh) | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue; Write-Output ('stopped ' + \$_.ProcessId + ' ' + \$_.Name) }"
+'''
+
+# ext/のCargo.lockはWindows側のcargoが作り直すが、win:syncはWSL→Windowsの一方向で、
+# 次の同期で古いlockに戻してしまう。cargoを走らせるタスクの後で取り戻す
+[tasks."win:pull-lock"]
+hide = true
+description = "Windows側で更新されたapps/desktop/ext/*/Cargo.lockをWSL側へ取り戻す"
+run = '''
+WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
+SRC="$NIWATERM_WIN_WORKTREES_ROOT/$WORKTREE_NAME/apps/desktop/ext"
+for lock in "$SRC"/*/Cargo.lock; do
+  [ -f "$lock" ] || continue
+  DEST="apps/desktop/ext/$(basename "$(dirname "$lock")")/Cargo.lock"
+  if ! cmp -s "$lock" "$DEST"; then
+    # DrvFs上のファイルは全て777に見えるため、権限は持ち帰らない
+    cp --no-preserve=mode "$lock" "$DEST"
+    echo "Cargo.lockを取り戻しました: $DEST"
+  fi
+done
+'''
+
+# apps/desktop/tsconfig.jsonが継承する.nsh/tsconfig.jsonと、それが指す型定義（.nsh/types/）は
+# nshがrun・test・packageのたびに生成する。WSLではnshを動かさないので、取り戻さないとWSL側の
+# `bun run lint`がapps/desktop/のTSXを型チェックできない。win:syncは.nsh/を同期対象から外しているので、
+# 取り戻したものが送り返されることはない
+[tasks."win:pull-types"]
+description = "Windows側のnshが生成したTSXの型定義（apps/desktop/.nsh/tsconfig.json・types/）をWSL側へ取り戻す"
+run = '''
+WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
+SRC="$NIWATERM_WIN_WORKTREES_ROOT/$WORKTREE_NAME/apps/desktop/.nsh"
+if [ ! -f "$SRC/tsconfig.json" ]; then
+  echo "型定義がまだ生成されていません（Windows側で一度mise run start・mise run testを流す）: $SRC" >&2
+  exit 1
+fi
+mkdir -p apps/desktop/.nsh
+# DrvFs上のファイルは全て777に見えるため、権限は持ち帰らない
+cp --no-preserve=mode "$SRC/tsconfig.json" apps/desktop/.nsh/tsconfig.json
+rsync -rt --delete --perms --chmod=D755,F644 "$SRC/types/" apps/desktop/.nsh/types/
+echo "型定義を取り戻しました: $SRC -> apps/desktop/.nsh/"
+'''
+
+# rustfmtは編集のたびにClaudeのhookがかけるが、clippyはcfg(windows)のコードまで見るため
+# Windows（macOSならローカル）のcargoで回す。Claudeは.rsを編集した応答の終わりにStop hook
+# （.claude/hooks/stop-rust-lint.sh）からこのタスクを呼ぶ
+[tasks."lint:rust"]
+description = "Rust拡張（apps/desktop/ext/）をcargo fmt --check・cargo clippyで検査する（WSLならWindows実機へ同期してWindowsのcargoでclippy）"
+run = '''
+set -e
+for manifest in apps/desktop/ext/*/Cargo.toml; do
+  cargo fmt --check --manifest-path "$manifest"
+done
+if grep -qi microsoft /proc/version 2>/dev/null; then
+  mise run win:sync >/dev/null
+  WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
+  STATUS=0
+  for manifest in apps/desktop/ext/*/Cargo.toml; do
+    CRATE=$(basename "$(dirname "$manifest")")
+    powershell.exe -NoProfile -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME\apps\desktop\ext\\$CRATE; cmd /c 'cargo clippy --all-targets --color never -- -D warnings 2>&1'; exit \$LASTEXITCODE" || STATUS=$?
+  done
+  mise run win:pull-lock
+  exit "$STATUS"
+else
+  for manifest in apps/desktop/ext/*/Cargo.toml; do
+    cargo clippy --all-targets --manifest-path "$manifest" -- -D warnings
+  done
+fi
+'''
+
+# Windows実機では起動中のexeを上書きできないので、作業用の.nsh/staging/へパッケージしてから、
+# 起動中のファイルを.oldへどかして.nsh/out/へ入れ替える（scripts/install-nsh-package.ps1）。
+# 起動中のまま流してよく、新しい版は次に起動したときに使われる
+[tasks.package]
+description = "リリースパッケージを作る（mainはdaily、それ以外はwip。WSLならWindows実機へ同期してWindows向け、macOSならmacOS向け）。出力はapps/desktop/.nsh/out/"
+run = '''
+if [ "$(git branch --show-current)" = "main" ]; then APP_NAME=niwaterm-daily; else APP_NAME=niwaterm-wip; fi
+ARGS="--name $APP_NAME --id dev.eetann.$APP_NAME"
+if grep -qi microsoft /proc/version 2>/dev/null; then
+  mise run win:sync
+  WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
+  STATUS=0
+  powershell.exe -NoProfile -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); \$env:NIWATERM_APP_NAME='$APP_NAME'; cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME\apps\desktop; cmd /c 'nsh package --target windows --out .nsh/staging $ARGS 2>&1'; exit \$LASTEXITCODE" || STATUS=$?
+  mise run win:pull-lock
+  mise run win:pull-types
+  [ "$STATUS" = 0 ] || exit $STATUS
+  # Rust拡張が実行時に読み込むlibghostty-vtと、同梱するConPTY（ADR 0009）を実行ファイルの隣へ置く。
+  # Rust拡張はまず実行ファイルの隣を探す。nshが作るzipには入らないが、インストーラ（.iss）は
+  # このフォルダを丸ごと拾う
+  OUT="$NIWATERM_WIN_WORKTREES_ROOT/$WORKTREE_NAME/apps/desktop/.nsh/staging/$APP_NAME"
+  VENDOR="$NIWATERM_WIN_WORKTREES_ROOT/$WORKTREE_NAME/vendor/libghostty/bin"
+  if [ ! -f "$VENDOR/ghostty-vt.dll" ]; then
+    echo "ghostty-vt.dllがありません。先に mise run build:vendor:win を実行してください" >&2
+    exit 1
+  fi
+  if [ ! -f "$VENDOR/conpty.dll" ] || [ ! -f "$VENDOR/OpenConsole.exe" ]; then
+    echo "conpty.dll・OpenConsole.exeがありません。先に mise run fetch:conpty を実行してください" >&2
+    exit 1
+  fi
+  cp "$VENDOR/ghostty-vt.dll" "$VENDOR/conpty.dll" "$VENDOR/OpenConsole.exe" "$OUT/"
+  CONFIG_PACKAGE="$OUT/niwaterm-config"
+else
+  (cd apps/desktop && NIWATERM_APP_NAME="$APP_NAME" nsh package --target macos $ARGS) || exit $?
+  # Rust拡張は.appのContents/Frameworks/からlibghostty-vtを読み込む
+  FRAMEWORKS="apps/desktop/.nsh/out/$APP_NAME.app/Contents/Frameworks"
+  mkdir -p "$FRAMEWORKS"
+  cp -L vendor/libghostty/lib/libghostty-vt.dylib "$FRAMEWORKS/"
+  CONFIG_PACKAGE="apps/desktop/.nsh/out/$APP_NAME.app/Contents/Resources/niwaterm-config"
+fi
+# 設定ファイルの@niwaterm/configは、アプリが持つこのソースを設定VMが読む（版をアプリと揃えるため）
+mkdir -p "$CONFIG_PACKAGE"
+for f in packages/config/src/*.ts; do
+  case "$f" in *.test.ts) ;; *) cp "$f" "$CONFIG_PACKAGE/" ;; esac
+done
+# 設定ファイルをエディタで書くための型定義。アプリが起動時に設定ディレクトリの.niwaterm-types/へ同期する。
+# 中身はOSに依らないので、WSLでもWSL側で作ってWindows側のパッケージへ写す
+bun scripts/build-config-types.ts || exit $?
+CONFIG_TYPES="$(dirname "$CONFIG_PACKAGE")/niwaterm-config-types"
+mkdir -p "$CONFIG_TYPES"
+cp -RL .config-types-build/. "$CONFIG_TYPES/"
+# nshは署名まで済ませた.appを出すので、後からファイルを足すと署名の封印が崩れる
+# （codesign --verifyが落ちる）。nshと同じアドホック署名で掛け直す
+if [ "$(uname)" = "Darwin" ]; then
+  codesign --force --sign - --preserve-metadata=entitlements,requirements,flags,runtime "apps/desktop/.nsh/out/$APP_NAME.app"
+fi
+# 起動中でも入れ替えられるよう、作業用のフォルダから出力先へ移す。zipと.issも出力先へ写す
+if grep -qi microsoft /proc/version 2>/dev/null; then
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$d = \$env:USERPROFILE + '\niwaterm-worktrees\\$WORKTREE_NAME\apps\desktop\.nsh'; & (\$env:USERPROFILE + '\niwaterm-worktrees\\$WORKTREE_NAME\scripts\install-nsh-package.ps1') -From (\$d + '\staging\\$APP_NAME') -To (\$d + '\out\\$APP_NAME'); Copy-Item -Force (\$d + '\staging\\$APP_NAME.*') (\$d + '\out\')" || exit $?
+fi
+'''
+
+# nsh testはapps/desktopのTSXのテスト（ヘッドレス）に加えて、ext/のクレートのcargo testも流す。
+# E2Eはビルドしない決まり（docs/build/e2e-testing.md）なので、mise run packageで作ったwipのパッケージを使う
+[tasks.test]
+description = "テストをまとめて流す（bun test・nsh test〈cargo test込み〉・wipのパッケージへのE2E）"
+usage = '''
+flag "--no-e2e" help="E2Eを飛ばす（wipのパッケージを作っていないとき）"
+arg "[filter]" var=#true help="E2Eのテストファイル名の一部（省略時は全部）"
+'''
+run = '''
+set -e
+bun test
+if grep -qi microsoft /proc/version 2>/dev/null; then
+  mise run win:sync
+  WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
+  PS_PREFIX="[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME"
+  STATUS=0
+  # 標準入力はNULにする。閉じない入力（エージェントのシェルなど）を継ぐと、テストの実行ファイルが入力を待って止まる
+  powershell.exe -NoProfile -Command "$PS_PREFIX\apps\desktop; \$env:NIWATERM_APP_NAME='niwaterm-wip'; cmd /c 'nsh test 2>&1 < NUL'; exit \$LASTEXITCODE" || STATUS=$?
+  mise run win:pull-lock
+  mise run win:pull-types
+  [ "$STATUS" = 0 ] || exit "$STATUS"
+  if [ "${usage_no_e2e:-false}" != "true" ]; then
+    powershell.exe -NoProfile -Command "$PS_PREFIX; cmd /c 'bun e2e/run.ts ${usage_filter:-} 2>&1'; exit \$LASTEXITCODE"
+  fi
+else
+  (cd apps/desktop && NIWATERM_APP_NAME=niwaterm-wip nsh test)
+  if [ "${usage_no_e2e:-false}" != "true" ]; then
+    bun e2e/run.ts ${usage_filter:-}
+  fi
 fi
 '''
 
 [tasks."win:sync"]
-description = "WSL側のソースコードをWindows側のworktree別ディレクトリへrsyncで同期し、依存関係も入れ直す（docs/windows-build.md ステップ2相当）"
+description = "WSL側のソースコードをWindows側のworktree別ディレクトリへrsyncで同期し、依存関係も入れ直す（docs/build/windows-build.md参照）"
 run = '''
 if [ -z "$NIWATERM_WIN_WORKTREES_ROOT" ]; then
   echo "NIWATERM_WIN_WORKTREES_ROOT が未設定です。mise.toml先頭のコメントを参照し mise.local.toml に設定してください" >&2
@@ -184,14 +300,13 @@ if [ -z "$NIWATERM_WIN_WORKTREES_ROOT" ]; then
 fi
 WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
 TARGET="$NIWATERM_WIN_WORKTREES_ROOT/$WORKTREE_NAME"
-# nsh版（apps/desktop）のtarget/・.nsh/はWindows側のビルド成果物なので、--deleteで消さないよう除外する
-rsync -a --delete --exclude '.git' --exclude 'node_modules' --exclude 'build' --exclude 'vendor' \
-  --exclude '.hutch' --exclude '.tailwind-build' --exclude '.config-types-build' \
-  --exclude 'target' --exclude '.nsh' \
+# apps/desktop/のtarget/・.nsh/はWindows側のビルド成果物なので、--deleteで消さないよう除外する
+rsync -a --delete --exclude '.git' --exclude 'node_modules' --exclude 'vendor' \
+  --exclude '.config-types-build' --exclude 'target' --exclude '.nsh' \
   ./ "$TARGET/"
 echo "synced to $TARGET"
 # vendor/はghosttyソース全体(数百MB)を含むため丸ごとの同期対象からは除外しているが、
-# 実行時に必要なビルド成果物(bin/*.dll・include/、docs/build/windows-build.md ステップ3参照)だけは
+# 実行時に必要なビルド成果物(bin/*.dll・include/)だけは
 # 新規ディレクトリ作成時の同期漏れを防ぐため個別に同期する。宛先の"vendor"自体が存在しない
 # 新規ディレクトリの場合、rsyncが多階層の中間ディレクトリを一度に作れず失敗するため、
 # --mkpathで宛先の中間ディレクトリを明示的に作らせる。
@@ -205,183 +320,9 @@ fi
 powershell.exe -NoProfile -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME; bun install"
 '''
 
-# ログは固定パスに毎回上書き（ファイルが際限なく増えないようにするため）。
-# 起動コマンド自体は .agents/skills/windows-gui-testing/SKILL.md の定型と同じ。
-[tasks."win:start"]
-hide = true
-description = "Windows実機でniwatermをdevモードでバックグラウンド起動する（要win:sync済み。startタスクが解決したNIWATERM_APP_NAMEを引き継ぐ）"
-run = '''
-WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
-APP_NAME="${NIWATERM_APP_NAME:-niwaterm-wip}"
-LOG_FILE="/tmp/niwaterm-win-${APP_NAME#niwaterm-}.log"
-# HUTCH_HOMEはWSL側のexportではWindows側のプロセスに伝わらないため、ここで明示的に渡す
-# （分離する理由はstartタスクのコメント参照）
-HUTCH_SUFFIX="${APP_NAME#niwaterm-}"
-# startタスクを経由せず単独で呼ばれた場合も同じ解決になるようフォールバックを持つ
-# （wip専用の設定ディレクトリを渡す理由はstartタスクのコメント参照）
-CONFIG_DIR=""
-if [ "$APP_NAME" = "niwaterm-wip" ]; then
-  CONFIG_DIR="${NIWATERM_CONFIG_DIR:-$NIWATERM_WIP_CONFIG_DIR}"
-fi
-nohup powershell.exe -NoProfile -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); \$env:NIWATERM_APP_NAME='$APP_NAME'; \$env:NIWATERM_CONFIG_DIR='$CONFIG_DIR'; \$env:HUTCH_HOME=\$env:USERPROFILE + '\.hutch-$HUTCH_SUFFIX'; cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME; bun x electrobun dev" > "$LOG_FILE" 2>&1 &
-disown
-echo "起動しました（バックグラウンド、$APP_NAME）。ログ: $LOG_FILE"
-echo "停止するには: mise run win:stop:mine"
-# electrobun devはバックグラウンドで動くため、ビルドの終わりをここでは待てない。preBuildが
-# 型定義を書き直すのを別プロセスで待ってから取り戻す（取り戻す理由はwin:pull-config-typesのコメント参照）。
-# stampは生成の最後に書かれるので、起動前に作った目印より新しくなった時点で生成は終わっている
-MARKER=$(mktemp)
-STAMP="$NIWATERM_WIN_WORKTREES_ROOT/$WORKTREE_NAME/.config-types-build/stamp"
-TYPES_LOG_FILE="/tmp/niwaterm-win-${APP_NAME#niwaterm-}-config-types.log"
-nohup sh -c '
-  i=0
-  while [ "$i" -lt 300 ]; do
-    if [ "$1" -nt "$2" ]; then mise run win:pull-config-types; break; fi
-    sleep 2
-    i=$((i + 1))
-  done
-  rm -f "$2"
-' _ "$STAMP" "$MARKER" > "$TYPES_LOG_FILE" 2>&1 &
-disown
-'''
-
-# 設定ファイル向けの型定義（.config-types-build/）はpreBuildが生成するため、Windows側の
-# 同期先にしかできない。WSL側の`niwa init`はWSL側の作業ディレクトリの.config-types-build/を
-# 設定ディレクトリへコピーするので、取り戻さないとWSLの設定ディレクトリの型定義が古いまま残る。
-# win:syncは.config-types-build/を同期対象から外しているので、取り戻したものが送り返されることはない
-[tasks."win:pull-config-types"]
-hide = true
-description = "Windows側のビルドで生成した型定義（.config-types-build/）をWSL側の作業ディレクトリへ取り戻す"
-run = '''
-WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
-SRC="$NIWATERM_WIN_WORKTREES_ROOT/$WORKTREE_NAME/.config-types-build"
-if [ ! -f "$SRC/stamp" ]; then
-  echo "型定義がまだ生成されていません: $SRC" >&2
-  exit 1
-fi
-# DrvFs上のファイルは全て777に見える。そのまま持ち帰るとniwa initが設定ディレクトリへ実行権限付きで置くため揃える
-rsync -rt --delete --perms --chmod=D755,F644 "$SRC/" ./.config-types-build/
-echo "型定義を取り戻しました: $SRC -> ./.config-types-build/（設定ディレクトリへ置くには niwa init）"
-'''
-
-# electrobun 2.0.1のHutchは`~/.hutch/state/locks/graph.lock`という
-# プロジェクト単位ではなくユーザー単位でグローバルなロックを使っており、project_root自体を
-# 分離していても、Hutchプロセス（electrobun dev/build問わず）が
-# 1つでも生きている間は別のHutchプロセスの起動処理そのものが完全にブロックされる（実機で
-# 再現・確認済み）。ビルド済みのlauncher.exeはHutch（hutch.exe/hutch-engine.exe）を経由せず
-# 単独で動くため、このロックの影響を受けない。wip/dailyを同時起動したい場合は、両方を順番に
-# `mise run start`でビルド完了させてから`mise run win:stop:mine`で止め、それぞれで本タスクを
-# 使ってlauncher.exeを直接起動する（同時にelectrobun devでビルドしようとすると片方がスタック
-# するため、ビルドは必ず順番に行うこと）。ホットリロードは失われる。
-[tasks."win:start:built"]
-description = "ビルド済みのlauncher.exeをelectrobun devを経由せず直接起動する（Hutchのグローバルビルドロックを回避し、wip/dailyを同時起動する場合に使う。事前にmise run startでのビルド完了が必要）"
-run = '''
-if [ "$(git branch --show-current)" = "main" ]; then
-  APP_NAME=niwaterm-daily
-else
-  APP_NAME=niwaterm-wip
-fi
-WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
-# startタスクを経由しないため、wip専用の設定ディレクトリの引き渡しもここで行う（理由はstartタスク参照）
-CONFIG_DIR=""
-if [ "$APP_NAME" = "niwaterm-wip" ]; then
-  CONFIG_DIR="${NIWATERM_CONFIG_DIR:-$NIWATERM_WIP_CONFIG_DIR}"
-fi
-powershell.exe -NoProfile -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); \$env:NIWATERM_CONFIG_DIR='$CONFIG_DIR'; \$launcher = \$env:USERPROFILE + '\niwaterm-worktrees\\$WORKTREE_NAME\build\\$APP_NAME\dev-win-x64\\$APP_NAME-dev\bin\launcher.exe'; if (-not (Test-Path \$launcher)) { Write-Error (\"launcher.exeが見つかりません: \" + \$launcher + \" -- 先に mise run start でelectrobun devビルドを1回完了させてください\"); exit 1 }; Start-Process -FilePath \$launcher"
-echo "launcher.exeを直接起動しました（$APP_NAME）。Hutchのグローバルビルドロックの影響を受けないため、もう片方が起動中でも同時起動できる"
-echo "停止するには: mise run win:stop:mine"
-'''
-
-# WSL→Windows間はプロセスグループもシグナルも共有しないため、win:startをCtrl+Cで止めても
-# Windows側のbun.exe/electrobun.exeは残り続ける。停止は明示的なプロセスkillが必須。
-# hutch.exe/hutch-engine.exe（Hutchのビルドプロセス）も対象に含める。
-# Windowsのプロセスは親をkillしても子は自動終了しないため、ビルド中に強制終了すると
-# hutch-engine.exeが孤児プロセスとして残り、.hutch/locks/electrobun-build.lockを掴んだまま
-# 後続のビルドを無期限にブロックすることがある（実機で確認済み）。
-# launcher.exe（win:start:builtがelectrobun devを経由せず直接起動したプロセス自体。子のbun.exeが
-# 死んでも親のlauncher.exeは自動終了しない）も対象に含める。
-[tasks."win:stop"]
-description = "Windows実機で起動中のniwaterm（開発中/普段遣い問わず全て）を停止する"
-run = '''
-PS_PREFIX='[Console]::OutputEncoding=[Text.Encoding]::UTF8; $env:PATH=[Environment]::GetEnvironmentVariable("PATH","User")+";"+[Environment]::GetEnvironmentVariable("PATH","Machine"); '
-powershell.exe -NoProfile -Command "$PS_PREFIX Get-Process | Where-Object { \$_.ProcessName -match 'bun|electrobun|hutch|launcher' } | Stop-Process -Force -ErrorAction SilentlyContinue"
-echo "停止コマンドを送りました"
-'''
-
-# 開発中ビルド(niwaterm-wip-dev)と普段遣いビルド(niwaterm-daily-dev)を同時に起動できるよう、
-# appSupportDir・IPCソケット・WSLブリッジポートをアプリ名別に分けている
-# （src/bun/app-paths.ts・ipc-server.ts参照。NIWATERM_APP_NAME環境変数でアプリ名を切り替える。
-# electrobun.config.ts参照）。停止時に無印win:stopで両方まとめて巻き込まないよう、
-# 現在のブランチに対応する方だけを実行ファイルのパス(ExecutablePath)で判別して停止する。
-[tasks."win:stop:mine"]
-description = "現在のブランチに対応するniwatermビルドのみWindows実機で停止する（mainはdaily扱い、それ以外はwip扱い）"
-run = '''
-if [ "$(git branch --show-current)" = "main" ]; then
-  APP_NAME=niwaterm-daily
-else
-  APP_NAME=niwaterm-wip
-fi
-powershell.exe -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { \$_.ExecutablePath -like '*$APP_NAME-dev\*' } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }"
-echo "停止コマンドを送りました（$APP_NAME）"
-'''
-
-# reader lease（起動中インスタンスの生存確認、正常終了・クラッシュ問わずOSが自動解放するはずの
-# advisory file lock）が実機でstaleのまま残り続け、後続のビルドが
-# `Waiting for the project build lock...`のまま無期限に止まることがある。
-# 本来hutch側が自動検出・削除する設計のはずだが機能しないことがあるため、手動診断・復旧用に
-# 用意する。build.lockのロック状態を表示し、readers配下のstale lease（ロック不能=解放済み）は
-# その場で削除、生存中のものは残す。
-[tasks."win:lock-status"]
-description = "現在のブランチに対応するniwatermのHutchビルドロック状態を診断する（staleなreader leaseは自動削除）"
-run = '''
-if [ "$(git branch --show-current)" = "main" ]; then
-  APP_NAME=niwaterm-daily
-else
-  APP_NAME=niwaterm-wip
-fi
-WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
-echo "対象: $APP_NAME ($WORKTREE_NAME)"
-powershell.exe -NoProfile -Command "\$lockDir = \$env:USERPROFILE + '\niwaterm-worktrees\' + '$WORKTREE_NAME' + '\.hutch\locks'; \$buildLock = Join-Path \$lockDir 'electrobun-build.lock'; if (Test-Path \$buildLock) { try { \$fs = [System.IO.File]::Open(\$buildLock,'Open','ReadWrite','None'); \$fs.Close(); Write-Output 'build.lock: OK (unlocked)' } catch { Write-Output 'build.lock: LOCKED (someone is building or running)' } } else { Write-Output 'build.lock: not created yet' }; \$readersDir = Join-Path \$lockDir 'electrobun-readers'; if (Test-Path \$readersDir) { \$leases = Get-ChildItem \$readersDir -Filter '*.lease'; if (\$leases.Count -eq 0) { Write-Output 'readers: none' }; foreach (\$lease in \$leases) { try { \$fs = [System.IO.File]::Open(\$lease.FullName,'Open','ReadWrite','None'); \$fs.Close(); Remove-Item \$lease.FullName -Force; Write-Output \"reader lease STALE, removed: \$(\$lease.Name)\" } catch { Write-Output \"reader lease ALIVE, kept: \$(\$lease.Name)\" } } } else { Write-Output 'readers dir: none' }; Write-Output '--- hutch-related processes (all worktrees) ---'; Get-CimInstance Win32_Process | Where-Object { \$_.ProcessName -match 'hutch' } | Select-Object ProcessId,ParentProcessId,ProcessName,ExecutablePath | Format-Table -AutoSize"
-echo "build.lockがLOCKEDのまま進まない場合は、上のhutch関連プロセスを確認しStop-Processで手動終了する"
-'''
-
-# タスクバー・スタートメニューのショートカット（`launcher.exe`）が実行するのは、ビルド成果物
-# （build/<アプリ名>/dev-win-x64/<アプリ名>-dev/Resources/app）へ焼き込まれたアプリコードであり、
-# 同期しただけのソースではない。そのためwin:syncだけではショートカット起動側に変更が反映されず、
-# かといってwin:start（electrobun dev）まで行くとアプリが起動してしまう。ビルドだけを行う
-# hutchのサブコマンド（electrobun build）で「起動せずに反映する」ための口を用意する。
-[tasks."win:build"]
-description = "Windows実機でniwatermのdevビルドのみ行う（起動はしない。要win:sync済み。タスクバーのショートカットから起動する側を最新にする用途）"
-run = '''
-WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
-# 単体で叩かれても対象を取り違えないよう、win:stop:mineと同じくブランチから判定する
-# （呼び出し元が解決したNIWATERM_APP_NAMEがあればそれを優先する）
-if [ -n "$NIWATERM_APP_NAME" ]; then
-  APP_NAME="$NIWATERM_APP_NAME"
-elif [ "$(git branch --show-current)" = "main" ]; then
-  APP_NAME=niwaterm-daily
-else
-  APP_NAME=niwaterm-wip
-fi
-HUTCH_SUFFIX="${APP_NAME#niwaterm-}"
-# electrobunはbuildFolder配下をビルドの度にrmSyncで丸ごと作り直すため、対象アプリが起動中だと
-# ファイルロックでEACCESになる（electrobun.config.tsのbuildFolderのコメント参照）。
-# 常用中のdailyを黙って落とすと作業を巻き込むので、検出したら停止はユーザーの判断に委ねて中断する。
-RUNNING=$(powershell.exe -NoProfile -Command "@(Get-CimInstance Win32_Process | Where-Object { \$_.ExecutablePath -like '*$APP_NAME-dev\*' }).Count" | tr -d '\r')
-if [ "${RUNNING:-0}" != "0" ]; then
-  echo "$APP_NAME が起動中のためビルドできません（成果物フォルダを作り直す際にファイルがロックされる）。終了してから再実行してください: mise run win:stop:mine" >&2
-  echo "なお、このタスクを$APP_NAMEのタブ内から実行していると自分ごと巻き込むので、別インスタンス（wip側のタブ等）かWindows Terminalから実行すること" >&2
-  exit 1
-fi
-# HUTCH_HOMEを分ける理由はstartタスクのコメント参照（WSL側のexportは伝わらないため明示的に渡す）
-powershell.exe -NoProfile -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); \$env:NIWATERM_APP_NAME='$APP_NAME'; \$env:HUTCH_HOME=\$env:USERPROFILE + '\.hutch-$HUTCH_SUFFIX'; cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME; bun x electrobun build --env=dev"
-mise run win:pull-config-types
-echo "ビルドしました（$APP_NAME、起動はしていない）。タスクバー等のショートカットから起動すると反映されています"
-'''
-
-# E2Eテスト（e2e/、詳細: docs/build/e2e-testing.md）。テスト対象はwipのビルド済みlauncherで、
+# E2Eテスト（e2e/、詳細: docs/build/e2e-testing.md）。テスト対象はmise run packageで作ったwipのパッケージで、
 # テストごとに使い捨ての設定・状態ディレクトリで起動するため、起動中のwip・dailyとは干渉しない。
-# ビルドはしないので、アプリ側を変えたら先にwipをビルドしておく（Windowsはmise run win:build）。
+# ビルドはしないので、アプリ側を変えたら先にwipのパッケージを作り直しておく。
 # WSL上ではアプリを起動できず、CLIもNIWATERM_SOCKETを見ずにdailyへ繋がるため、
 # Windows側へ同期してWindowsのBunで実行する
 [tasks.e2e]
@@ -412,10 +353,10 @@ done
 # vendor/はgitignore対象（worktree作成時は.gtrconfigのpostCreateフックでmainからコピーされる）
 # なので、devで検証済みのビルド成果物をここでmain側にもコピーして反映する。
 # 取り込みだけではタスクバーのショートカットから起動するdailyに反映されない（ショートカットが
-# 起動するのはパッケージ）ので、nsh版のパッケージまでこのタスクで行う。
+# 起動するのはパッケージ）ので、パッケージまでこのタスクで行う。
 # 起動は含めない（タスクバーから起動する運用を前提にしているため）。
 [tasks."daily:merge-dev"]
-description = "daily側(mainブランチ)でdevブランチの変更をff-onlyで取り込み、依存関係とvendorを入れ直し、nsh版のパッケージまで済ませる（起動はしない）"
+description = "daily側(mainブランチ)でdevブランチの変更をff-onlyで取り込み、依存関係とvendorを入れ直し、パッケージまで済ませる（起動はしない）"
 run = '''
 current_branch=$(git branch --show-current)
 if [ "$current_branch" != "main" ]; then
@@ -432,8 +373,8 @@ elif [ -d "$DEV_WORKTREE/vendor" ]; then
   cp -r "$DEV_WORKTREE/vendor" vendor
   echo "vendorを$DEV_WORKTREEから同期しました"
 fi
-# nsh版は起動中のdailyのまま入れ替えられる。新しい版は次にdailyを起動し直したときに使われる
-mise run nsh:package
+# パッケージは起動中のdailyのまま入れ替えられる。新しい版は次にdailyを起動し直したときに使われる
+mise run package
 '''
 
 # niwaterm CLIのリンク。ワークツリーごとに別名で共存させる。
@@ -488,209 +429,3 @@ description = "ドキュメントサイト（website/）を静的ビルドする
 dir = "website"
 run = "bun install && bun run build"
 
-# ---- nsh版（apps/desktop、詳細: docs/build/nsh-build.md） ----
-# 移行中はElectrobun版のタスク（start・win:*）と並べて置き、nsh版のものは`nsh:`で始める。
-# wip/dailyの判定は他のタスクと同じく現在のブランチで行う。アプリ名はRust拡張のbuild.rsが
-# NIWATERM_APP_NAMEからビルド時に焼き込むので、ビルド・起動の両方で渡す。
-# `nsh run`の開発サーバーのポートはwip/dailyで分ける。同じポートで起動すると、nshが先に
-# 動いている側のセッションを止めて置き換えるため
-
-[tasks."nsh:start"]
-description = "nsh版を開発モード（nsh run）で起動する（mainはdaily扱い、それ以外はwip扱い。WSLならWindows実機へ同期してバックグラウンド起動）"
-run = '''
-if [ "$(git branch --show-current)" = "main" ]; then
-  APP_NAME=niwaterm-daily; PORT=8791
-else
-  APP_NAME=niwaterm-wip; PORT=8790
-fi
-CONFIG_DIR=""
-if [ "$APP_NAME" = "niwaterm-wip" ]; then
-  CONFIG_DIR="${NIWATERM_CONFIG_DIR:-$NIWATERM_WIP_CONFIG_DIR}"
-fi
-if grep -qi microsoft /proc/version 2>/dev/null; then
-  mise run win:sync
-  WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
-  LOG_FILE="/tmp/niwaterm-nsh-${APP_NAME#niwaterm-}.log"
-  nohup powershell.exe -NoProfile -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); \$env:NIWATERM_APP_NAME='$APP_NAME'; \$env:NIWATERM_CONFIG_DIR='$CONFIG_DIR'; cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME\apps\desktop; cmd /c 'nsh run --port $PORT 2>&1'" > "$LOG_FILE" 2>&1 &
-  disown
-  echo "起動しました（バックグラウンド、$APP_NAME、nsh版）。ログ: $LOG_FILE"
-  echo "停止するには: mise run nsh:stop"
-else
-  cd apps/desktop
-  # --nameはmacOSのホストだけが受け付ける（メニューバーのアプリ名）
-  NIWATERM_APP_NAME="$APP_NAME" NIWATERM_CONFIG_DIR="$CONFIG_DIR" nsh run --port "$PORT" --name "$APP_NAME"
-fi
-'''
-
-# 開発用ホストもパッケージ版もこのワークツリーのapps/desktop/配下の実行ファイルなので、実行パスで
-# 絞れば別のワークツリー（dailyなど）を巻き込まない。nsh.exe本体は実行パスが共通のため、
-# このワークツリーのポートを指定したコマンドラインで見分ける
-[tasks."nsh:stop"]
-description = "Windows実機で起動中のnsh版（現在のブランチ・ワークツリーのもの）を停止する。macOSはnsh:startをCtrl+Cで止める"
-run = '''
-if [ "$(git branch --show-current)" = "main" ]; then PORT=8791; else PORT=8790; fi
-WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
-powershell.exe -NoProfile -Command "\$root = \$env:USERPROFILE + '\niwaterm-worktrees\\$WORKTREE_NAME\apps\desktop\\'; \$procs = Get-CimInstance Win32_Process; \$ours = @(\$procs | Where-Object { \$_.ExecutablePath -and \$_.ExecutablePath.StartsWith(\$root, [StringComparison]::OrdinalIgnoreCase) }); \$nsh = @(\$procs | Where-Object { \$_.Name -eq 'nsh.exe' -and \$_.CommandLine -match '--port $PORT(\s|\$)' }); (\$ours + \$nsh) | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue; Write-Output ('stopped ' + \$_.ProcessId + ' ' + \$_.Name) }"
-'''
-
-# ext/のCargo.lockはWindows側のcargoが作り直すが、win:syncはWSL→Windowsの一方向で、
-# 次の同期で古いlockに戻してしまう。cargoを走らせるタスクの後で取り戻す
-[tasks."nsh:pull-lock"]
-hide = true
-description = "Windows側で更新されたapps/desktop/ext/*/Cargo.lockをWSL側へ取り戻す"
-run = '''
-WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
-SRC="$NIWATERM_WIN_WORKTREES_ROOT/$WORKTREE_NAME/apps/desktop/ext"
-for lock in "$SRC"/*/Cargo.lock; do
-  [ -f "$lock" ] || continue
-  DEST="apps/desktop/ext/$(basename "$(dirname "$lock")")/Cargo.lock"
-  if ! cmp -s "$lock" "$DEST"; then
-    # DrvFs上のファイルは全て777に見えるため、権限は持ち帰らない
-    cp --no-preserve=mode "$lock" "$DEST"
-    echo "Cargo.lockを取り戻しました: $DEST"
-  fi
-done
-'''
-
-# apps/desktop/tsconfig.jsonが継承する.nsh/tsconfig.jsonと、それが指す型定義（.nsh/types/）は
-# nshがrun・test・packageのたびに生成する。WSLではnshを動かさないので、取り戻さないとWSL側の
-# `bun run lint`がnsh版のTSXを型チェックできない。win:syncは.nsh/を同期対象から外しているので、
-# 取り戻したものが送り返されることはない
-[tasks."nsh:pull-types"]
-description = "Windows側のnshが生成したTSXの型定義（apps/desktop/.nsh/tsconfig.json・types/）をWSL側へ取り戻す"
-run = '''
-WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
-SRC="$NIWATERM_WIN_WORKTREES_ROOT/$WORKTREE_NAME/apps/desktop/.nsh"
-if [ ! -f "$SRC/tsconfig.json" ]; then
-  echo "型定義がまだ生成されていません（Windows側で一度mise run nsh:start・nsh:testを流す）: $SRC" >&2
-  exit 1
-fi
-mkdir -p apps/desktop/.nsh
-# DrvFs上のファイルは全て777に見えるため、権限は持ち帰らない
-cp --no-preserve=mode "$SRC/tsconfig.json" apps/desktop/.nsh/tsconfig.json
-rsync -rt --delete --perms --chmod=D755,F644 "$SRC/types/" apps/desktop/.nsh/types/
-echo "型定義を取り戻しました: $SRC -> apps/desktop/.nsh/"
-'''
-
-# rustfmtは編集のたびにClaudeのhookがかけるが、clippyはcfg(windows)のコードまで見るため
-# Windows（macOSならローカル）のcargoで回す。Claudeは.rsを編集した応答の終わりにStop hook
-# （.claude/hooks/stop-rust-lint.sh）からこのタスクを呼ぶ
-[tasks."nsh:lint"]
-description = "nsh版のRust拡張（apps/desktop/ext/）をcargo fmt --check・cargo clippyで検査する（WSLならWindows実機へ同期してWindowsのcargoでclippy）"
-run = '''
-set -e
-for manifest in apps/desktop/ext/*/Cargo.toml; do
-  cargo fmt --check --manifest-path "$manifest"
-done
-if grep -qi microsoft /proc/version 2>/dev/null; then
-  mise run win:sync >/dev/null
-  WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
-  STATUS=0
-  for manifest in apps/desktop/ext/*/Cargo.toml; do
-    CRATE=$(basename "$(dirname "$manifest")")
-    powershell.exe -NoProfile -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME\apps\desktop\ext\\$CRATE; cmd /c 'cargo clippy --all-targets --color never -- -D warnings 2>&1'; exit \$LASTEXITCODE" || STATUS=$?
-  done
-  mise run nsh:pull-lock
-  exit "$STATUS"
-else
-  for manifest in apps/desktop/ext/*/Cargo.toml; do
-    cargo clippy --all-targets --manifest-path "$manifest" -- -D warnings
-  done
-fi
-'''
-
-# Windows実機では起動中のexeを上書きできないので、作業用の.nsh/staging/へパッケージしてから、
-# 起動中のファイルを.oldへどかして.nsh/out/へ入れ替える（scripts/install-nsh-package.ps1）。
-# 起動中のまま流してよく、新しい版は次に起動したときに使われる
-[tasks."nsh:package"]
-description = "nsh版のリリースパッケージを作る（mainはdaily、それ以外はwip。WSLならWindows実機へ同期してWindows向け、macOSならmacOS向け）。出力はapps/desktop/.nsh/out/"
-run = '''
-if [ "$(git branch --show-current)" = "main" ]; then APP_NAME=niwaterm-daily; else APP_NAME=niwaterm-wip; fi
-ARGS="--name $APP_NAME --id dev.eetann.$APP_NAME"
-if grep -qi microsoft /proc/version 2>/dev/null; then
-  mise run win:sync
-  WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
-  STATUS=0
-  powershell.exe -NoProfile -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); \$env:NIWATERM_APP_NAME='$APP_NAME'; cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME\apps\desktop; cmd /c 'nsh package --target windows --out .nsh/staging $ARGS 2>&1'; exit \$LASTEXITCODE" || STATUS=$?
-  mise run nsh:pull-lock
-  mise run nsh:pull-types
-  [ "$STATUS" = 0 ] || exit $STATUS
-  # Rust拡張が実行時に読み込むlibghostty-vtと、同梱するConPTY（ADR 0009）を実行ファイルの隣へ置く。
-  # Rust拡張はまず実行ファイルの隣を探す。nshが作るzipには入らないが、インストーラ（.iss）は
-  # このフォルダを丸ごと拾う
-  OUT="$NIWATERM_WIN_WORKTREES_ROOT/$WORKTREE_NAME/apps/desktop/.nsh/staging/$APP_NAME"
-  VENDOR="$NIWATERM_WIN_WORKTREES_ROOT/$WORKTREE_NAME/vendor/libghostty/bin"
-  if [ ! -f "$VENDOR/ghostty-vt.dll" ]; then
-    echo "ghostty-vt.dllがありません。先に mise run build:vendor:win を実行してください" >&2
-    exit 1
-  fi
-  if [ ! -f "$VENDOR/conpty.dll" ] || [ ! -f "$VENDOR/OpenConsole.exe" ]; then
-    echo "conpty.dll・OpenConsole.exeがありません。先に mise run build:native を実行してください" >&2
-    exit 1
-  fi
-  cp "$VENDOR/ghostty-vt.dll" "$VENDOR/conpty.dll" "$VENDOR/OpenConsole.exe" "$OUT/"
-  CONFIG_PACKAGE="$OUT/niwaterm-config"
-else
-  (cd apps/desktop && NIWATERM_APP_NAME="$APP_NAME" nsh package --target macos $ARGS) || exit $?
-  # Rust拡張は.appのContents/Frameworks/からlibghostty-vtを読み込む
-  FRAMEWORKS="apps/desktop/.nsh/out/$APP_NAME.app/Contents/Frameworks"
-  mkdir -p "$FRAMEWORKS"
-  cp -L vendor/libghostty/lib/libghostty-vt.dylib "$FRAMEWORKS/"
-  CONFIG_PACKAGE="apps/desktop/.nsh/out/$APP_NAME.app/Contents/Resources/niwaterm-config"
-fi
-# 設定ファイルの@niwaterm/configは、アプリが持つこのソースを設定VMが読む（版をアプリと揃えるため）
-mkdir -p "$CONFIG_PACKAGE"
-for f in packages/config/src/*.ts; do
-  case "$f" in *.test.ts) ;; *) cp "$f" "$CONFIG_PACKAGE/" ;; esac
-done
-# 設定ファイルをエディタで書くための型定義。アプリが起動時に設定ディレクトリの.niwaterm-types/へ同期する。
-# 中身はOSに依らないので、WSLでもWSL側で作ってWindows側のパッケージへ写す
-bun scripts/build-config-types.ts || exit $?
-CONFIG_TYPES="$(dirname "$CONFIG_PACKAGE")/niwaterm-config-types"
-mkdir -p "$CONFIG_TYPES"
-cp -RL .config-types-build/. "$CONFIG_TYPES/"
-# nshは署名まで済ませた.appを出すので、後からファイルを足すと署名の封印が崩れる
-# （codesign --verifyが落ちる）。nshと同じアドホック署名で掛け直す
-if [ "$(uname)" = "Darwin" ]; then
-  codesign --force --sign - --preserve-metadata=entitlements,requirements,flags,runtime "apps/desktop/.nsh/out/$APP_NAME.app"
-fi
-# 起動中でも入れ替えられるよう、作業用のフォルダから出力先へ移す。zipと.issも出力先へ写す
-if grep -qi microsoft /proc/version 2>/dev/null; then
-  powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$d = \$env:USERPROFILE + '\niwaterm-worktrees\\$WORKTREE_NAME\apps\desktop\.nsh'; & (\$env:USERPROFILE + '\niwaterm-worktrees\\$WORKTREE_NAME\scripts\install-nsh-package.ps1') -From (\$d + '\staging\\$APP_NAME') -To (\$d + '\out\\$APP_NAME'); Copy-Item -Force (\$d + '\staging\\$APP_NAME.*') (\$d + '\out\')" || exit $?
-fi
-'''
-
-# nsh testはapps/desktopのTSXのテスト（ヘッドレス）に加えて、ext/のクレートのcargo testも流す。
-# E2Eはビルドしない決まり（docs/build/e2e-testing.md）なので、nsh:packageで作ったwipのパッケージを使う
-[tasks."nsh:test"]
-description = "nsh版の移行で確かめるテストをまとめて流す（bun test・nsh test〈cargo test込み〉・nsh版のパッケージへのE2E）"
-usage = '''
-flag "--no-e2e" help="E2Eを飛ばす（nsh版のパッケージを作っていないとき）"
-arg "[filter]" var=#true help="E2Eのテストファイル名の一部（省略時は全部）"
-'''
-run = '''
-set -e
-bun test
-if grep -qi microsoft /proc/version 2>/dev/null; then
-  mise run win:sync
-  WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
-  PS_PREFIX="[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME"
-  STATUS=0
-  # 標準入力はNULにする。閉じない入力（エージェントのシェルなど）を継ぐと、テストの実行ファイルが入力を待って止まる
-  powershell.exe -NoProfile -Command "$PS_PREFIX\apps\desktop; \$env:NIWATERM_APP_NAME='niwaterm-wip'; cmd /c 'nsh test 2>&1 < NUL'; exit \$LASTEXITCODE" || STATUS=$?
-  mise run nsh:pull-lock
-  mise run nsh:pull-types
-  [ "$STATUS" = 0 ] || exit "$STATUS"
-  if [ "${usage_no_e2e:-false}" != "true" ]; then
-    powershell.exe -NoProfile -Command "$PS_PREFIX; \$env:NIWA_E2E_LAUNCHER=(Resolve-Path 'apps\desktop\.nsh\out\niwaterm-wip\niwaterm-wip.exe').Path; cmd /c 'bun e2e/run.ts ${usage_filter:-} 2>&1'; exit \$LASTEXITCODE"
-  fi
-else
-  (cd apps/desktop && NIWATERM_APP_NAME=niwaterm-wip nsh test)
-  if [ "${usage_no_e2e:-false}" != "true" ]; then
-    # nshは実行ファイル名からアプリ名の記号を落とす（niwaterm-wip → niwatermwip）ので、Info.plistから引く
-    APP="$PWD/apps/desktop/.nsh/out/niwaterm-wip.app"
-    EXE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")
-    NIWA_E2E_LAUNCHER="$APP/Contents/MacOS/$EXE" bun e2e/run.ts ${usage_filter:-}
-  fi
-fi
-'''

@@ -1,23 +1,31 @@
-// テスト対象のアプリとCLIの解決。テスト本体が実装（Electrobun版・nsh版）の違いを知らずに済むよう、
-// 違いはこのファイルと環境変数（NIWA_E2E_LAUNCHER・NIWA_E2E_CLI）に閉じ込める。
+// テスト対象のアプリとCLIの解決。起動する実行ファイル・CLIの違いはこのファイルと
+// 環境変数（NIWA_E2E_LAUNCHER・NIWA_E2E_CLI）に閉じ込める。
 
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 export const REPO_ROOT = resolve(import.meta.dir, "..", "..");
 
-/** launcherと同じビルドに入っている、メインプロセスのバンドル */
-function mainBundlePath(launcher: string): string {
-  return join(dirname(dirname(launcher)), "Resources", "app", "bun", "index.js");
+/** `mise run package`がwip向けに作るパッケージの出力先 */
+const WIP_PACKAGE_DIR = join(REPO_ROOT, "apps", "desktop", ".nsh", "out");
+
+/**
+ * macOSの.appの実行ファイル。nshは実行ファイル名からアプリ名の記号を落とす
+ * （niwaterm-wip → niwatermwip）ので、名前を決め打ちせずInfo.plistから引く
+ */
+function macAppExecutable(app: string): string | null {
+  const plist = join(app, "Contents", "Info.plist");
+  if (!existsSync(plist)) return null;
+  const match = /<key>CFBundleExecutable<\/key>\s*<string>([^<]+)<\/string>/.exec(
+    readFileSync(plist, "utf8"),
+  );
+  return match ? join(app, "Contents", "MacOS", match[1] ?? "") : null;
 }
 
 /**
- * 起動する実行ファイル。NIWA_E2E_LAUNCHERがあればそれを使う（nsh版など別実装を流すときの口）。
- * 無ければElectrobun版のwipビルドのlauncherを探す。electrobun devを経由しないのは、Hutchの
- * グローバルなビルドロックで常用中のインスタンスの起動・ビルドとぶつかるため
- *
- * 出力先はビルド時にNIWATERM_APP_NAMEを渡したか（electrobun.config.tsのbuildFolder）で変わり、
- * 両方に成果物が残っていることがあるため、新しいほうを使う
+ * 起動する実行ファイル。NIWA_E2E_LAUNCHERがあればそれを使い、無ければ`mise run package`で作った
+ * wipのパッケージを使う。開発用ホスト（`nsh run`）を経由しないのは、テストごとに起動し直す
+ * アプリを常用中の開発サーバーとぶつけないため
  */
 export function resolveLauncher(): string {
   // WSL上のCLIはNIWATERM_SOCKETを見ずにTCPブリッジで既定のインスタンス（daily）へ繋ぐため、
@@ -29,46 +37,13 @@ export function resolveLauncher(): string {
   }
   const override = process.env["NIWA_E2E_LAUNCHER"];
   if (override) return resolve(override);
-  const candidates =
+  const found =
     process.platform === "win32"
-      ? [
-          join(
-            REPO_ROOT,
-            "build",
-            "niwaterm-wip",
-            "dev-win-x64",
-            "niwaterm-wip-dev",
-            "bin",
-            "launcher.exe",
-          ),
-          join(REPO_ROOT, "build", "dev-win-x64", "niwaterm-wip-dev", "bin", "launcher.exe"),
-        ]
-      : ["build/niwaterm-wip", "build"].flatMap((dir) =>
-          ["arm64", "x64"].map((arch) =>
-            join(
-              REPO_ROOT,
-              dir,
-              `dev-macos-${arch}`,
-              "niwaterm-wip-dev.app",
-              "Contents",
-              "MacOS",
-              "launcher",
-            ),
-          ),
-        );
-  const found = candidates
-    .filter((path) => existsSync(path) && existsSync(mainBundlePath(path)))
-    .map((path) => ({ path, builtAt: statSync(mainBundlePath(path)).mtimeMs }))
-    .sort((a, b) => b.builtAt - a.builtAt)[0]?.path;
-  if (!found) {
+      ? join(WIP_PACKAGE_DIR, "niwaterm-wip", "niwaterm-wip.exe")
+      : macAppExecutable(join(WIP_PACKAGE_DIR, "niwaterm-wip.app"));
+  if (!found || !existsSync(found)) {
     throw new Error(
-      `wipビルドのlauncherが見つかりません。先にwipをビルドするか、NIWA_E2E_LAUNCHERで実行ファイルを指定してください。探した場所:\n${candidates.join("\n")}`,
-    );
-  }
-  // 隔離用の環境変数を知らない古いビルドは、起動すると手元のwipの状態を読み書きしてしまう
-  if (!readFileSync(mainBundlePath(found), "utf8").includes("NIWATERM_STATE_DIR")) {
-    throw new Error(
-      `wipビルドが古く、E2Eテスト用に隔離できません（NIWATERM_STATE_DIRに未対応）。ビルドし直してください（macOSは mise run start、Windowsは mise run win:build）: ${found}`,
+      `wipのパッケージが見つかりません。先に mise run package でwipのパッケージを作るか、NIWA_E2E_LAUNCHERで実行ファイルを指定してください。探した場所: ${WIP_PACKAGE_DIR}`,
     );
   }
   return found;

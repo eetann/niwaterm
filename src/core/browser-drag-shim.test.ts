@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "./testing";
 import { buildBrowserDragShimScript } from "./browser-drag-shim";
 
 type Listener = (e: FakeEvent) => void;

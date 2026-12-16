@@ -3,8 +3,8 @@
 // 引数: <版> <nupkgのSHA-256>（mise.tomlの[vars]から渡される）。
 //
 // OS標準のConPTYは子の出力を描き直すため、Windows Terminalが同梱するのと同じ新しいConPTYを使う。
-// 置き先をbin/にしているのは、win:syncがbin/をWindows側へ同期し、中継exe（niwaterm-conpty.exe）と
-// 同じフォルダに並ぶため（conpty.dllはOpenConsole.exeを自分の隣から探す）。
+// 置き先をbin/にしているのは、win:syncがbin/をWindows側へ同期し、mise run packageがghostty-vt.dllと
+// 一緒にパッケージの実行ファイルの隣へ写すため（conpty.dllはOpenConsole.exeを自分の隣から探す）。
 //
 // WSLにもmacOSにもunzipがあるとは限らないため、ZIPの展開は自前で行う（必要な2ファイルだけ取り出す）。
 import { createHash } from "node:crypto";

@@ -1,4 +1,0 @@
-{
-  "extends": "../tsconfig.json",
-  "include": ["./**/*", "../src/mainview/env.d.ts"]
-}
