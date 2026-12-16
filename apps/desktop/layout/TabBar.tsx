@@ -34,6 +34,11 @@ export interface TabBarProps {
   shortcutFor?: (action: KeybindAction) => string | undefined;
   /** タブの名前を変える入力欄を開く */
   onRename(tabId: TabId, current: string): void;
+  /**
+   * ターミナルの上へ重ねて出すか。重ねるときは後ろの文字が透けないよう不透明な地で塗る
+   * （`chrome`は`backgroundOpacity`で半透明になり、背景画像があると透明になる）
+   */
+  overlay?: boolean;
   /** メニューを閉じた後などに、フォーカス中のタイルの端末へ入力を戻す */
   onRefocus(): void;
   /**
@@ -98,9 +103,6 @@ function TabItem(props: TabBarProps & { tabId: TabId }) {
   const { app, tile, tabId } = props;
   const view = app.view;
   const active = () => tabId === tile.activeTabId;
-  // 塗るのはフォーカス中のタイルの前面のタブだけ（サイドバーで今いるBoardの行だけを塗るのと揃える）。
-  // 他のタイルの前面のタブは文字色だけで示す
-  const current = () => active() && view().focusedTileId === tile.id;
   const name = () => view().tabNames[tabId] ?? tabId;
   const zoomed = () => view().zoomedTileId === tile.id;
   const autoZoom = () => view().autoZoomTabIds.includes(tabId);
@@ -127,7 +129,8 @@ function TabItem(props: TabBarProps & { tabId: TabId }) {
         props.onTabDragEnd?.(tabId, e.cancelled ? null : e.translation);
       }}
       class={
-        current()
+        // 前面のタブはタイルのフォーカスに関係なく塗る（フォーカス中のタイルはタイルの枠の色で分かる）
+        active()
           ? "cursor-pointer h-6 flex-row items-center gap-1.5 rounded-sm bg-accent pl-2 pr-1"
           : "cursor-pointer h-6 flex-row items-center gap-1.5 rounded-sm pl-2 pr-1 hover:bg-accent/60"
       }
@@ -212,7 +215,9 @@ export function TabBar(props: TabBarProps) {
     props.onRefocus();
   };
   return (
-    <View class="flex-row h-8 items-center gap-0.5 bg-chrome px-1">
+    <View
+      class={`flex-row h-8 items-center gap-0.5 px-1 ${props.overlay ? "bg-popover" : "bg-chrome"}`}
+    >
       <Each of={tile.tabIds}>{(tabId) => <TabItem {...props} tabId={tabId()} />}</Each>
       <View
         class={`${ICON_BUTTON_CLASS} self-center ml-1`}

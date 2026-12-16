@@ -204,9 +204,10 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
   const barHovered = signal(false);
   const revealed = () => edgeHovered() || barHovered();
   const inset = () => tileContentInset(props.look().tileBorderRadius);
-  const tabBar = () => (
+  const tabBar = (overlay = false) => (
     <TabBar
       app={app}
+      overlay={overlay}
       tile={tile}
       shellProfiles={() => props.shellProfiles?.() ?? []}
       browserUrl={
@@ -361,7 +362,7 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
             onMouseEnter={() => barHovered.set(true)}
             onMouseLeave={() => barHovered.set(false)}
           >
-            {tabBar()}
+            {tabBar(true)}
           </View>
         )}
       </If>
