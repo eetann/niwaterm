@@ -67,25 +67,35 @@ mouse: {
 
 選んだ文字列をコマンドに渡すときは、空白や記号が入っていてもそのまま渡せるように`'...'`で囲む。相対パスを開くには`cwd`が要るので、シェル統合を入れておく。
 
-選んだURLを同じタイルの[ブラウザタブ](/niwaterm/browser/)で開くには、`niwa.tab.create`に`tileId`と`url`を渡す。次の例では、選んだ文字列がURLなら同じタイルのブラウザタブで、ファイルのパスならOSの既定のアプリで開く。
+選んだURLを同じタイルの[ブラウザタブ](/niwaterm/browser/)で開くには、`niwa.tab.create`に`tileId`と`url`を渡す。次の例では、いつもOSの既定のアプリで開く項目を出し、選んだ文字列がURLのときだけ「タブで開く」を足す。URLを既定のブラウザで開くか、ブラウザタブで開くかをその場で選べる。
 
 ```ts
 mouse: {
   selectionMenu: (selection, niwa) => {
     const path = selection.text.trim();
     const opener = process.platform === "win32" ? "explorer.exe" : "open";
-    return [
+    const isUrl = /^https?:\/\//.test(path);
+    const items: SelectionMenuItem[] = [
       {
-        label: "開く",
+        label: `${opener}で開く`,
         run: () =>
-          /^https?:\/\//.test(path)
-            ? niwa.tab.create({ tileId: selection.tileId, url: path })
+          isUrl
+            ? niwa.link.openExternal(path)
             : niwa.shell.run(`${opener} '${path}'`, { cwd: selection.cwd }),
       },
     ];
+    if (isUrl) {
+      items.push({
+        label: "タブで開く",
+        run: () => niwa.tab.create({ tileId: selection.tileId, url: path }),
+      });
+    }
+    return items;
   },
 },
 ```
+
+`SelectionMenuItem`は`import { type SelectionMenuItem } from "@niwaterm/config"`で読み込む。URLを既定のブラウザで開くには、コマンドを通さずに`niwa.link.openExternal`を使う。
 
 ## URLをクリックで開く
 
