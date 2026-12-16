@@ -5,7 +5,7 @@
 // innerHTMLごと差し替わる描画方式では、埋め込んだ要素はその場で作り直されてしまうため、
 // 位置の情報だけをこちらで持ちオーバーレイとして重ねる（copy-overlayと同じ発想）。
 
-import type { ResolvedLinkRule } from "@niwaterm/config";
+import { type ResolvedLinkRule, WIDE_CHAR_CLASS } from "@niwaterm/config";
 import { splitCells } from "./wide-char";
 
 export interface CompiledLinkRule {
@@ -118,4 +118,63 @@ function findLinkByColumns(
     }
   }
   return null;
+}
+
+const WIDE_CHAR = new RegExp(`^[${WIDE_CHAR_CLASS}]`);
+
+/** UTF-8の先頭バイトから、その文字のバイト数を返す。先頭バイトになれない値は1 */
+function utf8Length(lead: number): number {
+  if (lead >= 0xf0) return 4;
+  if (lead >= 0xe0) return 3;
+  if (lead >= 0xc0) return 2;
+  return 1;
+}
+
+/**
+ * url（生の文字のままでも、パーセントエンコード済みでもよい）で最初に全角の文字が現れる位置。
+ * 無ければ-1
+ */
+function firstWideCharIndex(url: string): number {
+  let i = 0;
+  while (i < url.length) {
+    if (url[i] === "%" && /^%[0-9a-f]{2}/i.test(url.slice(i, i + 3))) {
+      const width = utf8Length(Number.parseInt(url.slice(i + 1, i + 3), 16)) * 3;
+      let decoded = "";
+      try {
+        decoded = decodeURIComponent(url.slice(i, i + width));
+      } catch {
+        // 不正なエンコードは1バイトぶん送って続きを見る
+        i += 3;
+        continue;
+      }
+      if (WIDE_CHAR.test(decoded)) return i;
+      i += width;
+      continue;
+    }
+    if (WIDE_CHAR.test(url.slice(i, i + 1))) return i;
+    i++;
+  }
+  return -1;
+}
+
+function safeDecodeURI(url: string): string {
+  try {
+    return decodeURI(url);
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * OSC 8のリンク先から、URLの直後に続いた全角の文字以降を外す。表示中の文字列がリンク先の一部
+ * （URLをそのまま見せている自動リンク）のときだけ外す。Claude Codeなどアプリ側の自動リンク判定は
+ * 「https://example.comを参照」の「を参照」までリンク先へ含め、パーセントエンコードして出してくることが
+ * あるため。`[説明](https://...)`のように別の文字列を見せている明示的なリンクは、書かれたリンク先を
+ * 信じて触らない
+ */
+export function trimAutolinkedHyperlink(url: string, text: string): string {
+  if (text === "" || !(url.includes(text) || safeDecodeURI(url).includes(text))) return url;
+  const index = firstWideCharIndex(url);
+  // 平文の判定と同じく、全角の文字の手前に残った句読点もURLへ含めない
+  return index > 0 ? url.slice(0, index).replace(/[.,;:!?]+$/, "") : url;
 }

@@ -9,6 +9,7 @@ import {
   type CompiledLinkRule,
   compileLinkRules,
   findLinkInCells,
+  trimAutolinkedHyperlink,
 } from "../../../src/core/link-detect";
 import { isAllowedLinkUrl } from "../../../src/core/open-link";
 import { linkEventOf, type TabContextSource } from "../../../src/core/tab-context";
@@ -35,12 +36,19 @@ export interface LinkClickEvent {
   col: number;
 }
 
+/** OSC 8のリンク。自動リンクの末尾に混ざった日本語などはリンク先から外す */
+function hyperlinkOf(e: LinkClickEvent): { url: string; text: string } | null {
+  if (e.hyperlink === null) return null;
+  return { url: trimAutolinkedHyperlink(e.hyperlink, e.hyperlinkText), text: e.hyperlinkText };
+}
+
 /** クリックした位置のリンク。OSC 8のリンクを優先し、無ければ`link.rules`で平文から探す */
 export function linkAtClick(
   e: LinkClickEvent,
   link: ResolvedLinkConfig,
 ): { url: string; text: string } | null {
-  if (e.hyperlink !== null) return { url: e.hyperlink, text: e.hyperlinkText };
+  const hyperlink = hyperlinkOf(e);
+  if (hyperlink) return hyperlink;
   const span = findLinkInCells(e.cells, e.col, compiledRules(link));
   return span ? { url: span.url, text: span.text } : null;
 }
@@ -119,11 +127,7 @@ export function createPaneLinks(options: PaneLinksOptions) {
     },
     onLinkClick(e: LinkClickEvent): void {
       const link = options.link();
-      const found = link
-        ? linkAtClick(e, link)
-        : e.hyperlink !== null
-          ? { url: e.hyperlink, text: e.hyperlinkText }
-          : null;
+      const found = link ? linkAtClick(e, link) : hyperlinkOf(e);
       if (!found) return;
       clear();
       options.onOpen(found.url, found.text);

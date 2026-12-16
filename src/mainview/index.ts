@@ -88,6 +88,7 @@ import {
   type CompiledLinkRule,
   findLinkAt,
   type LinkSpan,
+  trimAutolinkedHyperlink,
 } from "../core/link-detect";
 import { domMouseButton, mouseModsFromEvent, wheelReport } from "../core/mouse";
 import { extractNavigatedUrl } from "../core/navigated-url";
@@ -5573,7 +5574,13 @@ function linkAtEvent(e: MouseEvent): { tabId: TabId; url: string; text: string }
   const hit = findTerminalAt(e.target);
   if (!hit) return null;
   const anchor = (e.target as HTMLElement).closest<HTMLAnchorElement>(".term a[href]");
-  if (anchor) return { tabId: hit.tabId, url: anchor.href, text: anchor.textContent ?? "" };
+  if (anchor) {
+    const text = anchor.textContent ?? "";
+    // hrefプロパティはブラウザが正規化した後の値で、ホストに混ざった日本語がpunycodeへ化けて
+    // 自動リンクかどうかを判定できなくなるため、書かれたままの属性値を使う
+    const raw = anchor.getAttribute("href") ?? anchor.href;
+    return { tabId: hit.tabId, url: trimAutolinkedHyperlink(raw, text), text };
+  }
   const span = linkAtPoint(e.target, e.clientX, e.clientY)?.span;
   return span ? { tabId: hit.tabId, url: span.url, text: span.text } : null;
 }

@@ -63,8 +63,16 @@ export interface ResolvedLinkConfig {
  * 「最後の1文字はこれ以外」という形でルールへ書く
  */
 const TRAILING = ".,;:!?)\\]}";
-/** URLの内側に現れない文字。空白とクォート・山括弧で切る */
-const DELIMITERS = "\\s<>\"'`";
+/**
+ * 全角の文字（かな・漢字・ハングル・全角記号）の範囲。正規表現の文字クラスの中身として書く。
+ * 日本語の文中ではURLの直後に空白を置かず「〜を参照」と続けることが多いため、ここでURLを切る。
+ * 全角文字を生のまま含むURLは拾えなくなるが、端末に出るURLはたいていパーセントエンコード済み。
+ * uフラグ無しでも解釈できるよう、BMP内の`\u`エスケープだけで書く
+ */
+export const WIDE_CHAR_CLASS =
+  "\\u3000-\\u30ff\\u3400-\\u4dbf\\u4e00-\\u9fff\\uac00-\\ud7af\\uf900-\\ufaff\\uff00-\\uffef";
+/** URLの内側に現れない文字。空白とクォート・山括弧・全角文字で切る */
+const DELIMITERS = `\\s<>"'\`${WIDE_CHAR_CLASS}`;
 
 const URL_BODY = `[^${DELIMITERS}]*[^${DELIMITERS}${TRAILING}]`;
 

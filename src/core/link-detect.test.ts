@@ -1,6 +1,11 @@
 import { defaultLinkRules, type ResolvedLinkRule, toResolvedLinkRule } from "@niwaterm/config";
 import { describe, expect, test } from "./testing";
-import { compileLinkRules, findLinkAt, findLinkInCells } from "./link-detect";
+import {
+  compileLinkRules,
+  findLinkAt,
+  findLinkInCells,
+  trimAutolinkedHyperlink,
+} from "./link-detect";
 
 const resolvedDefaults = defaultLinkRules
   .map(toResolvedLinkRule)
@@ -77,6 +82,24 @@ describe("findLinkAt（既定ルール）", () => {
     expect(findLinkAt(line, 0, rules)).toBeNull();
   });
 
+  test("URLの直後に続く日本語はURLへ含めない", () => {
+    const line = "詳細はhttps://example.com/docsを参照。";
+    const span = findLinkAt(line, 6, rules);
+    expect(span?.url).toBe("https://example.com/docs");
+    expect(span?.endCol).toBe(6 + "https://example.com/docs".length);
+    // 日本語の上の桁はリンクの外
+    expect(findLinkAt(line, span?.endCol ?? 0, rules)).toBeNull();
+  });
+
+  test("全角の句読点・括弧でもURLを切る", () => {
+    expect(findLinkAt("（https://example.com）", 2, rules)?.url).toBe("https://example.com");
+    expect(findLinkAt("https://example.com、次へ", 0, rules)?.url).toBe("https://example.com");
+  });
+
+  test("全角文字の手前の句読点は外す", () => {
+    expect(findLinkAt("https://example.com.を見て", 0, rules)?.url).toBe("https://example.com");
+  });
+
   test("空行・負の桁ではnull", () => {
     expect(findLinkAt("", 0, rules)).toBeNull();
     expect(findLinkAt("https://example.com", -1, rules)).toBeNull();
@@ -130,5 +153,43 @@ describe("findLinkInCells", () => {
   test("空の行・負の桁ではnull", () => {
     expect(findLinkInCells([], 0, rules)).toBeNull();
     expect(findLinkInCells(["a"], -1, rules)).toBeNull();
+  });
+});
+
+describe("trimAutolinkedHyperlink", () => {
+  test("URLをそのまま見せている自動リンクは、日本語以降をリンク先から外す", () => {
+    const url = "https://example.com/docsを参照";
+    expect(trimAutolinkedHyperlink(url, url)).toBe("https://example.com/docs");
+  });
+
+  test("パーセントエンコードされた日本語も外す", () => {
+    const text = "https://example.com/docsを参照";
+    expect(trimAutolinkedHyperlink(encodeURI(text), text)).toBe("https://example.com/docs");
+  });
+
+  test("折り返しで行に見えている部分だけが表示中の文字列でも外す", () => {
+    const url = "https://example.com/docsを参照";
+    expect(trimAutolinkedHyperlink(url, "com/docsを参照")).toBe("https://example.com/docs");
+  });
+
+  test("日本語の手前の句読点も外す", () => {
+    const url = "https://example.com.です";
+    expect(trimAutolinkedHyperlink(url, url)).toBe("https://example.com");
+  });
+
+  test("日本語以外のエンコード済み文字は残す", () => {
+    const url = "https://example.com/a%20b?q=%2F";
+    expect(trimAutolinkedHyperlink(url, url)).toBe(url);
+  });
+
+  test("別の文字列を見せている明示的なリンクは触らない", () => {
+    const url = "https://ja.wikipedia.org/wiki/日本";
+    expect(trimAutolinkedHyperlink(url, "Wikipedia")).toBe(url);
+    expect(trimAutolinkedHyperlink(encodeURI(url), "Wikipedia")).toBe(encodeURI(url));
+  });
+
+  test("不正なパーセントエンコードがあっても落ちない", () => {
+    const url = "https://example.com/%E3%zzを";
+    expect(trimAutolinkedHyperlink(url, url)).toBe("https://example.com/%E3%zz");
   });
 });

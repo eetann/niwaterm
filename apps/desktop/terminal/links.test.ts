@@ -30,6 +30,15 @@ test("クリックした位置にOSC 8のリンクがあれば、平文のURLよ
   expect(found).toEqual({ url: "https://osc8.example", text: "docs" });
 });
 
+test("URLを見せているOSC 8のリンクは、末尾に混ざった日本語をリンク先から外す", () => {
+  const text = "https://example.com/docsを参照";
+  const found = linkAtClick(
+    { hyperlink: encodeURI(text), hyperlinkText: text, cells: cellsOf(text), col: 0 },
+    link,
+  );
+  expect(found).toEqual({ url: "https://example.com/docs", text });
+});
+
 test("OSC 8のリンクが無ければlink.rulesで平文から探す", () => {
   const cells = cellsOf("mail a@b.jp now");
   expect(linkAtClick({ hyperlink: null, hyperlinkText: "", cells, col: 6 }, link)).toEqual({

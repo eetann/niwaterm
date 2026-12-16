@@ -100,6 +100,7 @@ export {
   type ResolvedLinkConfig,
   type ResolvedLinkRule,
   toResolvedLinkRule,
+  WIDE_CHAR_CLASS,
 } from "./link";
 export {
   type MouseConfig,
