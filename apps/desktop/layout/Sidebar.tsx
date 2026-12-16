@@ -717,15 +717,7 @@ function WorkspaceSection(props: SectionProps) {
       >
         <Icon icon={collapsed() ? ChevronRight : ChevronDown} color="muted-foreground" size={12} />
       </View>
-      <Text
-        class={
-          workspace().active
-            ? "flex-1 text-xs font-bold text-sidebar-foreground"
-            : "flex-1 text-xs font-bold text-muted-foreground"
-        }
-      >
-        {workspace().label}
-      </Text>
+      <Text class="flex-1 text-xs font-bold text-sidebar-foreground">{workspace().label}</Text>
       <View class="rounded-full bg-secondary px-1.5">
         <Text class="text-xs text-muted-foreground">{String(workspace().boards.length)}</Text>
       </View>
@@ -744,6 +736,16 @@ function WorkspaceSection(props: SectionProps) {
       }
     >
       <If when={workspaceGuide()}>{(at) => <DropGuide at={at()} />}</If>
+      {/* フォーカス中のワークスペースは区画（見出し＋Board）ごと左のバーで示す。名前の文字色だけで区別すると、
+          Board行の色は変わらないため見分けにくい。区切りの余白にはバーを掛けない */}
+      <If when={workspace().active}>
+        {() => (
+          <View
+            testID="sidebar-workspace-active-bar"
+            class={`absolute bottom-0 left-0 w-0.5 rounded-full bg-primary ${props.first?.() === false ? "top-1.5" : "top-0"}`}
+          />
+        )}
+      </If>
       {/* 区切り線は区画の内側に置く。外へ出すとその分がどの区画にも属さない帯になり、ドロップ先の計算が途切れる */}
       <If when={props.first?.() === false}>
         {() => <View testID="sidebar-workspace-separator" class="h-1.5" />}

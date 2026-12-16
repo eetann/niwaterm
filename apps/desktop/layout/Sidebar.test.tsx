@@ -187,6 +187,16 @@ test("ズーム中・起動時レイアウトに紐づけたBoardにはアイコ
   expect(app.count("id:sidebar-workspace-separator")).toBe(1);
 });
 
+test("フォーカス中のワークスペースの区画にだけ左のバーが付く", async () => {
+  const app = await open("./fixtures/sidebar-status.tsx", { width: 900, height: 600 });
+  await app.wait(50);
+  expect(app.count("id:sidebar-workspace")).toBe(2);
+  expect(app.count("id:sidebar-workspace-active-bar")).toBe(1);
+  await app.press("id:sidebar-workspace >> nth=1");
+  await app.wait(50);
+  expect(app.count("id:sidebar-workspace-active-bar")).toBe(1);
+});
+
 test("ワークスペースの見出しのメニューから新しいワークスペースを作れ、最後の1つは削除できない", async () => {
   const app = await open("./fixtures/sidebar.tsx", { width: 900, height: 600, platform: "macos" });
   await app.wait(50);
