@@ -1,7 +1,7 @@
 ---
 type: Known Issue
 title: "macOS: 端末から起動するとPTY内のfzf等（/dev/ttyを開くプログラム）が無反応になる"
-description: Bun.TerminalはPTYを子プロセスの制御端末に設定しないため、niwatermを端末から起動すると子はアプリの起動元ttyを引き継ぎ、/dev/ttyを開くプログラム（fzf等）がSIGTTIN/SIGTTOUで停止する。切り分けの証拠と、ptyexecラッパーによる対応内容を記録する
+description: PTYを子プロセスの制御端末に設定しないと、niwatermを端末から起動したときに子はアプリの起動元ttyを引き継ぎ、/dev/ttyを開くプログラム（fzf等）がSIGTTIN/SIGTTOUで停止する。Bun.Terminalでこれが起きた切り分けの証拠と、子でsetsid()＋TIOCSCTTYする対応を記録する
 ---
 
 # macOS: 端末から起動するとPTY内のfzf等（/dev/ttyを開くプログラム）が無反応になる
@@ -46,7 +46,7 @@ niwatermのpopup（`popup open --capture-stdout`、`fzf-niwa`、`niwa.popup.run`
 
 ## 対応
 
-**PTYの最初のプロセスとして薄いラッパー`niwaterm-ptyexec`（`src/native/ptyexec.c`）を挟み、`setsid()` + `ioctl(TIOCSCTTY)`で標準入力（＝PTYスレーブ）を制御端末に設定してから本来のシェルへ`exec`する**ようにした（`src/bun/pty.ts`の`withPtyExec`）。`mise run build:native`で`vendor/libghostty/lib/niwaterm-ptyexec`へ生成し、実行時は`findNativeArtifact`（`src/bun/native-artifacts.ts`）でrepoルート方向へ探索する。ラッパーが見つからない場合（`build:native`未実行）とWindows（ConPTY）はラップせず従来どおり起動する。
+**PTYの子プロセスで、`exec`する前に`setsid()` + `ioctl(TIOCSCTTY)`で標準入力（＝PTYスレーブ）を制御端末に設定する**（Rust拡張の`apps/desktop/ext/niwaterm-native/src/pty/unix.rs`）。Windows（ConPTY）は仕組みが異なるので何もしない。`cargo test`の`pty_is_the_controlling_terminal`が確かめる。
 
 実機（macOS、`python3 -c "import pty; pty.spawn(['mise','run','start'])"`で制御端末を持たせて起動）で確認した結果:
 
@@ -64,4 +64,4 @@ niwatermのpopup（`popup open --capture-stdout`、`fzf-niwa`、`niwa.popup.run`
 - **アプリ起動時に制御端末を切り離す**（`ioctl(TIOCNOTTY)`）: 実装は数行で済むが、子は制御端末なしのままなので`sudo`・`gpg`等`/dev/tty`必須のプログラムは動かない
 - **起動スクリプト側で切り離す**（`mise run start`を新セッションで起動）: devモード限定の対処にとどまり、端末からCtrl+Cで止められなくなる
 
-Bun側で`Bun.Terminal`がPTYを制御端末に設定するようになれば、このラッパーは不要になる。
+PTYを自前で作る限り、制御端末の設定は欠かせない（`Bun.Terminal`のようにPTYのライブラリ任せにすると、この設定が抜けることがある）。

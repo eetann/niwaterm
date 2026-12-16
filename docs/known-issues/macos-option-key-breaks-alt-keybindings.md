@@ -37,19 +37,10 @@ macOSのOptionキーは修飾キーではなく代替文字の入力として扱
 ## 原因2: デッドキーはIME入力として通知される
 
 Option+N（`˜`）やOption+E（`´`）のようなデッドキーは、keydownが
-`keyCode === 229`（WebKitのIME通知）で飛んでくる。`src/mainview/index.ts`の
-keydownリスナ冒頭にあるIMEガードがこれを早期returnで捨てるため、
+`keyCode === 229`（WebKitのIME通知）で飛んでくる。ブラウザタブへ差し込むキー転送のスクリプト
+（`src/core/browser-key-forward.ts`）のkeydownリスナ冒頭にあるIMEガードがこれを早期returnで捨てるため、
 キーバインド解決まで到達しない。原因1だけを直しても`alt+n`は動かない。
 
 **対応**: `e.altKey`が立っているkeydownはIMEガードの対象から外す
 （`e.isComposing`の判定は残す）。Alt付きのキーがIMEの変換入力になることは
 実用上ないため、変換中の挙動は壊れない。
-
-## 切り分けのコツ
-
-webviewのconsole.logはメインプロセスのstdoutに出ないため、
-keydownの中身が知りたい時はkeydownリスナから`sendMessage("input", ...)`で
-ターミナルへ直接ダンプを流し込み、`niwa tab capture`で読むのが速い。
-`e.key` / `e.code` / `e.altKey` / `e.keyCode`と、
-webview側が受け取っているキーバインド表（`lastKeybindingsConfig.direct`のキー一覧）を
-同時に出すと、「キーが届いていない」のか「バインドが届いていない」のかを一度に切り分けられる。

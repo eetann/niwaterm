@@ -22,7 +22,7 @@ Terminal.app・iTerm2・Ghosttyも同じ理由で、起動時に`LANG`を自前�
 
 ## 回避策
 
-`src/bun/macos-locale.ts`で、タブの環境変数にロケール変数が1つも無いときだけ`LANG`を補う。
+Rust拡張の`apps/desktop/ext/niwaterm-native/src/pty/env.rs`で、タブの環境変数にロケール変数が1つも無いときだけ`LANG`を補う。
 
 - 値はmacOSの言語・地域設定（`defaults read -g AppleLocale`、例: `ja_JP`）に`.UTF-8`を付けたもの
 - `en_JP`のように対応するPOSIXロケールが無い組み合わせは`/usr/share/locale`で実在を確かめ、無ければ`en_US.UTF-8`

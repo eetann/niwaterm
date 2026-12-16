@@ -47,7 +47,7 @@ wsl.exe -d NixOS -e bash -c "printf '<%s>\n' '\$HOME'"   # <$HOME>（そのま�
 
 ## 対処
 
-`src/bun/pty.ts`の`appendCommandArgs`で、`--`の代わりに`-e`（`--exec`）を使う。
+`src/core/shell-command.ts`で、`--`の代わりに`-e`（`--exec`）を使う。
 `-e`は既定シェルを通さずに直接execするので、展開は内側の`$SHELL -l -i -c`での1回だけになる。
 `--cd`は従来どおり`-e`より前に置く必要がある（`-e`より後ろはLinux側のコマンドの引数になる）。
 

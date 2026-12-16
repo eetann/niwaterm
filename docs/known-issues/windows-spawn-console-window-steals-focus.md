@@ -1,36 +1,34 @@
 ---
 type: Known Issue
-title: "Windows実機: Bun.spawnした子プロセスにコンソールウィンドウが割り当てられ、フォーカスを奪われる"
-description: コンソールを持たないniwaterm本体（GUI subsystemのbun.exe）からwindowsHide無しでBun.spawnすると、子のコンソールアプリへ新しいコンソールウィンドウが割り当てられる。ペースト・シェル実行のたびにウィンドウが一瞬開いてniwatermからフォーカスが奪われるため、全てのBun.spawnにwindowsHide: trueを付ける
+title: "Windows実機: PTYを経由せずに起動した子プロセスにコンソールウィンドウが割り当てられ、フォーカスを奪われる"
+description: コンソールを持たないniwaterm本体（GUI subsystemのexe）からコンソールアプリを起動すると、子へ新しいコンソールウィンドウが割り当てられる。ペースト・シェル実行のたびにウィンドウが一瞬開いてniwatermからフォーカスが奪われるため、PTYを経由しない起動にはCREATE_NO_WINDOW（BunならwindowsHide: true）を付ける
 ---
 
-# Windows実機: Bun.spawnした子プロセスにコンソールウィンドウが割り当てられ、フォーカスを奪われる
+# Windows実機: PTYを経由せずに起動した子プロセスにコンソールウィンドウが割り当てられ、フォーカスを奪われる
 
 ## 症状
 
 Windows実機で、ペースト（`paste-clipboard`）や`niwa.shell.run`を使うキーバインドを実行すると、
 何かのウィンドウが一瞬表示されて消える。そのウィンドウにフォーカスが移るため、
-消えた後もniwatermのwebviewへキー入力が戻らなくなる。
+消えた後もniwatermへキー入力が戻らなくなる。
 
 ## 原因
 
-**niwaterm本体のプロセス（`bun.exe`）はコンソールを持たない。**
-タスクバー・Explorerからの起動でWindows Terminalが開くのを避けるため、`bun.exe`のPE Subsystemを
-`WINDOWS_GUI`へ書き換えている。
+**niwaterm本体のプロセスはコンソールを持たない。**
 GUI subsystemの実行ファイルにはローダーがコンソールを自動割り当てしないため、
 ターミナル以外から起動したniwatermはコンソールを一切持たない状態で動く。
 
-この状態から`Bun.spawn`でコンソールアプリ（`powershell.exe`・`wsl.exe`）を起動すると、
+この状態からコンソールアプリ（`powershell.exe`・`wsl.exe`）を起動すると、
 子プロセスには継承できるコンソールが無いため**新しいコンソールが割り当てられ、そのウィンドウが表示される**。
 子は一瞬で終了するのでウィンドウもすぐ消えるが、表示された時点でフォアグラウンドを奪うため、
-niwatermのwebviewはキーボードフォーカスを失う。
+niwatermはキーボードフォーカスを失う。
 
-PTY経由のタブ（`Bun.Terminal` = ConPTY）は擬似コンソールへ接続されるためこの問題を踏まない。
-影響を受けるのは**PTYを経由しないワンショットの`Bun.spawn`**だけ。
+PTY経由のタブ（ConPTY）は擬似コンソールへ接続されるためこの問題を踏まない。
+影響を受けるのは**PTYを経由しないワンショットの起動**だけ。
 
 ### 実機での確認方法
 
-GUI subsystemの`bun.exe`（appバンドル内の`bin/bun.exe`）から子プロセスを起動し、
+GUI subsystemの`bun.exe`から子プロセスを起動し、
 子の中で`GetConsoleWindow()`を呼ぶと、コンソールウィンドウの有無をハンドル値で判定できる。
 
 ```ts
@@ -48,20 +46,12 @@ Bun.spawn(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps], {
 
 ## 対処
 
-`Bun.spawn`のオプションに`windowsHide: true`を付ける。libuvの`UV_PROCESS_WINDOWS_HIDE_CONSOLE`
-（`CREATE_NO_WINDOW`）に対応し、コンソールウィンドウの割り当て自体が起きなくなる。
+子プロセスの作成フラグに`CREATE_NO_WINDOW`（`0x08000000`）を付ける。コンソールウィンドウの割り当て自体が起きなくなる。
 
-**PTYを経由しない`Bun.spawn`をアプリ本体（`src/bun/`）へ新しく追加するときは、必ず`windowsHide: true`を付けること。**
-現在の適用箇所は以下。
+- Rust拡張（`std::process::Command`）では`creation_flags(0x0800_0000)`を付ける（`apps/desktop/ext/niwaterm-native/src/shell_run.rs`）
+- Bunの`Bun.spawn`では`windowsHide: true`を付ける（libuvの`UV_PROCESS_WINDOWS_HIDE_CONSOLE`）。CLI（`packages/cli`）は普段ターミナルから実行されるが、niwatermのタブ以外から呼ばれることもあるので付けておく
 
-| ファイル | 起動するもの | 経路 |
-| --- | --- | --- |
-| `src/bun/clipboard.ts` | `powershell`（Set-Clipboard / Get-Clipboard） | コピー・ペースト、OSC52 |
-| `src/bun/shell-run.ts` | シェルプロファイルのシェル（`wsl.exe`等） | `niwa.shell.run` |
-| `src/bun/shell-profiles.ts` | `wsl.exe --list` | 起動時のシェルプロファイル検出 |
-| `src/bun/windows-notification.ts` | `powershell.exe`（WinRT Toast） | `niwa.notify` |
-
-`packages/cli`側の`Bun.spawn`/`Bun.spawnSync`はターミナルから実行される＝親がコンソールを持つため対象外。
+**PTYを経由しない子プロセスの起動を新しく追加するときは、必ずこのフラグを付けること。**
 
 ## 関連
 

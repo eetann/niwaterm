@@ -117,7 +117,6 @@ fn frame_resolves_colors_and_styles() {
 
 // Claude Codeの起動バナーと同じ形: 背景色付きのロゴを描いたあと、背景色を戻さずCHAで12列目へ飛ぶ。
 // 飛ばしたセルは誰も書いていないので、背景色を持たない
-// （docs/known-issues/libghostty-vt-formatter-bleeds-bg-into-skipped-cells.md）
 #[test]
 fn cells_skipped_by_cursor_movement_have_no_background() {
     let (mut t, _) = term(40, 3);

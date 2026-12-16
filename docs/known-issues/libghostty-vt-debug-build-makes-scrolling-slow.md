@@ -68,7 +68,6 @@ Windows向けビルドは `mise run build:vendor:win` に `-Doptimize=ReleaseFas
 
 ```sh
 mise run build:vendor:mac
-mise run build:native   # ヘッダが変わっているのでシムも作り直す
 ```
 
 ## 関連するハマりどころ: dylib差し替え時のコード署名

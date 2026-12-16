@@ -19,9 +19,9 @@ ConPTYは子の出力をいったん自分の画面バッファ（conhost）へ�
 VTシーケンスとして組み立て直して親（niwaterm）へ流す。conhostが知らないAPCは
 画面バッファに残らないため、再出力にも現れない。
 
-Kitty graphics protocolの画像はAPCで送られるので、niwatermの`Bun.Terminal`
-（Windowsでは内部でConPTYを使う）が受け取る時点で消えている。libghostty-vtと
-niwatermの描画処理（`src/bun/ghostty.ts`の`kittyGraphics`、`src/mainview/kitty-images.ts`）までは
+Kitty graphics protocolの画像はAPCで送られるので、niwatermのPTY
+（OS標準のConPTYを使う場合）が受け取る時点で消えている。libghostty-vtと
+niwatermの描画処理（Rust拡張の`apps/desktop/ext/niwaterm-native/src/vt/kitty.rs`）までは
 届かないので、niwaterm側の実装では直せない。
 
 ## 確認方法
@@ -37,5 +37,5 @@ Windowsネイティブ（`bun kitty-demo.ts`）のどちらも0件で、前後�
 APCもそのまま流す。niwatermはこれを同梱し、中継exe経由でPTYを作るので、画像が表示される
 （[ADR 0009](/adr/0009-bundle-new-conpty-via-relay-process-on-windows.md)）。
 
-`mise run build:native`をまだ実行していないなど、中継exe・`conpty.dll`・`OpenConsole.exe`のどれかが
+`mise run fetch:conpty`をまだ実行していないなど、`conpty.dll`・`OpenConsole.exe`のどちらかが
 無い環境では、OS標準のConPTYへ戻るため画像は出ない。

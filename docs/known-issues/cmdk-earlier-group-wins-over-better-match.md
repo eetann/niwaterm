@@ -8,7 +8,7 @@ description: cmdkはカテゴリ（CommandGroup）の並びを配列順のまま
 
 ## 症状
 
-コマンドパレット（`src/mainview/react/command-palette.tsx`）でコマンド名をそのまま打っても、
+コマンドパレットでコマンド名をそのまま打っても、
 別のコマンドが選択状態（Enterで走る項目）になることがある。
 
 実例: `close window` と打つと、`Close Window`（ウィンドウカテゴリ）ではなく
@@ -41,8 +41,8 @@ tmuxの対応コマンド名は設定ガイドの表で説明すれば足りる�
 所属ワークスペース名を含めていない。含めると`new workspace`等の検索が、
 先に並ぶBoardカテゴリへ吸われる。ワークスペース名は説明行にだけ出す。
 
-キーワードを足すときは、各コマンドの英語ラベルで検索して自分が1位に来るかを確かめる
-（cmdkの`defaultFilter`をそのまま呼べば、アプリを起動しなくても同じスコアを再現できる）。
+キーワードを足すときは、各コマンドの英語ラベルで検索して自分が1位に来るかを確かめる。
+項目とキーワードの定義は`src/core/command-palette-actions.ts`、並べ方は`apps/desktop/ui/command-palette-items.ts`。
 
 ## 残っている既知の埋もれ
 

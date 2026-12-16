@@ -6,7 +6,7 @@ description: アプリをブラックボックスとしてniwa CLIで操作す�
 
 # niwa CLI経由のE2Eテストを流す・足す
 
-`e2e/`のテストは、ビルド済みのアプリを起動して`niwa` CLIだけで操作・確認する。アプリの実装（RPC・内部の型）には触れないので、実装を差し替えても（Electrobun版からnsh版へ移るときなど）同じテストを流して結果を比べられる。
+`e2e/`のテストは、ビルド済みのアプリを起動して`niwa` CLIだけで操作・確認する。アプリの実装（内部の型・画面の部品）には触れないので、実装を作り替えても同じテストで振る舞いが変わっていないかを確かめられる。
 
 ## 実行する
 
@@ -15,17 +15,17 @@ mise run e2e            # 全部
 mise run e2e tabs popup # ファイル名の一部で絞る
 ```
 
-- **ビルドはしない**。テスト対象はwipのビルド済みlauncherなので、アプリ側を変えたら先にビルドしておく（Windowsは`mise run win:build`、macOSは`mise run start`）。ビルドの出力先が複数残っているときは新しいほうを使い、隔離用の環境変数に未対応の古いビルドなら起動せずにエラーにする
+- **ビルドはしない**。テスト対象は`mise run package`で作ったwipのパッケージ（`apps/desktop/.nsh/out/`）なので、アプリ側を変えたら先にパッケージを作り直しておく
 - WSLからは自動でWindows側へ同期し、WindowsのBunで実行する。WSL上ではアプリを起動できないうえ、CLIが`NIWATERM_SOCKET`を見ずにTCPブリッジで既定のインスタンス（daily）へ繋がるため、ハーネスはWindows・macOS以外では起動を拒否する
 - Windows・macOS上で直接流すなら`bun e2e/run.ts [ファイル名の一部...]`
-- nsh版（apps/desktop/）へ流すときは`mise run nsh:test`を使う。パッケージ版の実行ファイルを`NIWA_E2E_LAUNCHER`で渡す（[nsh版の手順](./nsh-build.md)）
+- `mise run test`は単体テスト・`nsh test`に続けてE2Eも流す（[アプリのビルド・実行手順](./nsh-build.md)）
 - 起動中のwip・dailyはそのままでよい。テスト用のインスタンスは別に立ち上がり、終われば消える。テスト中はウィンドウが何度か開閉するので、その間は手元で操作しない（フォーカスを奪い合う）
 
 ### 環境変数
 
 | 変数                  | 用途                                                                                             |
 | --------------------- | ------------------------------------------------------------------------------------------------ |
-| `NIWA_E2E_LAUNCHER`   | 起動する実行ファイル。別実装（nsh版など）を流すときに指定する。省略時はwipビルドのlauncherを探す |
+| `NIWA_E2E_LAUNCHER`   | 起動する実行ファイル。省略時はwipのパッケージの実行ファイルを使う                                 |
 | `NIWA_E2E_CLI`        | `niwa` CLIの起動コマンド（空白区切り）。省略時はこのリポジトリの`packages/cli`をBunで実行する    |
 | `NIWA_E2E_WSL_DISTRO` | WSLのタブの確認に使うディストロ（`NixOS`など）。省略時はWSLの確認を飛ばす（下の注意を参照）      |
 | `NIWA_E2E_KEEP`       | 付けると、テスト後に使い捨てディレクトリ（設定・状態・`app.log`）を消さずに残す                  |
@@ -42,13 +42,11 @@ $env:NIWA_E2E_WSL_DISTRO = "NixOS"; bun e2e/run.ts windows
 
 テストファイルごとに`niwa-e2e-*`という一時ディレクトリを作り、アプリを次の環境変数付きで起動する。
 
-- `NIWATERM_STATE_DIR` — IPCソケット・`workspaces.json`・ウィンドウ位置などの置き場所。既定ではアプリ名（`APP_VARIANT`）別の固定パスなので、同じwipビルドを2つ立ち上げると奪い合う
+- `NIWATERM_STATE_DIR` — IPCソケット・`workspaces.json`・ウィンドウ位置などの置き場所。既定ではアプリ名（`APP_VARIANT`）別の固定パスなので、同じwipを2つ立ち上げると奪い合う
 - `NIWATERM_CONFIG_DIR` — 設定ディレクトリ。ハーネスが`niwaterm.config.ts`を書く
 - CLI側は`NIWATERM_SOCKET`で上のソケットを指す。起動元から`NIWATERM_*`は引き継がない（niwatermのタブ内から流しても、常用中のインスタンスへ繋がらないように）
 
-electrobun devを経由せずlauncherを直接起動するのは、Hutchのグローバルなビルドロックで常用中のインスタンスとぶつかるため（[macOSの手順](./macos-build.md)の「3. 起動する」）。止めるときは起動したPIDから子孫ごと止める。プロセス名や実行パスで探すと、同じビルドで動いている手元のwipまで巻き込む。
-
-別実装をこのテストに載せるには、上の2つの環境変数（`NIWATERM_STATE_DIR`・`NIWATERM_CONFIG_DIR`）を同じ意味で受け付ければよい。
+開発用ホスト（`nsh run`）ではなくパッケージを起動するのは、テストごとに起動し直すアプリを、手元で動かしている開発サーバーとぶつけないため。止めるときは起動したPIDから子孫ごと止める。プロセス名や実行パスで探すと、同じパッケージで動いている手元のwipまで巻き込む。
 
 ## テストを書くときの決まり
 

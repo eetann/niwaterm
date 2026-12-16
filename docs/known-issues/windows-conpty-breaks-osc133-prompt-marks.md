@@ -22,7 +22,7 @@ OS標準のConPTYは、子の出力をいったんconhostの画面バッファ�
 1. **`133;A`が別の行に付く。** instant promptの仮のプロンプトを消すとき、ConPTYは画面全体を描き直してカーソルを最下行へ置く。そこへシェルの`133;A`が届くと、マークは最下行に付く。その後に描き直された本物のプロンプトの行には付かない
 2. **出力の行に継続行のマークが残る。** ConPTYは、プロンプトより下を消す処理を`ESC[K\r\n`の繰り返しに書き換えて流す。libghostty-vtはプロンプト中の改行の次の行を継続行とみなすので、下の空行がすべて継続行になる。しかもこのマークは、出力で上書きされても消えない（消すのは、`133;C`を受けた行のカーソルが0桁目にあるときだけ）。2はinstant promptを使っていなくても、新しいタブや`clear`の直後のように、プロンプトが画面の途中にあれば起きる
 
-`findPrompt`（`src/bun/ghostty.ts`）は`PROMPT`の行しか拾わないので、2の影響をほぼ受けない。`DELTA_PROMPT`は、`PROMPT`の行を伴わない継続行を「スクロールバックで1行目が消えたプロンプト」とみなして止まる。
+`find_prompt`（`apps/desktop/ext/niwaterm-native/src/vt/mod.rs`）は`PROMPT`の行しか拾わないので、2の影響をほぼ受けない。`DELTA_PROMPT`は、`PROMPT`の行を伴わない継続行を「スクロールバックで1行目が消えたプロンプト」とみなして止まる。
 
 ## 確認方法
 
@@ -32,4 +32,4 @@ OS標準のConPTYは、子の出力をいったんconhostの画面バッファ�
 
 niwatermはWindowsで、同梱した新しいConPTY（`conpty.dll`＋`OpenConsole.exe`）を中継exe経由で使う。新しいConPTYは子の出力を描き直さないので、マークはmacOSと同じように付く（[ADR 0009](/adr/0009-bundle-new-conpty-via-relay-process-on-windows.md)）。
 
-`mise run build:native`をまだ実行していないなど、中継exe・`conpty.dll`・`OpenConsole.exe`のどれかが無い環境ではOS標準のConPTYへ戻り、この問題が起きる。
+`mise run fetch:conpty`をまだ実行していないなど、`conpty.dll`・`OpenConsole.exe`のどちらかが無い環境ではOS標準のConPTYへ戻り、この問題が起きる。

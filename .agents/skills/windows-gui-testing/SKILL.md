@@ -3,11 +3,11 @@ name: windows-gui-testing
 metadata:
   internal: true
 description: |
-  niwatermのWindows実機（ElectrobunアプリのGUI）をAIがWSLから起動・操作・動作確認するノウハウ。
+  niwatermのWindows実機（nshアプリのGUI）をAIがWSLから起動・操作・動作確認するノウハウ。
   トリガー: Windows実機での動作確認、NixOS(WSL)タブの動作確認、「Windowsで確認して」「実機で試して」
 ---
 
-niwaterm（Electrobunアプリ）はLinux非対応のため、**AIがWSL/Linux環境で作業していて
+niwatermはLinux非対応のため、**AIがWSL/Linux環境で作業していて
 アプリ本体をローカルで直接実行できない場合**（Windows実機側から直接作業している場合はこのスキルは
 不要）、Windows実機の動作確認・NixOS(WSL)タブの動作確認は、`powershell.exe`（WSL interop）
 経由でWindows側を操作する。リモートデスクトップやユーザーへの操作依頼を都度挟まなくても、
@@ -17,7 +17,7 @@ niwaterm（Electrobunアプリ）はLinux非対応のため、**AIがWSL/Linux�
 確認すべきは「Windows上で動くniwatermアプリが、WSLディストロをどう扱うか」なので、
 アプリ自体は必ずWindows実機ビルドで動かす。
 
-**動作確認は必ず開発中ビルドwip（`niwaterm-wip-dev`）を使い、daily（`niwaterm-daily-dev`）には
+**動作確認は必ず開発中ビルドwip（`niwaterm-wip`）を使い、daily（`niwaterm-daily`）には
 触らないこと**。`mise run start`は現在の作業ディレクトリのブランチで自動判定する
 （`main`ブランチ＝このリポジトリ本体のメインワークツリーならdaily、それ以外
 （gtrで追加したdevブランチのworktree）ならwip）ため、**必ずdevブランチのworktree内にいることを
@@ -30,8 +30,8 @@ WSLブリッジのポートは動的割り当てなので番号を調べる必�
 
 ## 前提: WSL→Windows同期
 
-コードはWindows側に別途チェックアウトされている前提（Electrobunはクロスビルド不可）。
-コード変更後は毎回同期してから検証する:
+アプリ本体はWindows側でビルドする（Rust拡張をWindowsのexeへリンクするため）。
+`mise run start`・`package`・`test`は先に同期するが、それ以外でWindows側のファイルを使うときは同期してから検証する:
 
 ```bash
 mise run win:sync
@@ -54,7 +54,7 @@ PS_PREFIX='[Console]::OutputEncoding=[Text.Encoding]::UTF8; $env:PATH=[Environme
 powershell.exe -NoProfile -Command "$PS_PREFIX <実行したいコマンド>"
 ```
 
-末尾の`\.bun\bin`はniwaterm CLI（後述）用。単にbun/electrobunコマンドを叩くだけなら不要。
+末尾の`\.bun\bin`はniwaterm CLI（後述）用。単にbunコマンドを叩くだけなら不要。
 
 ## niwaterm CLIのセットアップ（Windows側、初回のみ）
 
@@ -76,34 +76,25 @@ cd /mnt/c/Users/<ユーザー名>/niwaterm-worktrees/<worktree名>/packages/cli
 bun link
 ```
 
-WSLディストロからWindows側アプリ本体への接続はTCPブリッジ（固定ポート、WSL用仮想アダプタに
-バインド）経由になる。仕組みの詳細はdocs/build/windows-build.md「6. WSLディストロから
+WSLディストロからWindows側アプリ本体への接続はTCPブリッジ（動的ポート、ループバックとWSL用仮想アダプタに
+バインド）経由になる。仕組みの詳細はdocs/build/windows-build.md「5. WSLディストロから
 niwaterm CLIを使う」参照。アプリ起動後、WSLディストロ側で`niwa ping`が通れば疎通確認完了。
 
 ## アプリの起動・停止
 
-devモードはGUIアプリなのでバックグラウンド起動し、ログをファイルへリダイレクトする。
-`NIWATERM_DEBUG_PTY=1`は一時的な診断用（コミット対象外のデバッグコードを仕込んだ時のみ使う）。
+`mise run start`がWindows側へ同期し、開発モード（`nsh run`）でバックグラウンド起動する。
+ログは`/tmp/niwaterm-nsh-wip.log`へ出る。`NIWATERM_DEBUG_PTY=1`のような一時的な診断用の変数を渡したいときは、
+`mise.toml`の`start`タスクの`powershell.exe`の行を参考に手で起動する。
+
+停止は`mise run stop`を使う（このワークツリーの`apps/desktop/`配下のプロセスと、このワークツリーのポートで
+動く`nsh.exe`だけを止める）。プロセス名で止めようとするとwip・dailyの両方がヒットし、**dailyまで巻き込んで落とす**。
 
 ```bash
-WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
-powershell.exe -NoProfile -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME; bun x electrobun dev" > /path/to/scratchpad/niwaterm-wip.log 2>&1 &
-disown
+mise run stop
 ```
 
-停止は`mise run win:stop:mine`を使う（現在のブランチに対応する側だけを止める。devワークツリーなら
-wipだけ）。プロセス名で止めようとすると`bun.exe`はwip・daily・無関係のbunで複数ヒットし、
-**dailyまで巻き込んで落とす**（`mise run win:stop`も同様に全部止めるので使わない）。
-
-```bash
-mise run win:stop:mine
-```
-
-どうしても手で止める必要がある場合は、プロセス名ではなく実行パスで対象を絞ること:
-
-```bash
-powershell.exe -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { \$_.ExecutablePath -like '*niwaterm-wip-dev\\*' } | Select-Object ProcessId,ExecutablePath | Format-List"
-```
+`start`で起動したままRustを直すと、`nsh run`が作り直そうとして書き込めずに画面が真っ白になる。
+`mise run stop` → `mise run start`で戻る。
 
 **ログファイルのバッファリングに注意**: PowerShell経由のリダイレクトは、出力が数分単位で
 バッファされて「止まって見える」ことがある。実際は動いているのに古い内容しか読めない時は、
@@ -131,9 +122,9 @@ powershell.exe -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object
   ラッパーが古いまま（`~/.bun/bin/niwa-dev`に`case "${NIWATERM_SOCKET:-}"`の行が無い）なら
   `mise run cli:link`で作り直す。返ってきたpidがwipのプロセスかは引き続き確認すること。確実なのは実行パスでの突き合わせで、
   ウィンドウが出る前・ヘルパープロセスでも効く（`MainWindowTitle`はウィンドウが出るまで空）:
-  `powershell.exe -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { \$_.Name -eq 'bun.exe' } | Select-Object ProcessId,ExecutablePath | Format-List"`。
-  パスに`niwaterm-wip`が入っていればwip、`niwaterm-daily`ならdaily。
-  仕組みはdocs/build/windows-build.md「6. WSLディストロからniwaterm CLIを使う」参照
+  `powershell.exe -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { \$_.ProcessId -eq <pid> } | Select-Object ProcessId,Name,ExecutablePath | Format-List"`。
+  パスがdevワークツリー（`niwaterm-worktrees\niwaterm@dev\...`）配下ならwip、メインワークツリー（`niwaterm-worktrees\niwaterm\...`）配下ならdaily。
+  仕組みはdocs/build/windows-build.md「5. WSLディストロからniwaterm CLIを使う」参照
 
 ## 目視確認・スクリーンショット
 
@@ -167,17 +158,16 @@ RDPセッション）だと、GDI経由のキャプチャが黒画面になる�
 ## キーボードショートカット・マウス操作のシミュレーション
 
 `niwa tab send-keys`はPTYへの文字列送信（tmuxのsend-keys相当）であり、
-Ctrl+Shift+CやCtrl+Shift+VのようなGUIレベルのキーボードショートカット（webviewの
-keydownイベント経由でRPCが飛ぶもの）は発火できない。これらを検証するにはOSレベルの
+Ctrl+Shift+CやCtrl+Shift+VのようなGUIレベルのキーボードショートカット（アプリのキー割り当てで
+処理するもの）は発火できない。これらを検証するにはOSレベルの
 キー・マウスイベント注入が必要で、`System.Windows.Forms.SendKeys`と`user32.dll`の
 `mouse_event`/`SetCursorPos`をP/Invokeで使う。
 
-**`SetForegroundWindow`だけではwebviewにキー入力が届かない**。`GetForegroundWindow`で
-確認すると対象プロセスが確かにフォアグラウンドになっていても、SendKeysで送ったキーが
-無視されることがある。原因はAGENTS.mdにある「キーボード入力には明示的なフォーカスが必要」
-という制約で、ウィンドウ自体のフォアグラウンド化とwebview内DOM要素へのfocus()は別物。
+**`SetForegroundWindow`だけではターミナルにキー入力が届かないことがある**。`GetForegroundWindow`で
+確認すると対象プロセスが確かにフォアグラウンドになっていても、送ったキーが無視されることがある。
+ウィンドウ自体のフォアグラウンド化と、ウィンドウ内のどの部品がフォーカスを持つかは別物。
 **確実なのはウィンドウのタイトルバーではなく、ターミナル表示領域を実際にマウスクリックして
-からSendKeysを送る**方法（クリックでwebview内の要素にfocusが移る）。
+からキーを送る**方法（クリックでターミナルにfocusが移る）。SendKeysが届かないときは`keybd_event`で送る。
 
 ```powershell
 Add-Type @"

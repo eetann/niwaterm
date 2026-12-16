@@ -48,7 +48,7 @@ niwa docs show concepts
 
 ## 謝辞
 
-ターミナルの解析には[Ghostty](https://github.com/ghostty-org/ghostty)のlibghostty-vtを、デスクトップアプリの枠組みには[Electrobun](https://github.com/blackboardsh/electrobun)を使っています。
+ターミナルの解析には[Ghostty](https://github.com/ghostty-org/ghostty)のlibghostty-vtを、デスクトップアプリの枠組みには[Native Shell（nsh）](https://github.com/longbridge/nsh)を使っています。
 
 ## ライセンス
 

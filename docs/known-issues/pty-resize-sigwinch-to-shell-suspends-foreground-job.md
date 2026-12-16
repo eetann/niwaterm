@@ -42,8 +42,6 @@ macOSで、実物のzsh・nvim 0.12.5を`createPty`と`createGhosttyTerminal`で
 
 ## 対応
 
-ptyexecでPTYが制御端末になっていれば、winsizeの変更時にkernelがフォアグラウンドのプロセスグループへSIGWINCHを配る。`pty.resize()`はptyexecがあるときは自前で送らない。
-
-ptyexecが無い環境（`build:native`未実行）ではPTYが制御端末にならずkernelが配らないので、従来どおりシェルのグループへ送る。この場合は本件の問題が残る。
+PTYを子の制御端末にしておけば、winsizeの変更時にkernelがフォアグラウンドのプロセスグループへSIGWINCHを配る。Rust拡張のPTY（`apps/desktop/ext/niwaterm-native/src/pty/unix.rs`）は子を起動するときに制御端末を設定するので、リサイズではwinsizeを変えるだけで、自前ではSIGWINCHを送らない。
 
 制御端末の詳細は[macOS: 端末から起動するとPTY内のfzf等（/dev/ttyを開くプログラム）が無反応になる](./macos-pty-child-controlling-terminal.md)を参照。

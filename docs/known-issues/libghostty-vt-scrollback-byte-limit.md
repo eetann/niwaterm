@@ -32,11 +32,11 @@ libghostty-vtのスクロールバック上限は**行数とバイト数の2本�
 
 ## 対処
 
-行数だけで上限を決めるなら、バイト数上限をNULLポインタで解除する（`src/bun/ghostty.ts`の
-`createGhosttyTerminal`がこれをやっている）。
+行数だけで上限を決めるなら、バイト数上限をNULLポインタで解除する（Rust拡張の`apps/desktop/ext/niwaterm-native/src/vt/mod.rs`が
+ターミナルを作るときにこれをやっている）。
 
-```ts
-vt.symbols.ghostty_terminal_set(term, OPT_SCROLLBACK_MAX_BYTES, null);
+```rust
+self.set_ptr(ffi::OPT_SCROLLBACK_MAX_BYTES, std::ptr::null());
 ```
 
 解除するとメモリ使用量は行数×桁数に比例する。80桁で50000行のとき約32MB（RSSの増分）。

@@ -10,7 +10,7 @@ description: nshはWebView2をコンポジション方式で載せ、ページ�
 
 nsh版（`apps/desktop/`）のWindowsで、ブラウザタブ・カスタムビューのページがHTML5のドラッグ＆ドロップ
 （`draggable`と`dataTransfer`）を使っていると、つかむことはできても、ドロップ先の上でカーソルが禁止マークのままになり、離しても何も起きない。
-rrmapのWeb UIの並び替えがこれに当たる。Electrobun版とmacOSのnsh版では起きない。
+rrmapのWeb UIの並び替えがこれに当たる。macOSでは起きない。
 
 ページ側で記録すると、`dragstart`の直後に`pointercancel`が来て、そのあと`drag`・`dragenter`・`dragover`・`drop`は1つも来ず、
 離したときに`dragend`（`dropEffect`は`none`）だけが来る。
@@ -28,7 +28,7 @@ OSのドラッグ（`DoDragDrop`）になり、カーソルの下のドロップ
 ## 今の対処
 
 ブラウザタブのページへ、ドラッグをページの中だけで組み立て直すスクリプトを差し込んでいる
-（`src/mainview/browser-drag-shim.ts`、差し込むのは`apps/desktop/browser/BrowserTab.tsx`でWindowsのときだけ）。
+（`src/core/browser-drag-shim.ts`、差し込むのは`apps/desktop/browser/BrowserTab.tsx`でWindowsのときだけ）。
 ページの`dragstart`の処理が終わった時点でOSのドラッグを取り消し、以降のマウス移動から`dragenter`〜`dragend`を合成して撃つ。
 ページの外（他アプリ・ファイル）とのドラッグはできないが、元々届いていない。
 
