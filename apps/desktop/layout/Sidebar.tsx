@@ -29,6 +29,7 @@ import {
 import { type BrowserKeySink, BrowserTab } from "../browser/BrowserTab";
 import type { AppConfig } from "../config/app-config";
 import { createLayoutSource } from "../config/project-config";
+import { focusFrameInsets } from "../../../src/core/tile-corner";
 import { Hint } from "../ui/hint";
 import { HintLabel } from "../ui/hint-mode";
 import { createPanWatcher } from "../ui/pointer-drag";
@@ -145,6 +146,9 @@ const LAYERS = lucideIcon("layers") ?? CircleQuestionMark;
 
 /** サイドバーの面（ビューの切り替え・中身）。タイルと同じ枠で囲む */
 const PANEL_CLASS = "overflow-hidden border border-border bg-chrome";
+
+/** ワークスペースのカードの枠の内側の余白(px)。Tailwindのp-1と同じ */
+const CARD_PADDING = 4;
 
 /** ステータスラインの文字。端末と同じく等幅で、Board名より一段小さくする */
 const STATUS_TEXT_CLASS = "font-mono text-2xs";
@@ -678,6 +682,12 @@ function BoardRow(
 
 function WorkspaceSection(props: SectionProps) {
   const { app, workspace } = props;
+  const cardFrame = () =>
+    focusFrameInsets(
+      props.config.appearance().focusedTileBorderWidth,
+      workspace().active,
+      CARD_PADDING,
+    );
   const drag = new AnimatedValue(0);
   const dragging = signal(false);
   const collapsed = () => props.collapsed?.().has(workspace().workspaceId) ?? false;
@@ -786,12 +796,13 @@ function WorkspaceSection(props: SectionProps) {
   );
   return (
     // ワークスペース1つをタイルと同じ枠の面にして、どこからどこまでが1つのワークスペースかを枠で区切る。
-    // フォーカス中のワークスペースは枠をprimary色にする
+    // フォーカス中のワークスペースはタイルと同じくprimary色の太い枠（appearanceのfocusedTileBorderWidth）にする
     <View
       testID={workspace().active ? "sidebar-workspace-card-active" : "sidebar-workspace-card"}
-      class={`border p-1 ${dragging() ? "bg-sidebar-accent" : "bg-chrome"} ${workspace().active ? "border-primary/60" : "border-border"}`}
+      class={`${dragging() ? "bg-sidebar-accent" : "bg-chrome"} ${workspace().active ? "border-primary" : "border-border"}`}
       style={{
         ...props.panelStyle(),
+        ...cardFrame(),
         transform: [{ translateY: drag }],
         zIndex: dragging() ? 1 : 0,
       }}

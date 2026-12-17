@@ -388,6 +388,10 @@ function isNonNegativeInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0;
 }
 
+function isPositiveInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1;
+}
+
 function isOpacity(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
 }
@@ -552,6 +556,14 @@ export function resolveAppearance(
       user?.tileBorderRadius,
       defaultAppearance.tileBorderRadius,
       isNonNegativeNumber,
+    ),
+    focusedTileBorderWidth: resolveField(
+      diag,
+      "appearance",
+      "focusedTileBorderWidth",
+      user?.focusedTileBorderWidth,
+      defaultAppearance.focusedTileBorderWidth,
+      isPositiveInteger,
     ),
     tileGap: resolveField(
       diag,

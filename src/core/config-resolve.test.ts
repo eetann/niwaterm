@@ -554,6 +554,24 @@ describe("resolveAppearance", () => {
     }
   });
 
+  test("focusedTileBorderWidthは1以上の整数だけ受け付ける", () => {
+    expect(
+      resolveAppearance({ appearance: { focusedTileBorderWidth: 3 } }).focusedTileBorderWidth,
+    ).toBe(3);
+    const log = captureConsoleLog();
+    try {
+      for (const bad of [0, -1, 1.5, Number.NaN, "3px"]) {
+        expect(
+          resolveAppearance({ appearance: { focusedTileBorderWidth: bad as never } })
+            .focusedTileBorderWidth,
+        ).toBe(defaultAppearance.focusedTileBorderWidth);
+      }
+      expect(log.lines.length).toBeGreaterThan(0);
+    } finally {
+      log.restore();
+    }
+  });
+
   test("tileBorderRadiusは0以上の数値だけ受け付ける", () => {
     expect(resolveAppearance({ appearance: { tileBorderRadius: 0 } }).tileBorderRadius).toBe(0);
     expect(resolveAppearance({ appearance: { tileBorderRadius: 10 } }).tileBorderRadius).toBe(10);

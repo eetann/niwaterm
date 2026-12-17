@@ -21,7 +21,7 @@ import { TerminalPane } from "niwaterm-native";
 import { applyAndBindStartupLayout } from "../../../src/core/board-startup";
 import type { LayoutListEntry } from "../../../src/core/layout-presets";
 import { shortcutLabelForAction } from "../../../src/core/shortcut-label";
-import { tileContentInset } from "../../../src/core/tile-corner";
+import { tileFrameInsets } from "../../../src/core/tile-corner";
 import { splitForDropZone } from "../../../src/core/tile-drop-zone";
 import type { TabId, TileLeaf, TileNode } from "../../../src/core/tile-layout";
 import { createPointMemo, createTabDrag } from "./tab-drop";
@@ -121,11 +121,18 @@ interface TileProps extends BoardViewProps {
   onTabDragEnd?(fromTileId: string, tabId: TabId, translation: Point | null): void;
 }
 
-/** タイルの枠。角の丸みと、角が枠へ食い込まない内側の余白、設定の影を付ける */
-function tileFrameStyle(look: ResolvedAppearanceConfig) {
+/** タイルの枠の太さと内側の余白 */
+function frameInsetsOf(look: ResolvedAppearanceConfig, focused: boolean) {
+  return tileFrameInsets(look.tileBorderRadius, look.focusedTileBorderWidth, focused);
+}
+
+/** タイルの枠。角の丸み・枠の太さと、角が枠へ食い込まない内側の余白、設定の影を付ける */
+function tileFrameStyle(look: ResolvedAppearanceConfig, focused: boolean) {
+  const { borderWidth, padding } = frameInsetsOf(look, focused);
   return {
     borderRadius: look.tileBorderRadius,
-    padding: tileContentInset(look.tileBorderRadius),
+    borderWidth,
+    padding,
     boxShadow: look.tileShadow === "none" ? undefined : look.tileShadow,
   };
 }
@@ -203,7 +210,7 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
   const edgeHovered = signal(false);
   const barHovered = signal(false);
   const revealed = () => edgeHovered() || barHovered();
-  const inset = () => tileContentInset(props.look().tileBorderRadius);
+  const inset = () => frameInsetsOf(props.look(), focused()).padding;
   const tabBar = (overlay = false) => (
     <TabBar
       app={app}
@@ -240,11 +247,9 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
   return (
     <View
       class={
-        focused()
-          ? "flex-1 overflow-hidden border border-primary"
-          : "flex-1 overflow-hidden border border-border"
+        focused() ? "flex-1 overflow-hidden border-primary" : "flex-1 overflow-hidden border-border"
       }
-      style={tileFrameStyle(props.look())}
+      style={tileFrameStyle(props.look(), focused())}
     >
       <If when={!overlaid()}>{() => tabBar()}</If>
       <View class="flex-1">
@@ -389,7 +394,7 @@ function MeasureTile(props: TileProps & { tile: TileLeaf; pending: TabId[] }) {
       app.view().browserUrls[tile.activeTabId] !== undefined,
     );
   return (
-    <View class="flex-1 overflow-hidden border border-border" style={tileFrameStyle(props.look())}>
+    <View class="flex-1 overflow-hidden border-border" style={tileFrameStyle(props.look(), false)}>
       {/* タブバーと同じ高さを空け、端末の部分の大きさを表示中のタイルと揃える */}
       <If when={!overlaid()}>{() => <View class="h-8" />}</If>
       <TerminalPane
@@ -566,7 +571,8 @@ function TileArea(props: TileProps & { tree: () => TileNode | null }) {
       const look = untracked(props.look);
       const browser = untracked(props.app.view).browserUrls[rect.leaf.activeTabId] !== undefined;
       if (isTabBarOverlaid(look, rect.leaf.tabIds.length, browser)) return 0;
-      return 1 + tileContentInset(look.tileBorderRadius) + TAB_BAR_HEIGHT;
+      const { borderWidth, padding } = frameInsetsOf(look, false);
+      return borderWidth + padding + TAB_BAR_HEIGHT;
     },
     areaOrigin: () => areaOrigin.get(),
     onDrop: (fromTileId, tabId, target) => {

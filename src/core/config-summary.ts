@@ -178,6 +178,7 @@ function appearanceSection(
       { key: "popupToolbar", value: appearance.popupToolbar },
       { key: "titleBar", value: appearance.titleBar },
       { key: "tileBorderRadius", value: `${appearance.tileBorderRadius}px` },
+      { key: "focusedTileBorderWidth", value: `${appearance.focusedTileBorderWidth}px` },
       { key: "tileGap", value: `${appearance.tileGap}px` },
       { key: "inactiveTileDim", value: String(appearance.inactiveTileDim) },
       { key: "tileShadow", value: appearance.tileShadow },

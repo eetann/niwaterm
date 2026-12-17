@@ -111,6 +111,12 @@ export interface AppearanceConfig {
    * 大きくするほどタイルの内側の余白も広がり、そのぶんターミナルの表示領域が狭まる
    */
   tileBorderRadius?: number;
+  /**
+   * フォーカス中のタイルの枠の太さ（px、1以上の整数）。フォーカスしていないタイルの枠は1pxのまま。
+   * 太くするとすべてのタイルの内側の余白がそのぶん広がり、ターミナルの表示領域が狭まる
+   * （フォーカスが移るたびに表示領域の大きさが変わらないよう、フォーカスの有無で揃える）
+   */
+  focusedTileBorderWidth?: number;
   /** タイル同士の間と、タイルと画面の端の間の隙間（px） */
   tileGap?: number;
   /**
@@ -151,6 +157,7 @@ export const defaultAppearance: ResolvedAppearanceConfig = {
   popupToolbar: "always",
   titleBar: "default",
   tileBorderRadius: 6,
+  focusedTileBorderWidth: 1,
   tileGap: 6,
   inactiveTileDim: 0,
   tileShadow: "none",
