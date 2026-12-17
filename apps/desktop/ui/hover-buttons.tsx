@@ -232,7 +232,12 @@ function Items(props: { entries: GroupEntry[] | null; onRun: (item: GroupEntry) 
               )}
             </If>
             <If when={item().entry.tooltip !== "" && item().entry.tooltip !== item().entry.label}>
-              {() => <Text class="text-xs text-muted-foreground">{item().entry.tooltip}</Text>}
+              {() => (
+                // 長いプロンプトで1項目が縦に伸び、目次に並ぶ項目数が減らないよう3行で切る
+                <Text class="line-clamp-3 text-xs text-muted-foreground">
+                  {item().entry.tooltip}
+                </Text>
+              )}
             </If>
           </View>
         )}
