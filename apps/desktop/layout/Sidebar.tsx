@@ -43,6 +43,7 @@ import {
   lucideIcon,
 } from "../ui/icons";
 import { SidebarToolbar, type SidebarToolbarProps } from "../ui/sidebar-toolbar";
+import { spinClass, spinning } from "../ui/spin";
 import type { AppState } from "./app-state";
 import { createSidebarDrop, type SidebarDrop, type SidebarDropWorkspace } from "./sidebar-drop";
 
@@ -176,27 +177,25 @@ function StatusLine(props: { line: () => SidebarBoardStatusLine }) {
         }
         if (current.kind === "agent") {
           const blocked = current.agent.status === "blocked";
+          const working = current.agent.status === "working";
           return (
             <View class="flex-row gap-1.5">
               {current.prefix === null ? (
                 <View class="pt-0.5">
-                  <Icon
-                    icon={
-                      blocked
-                        ? TRIANGLE_ALERT
-                        : current.agent.status === "working"
-                          ? LOADER_CIRCLE
-                          : BOT
-                    }
-                    color={
-                      blocked
-                        ? "warning"
-                        : current.agent.status === "working"
-                          ? "info"
-                          : "muted-foreground"
-                    }
-                    size={10}
-                  />
+                  {working ? (
+                    <View
+                      testID={spinning() ? "sidebar-agent-spinner" : "sidebar-agent-spinner-paused"}
+                      class={spinClass()}
+                    >
+                      <Icon icon={LOADER_CIRCLE} color="info" size={10} />
+                    </View>
+                  ) : (
+                    <Icon
+                      icon={blocked ? TRIANGLE_ALERT : BOT}
+                      color={blocked ? "warning" : "muted-foreground"}
+                      size={10}
+                    />
+                  )}
                 </View>
               ) : (
                 <Text class={`${STATUS_TEXT_CLASS} ${blocked ? "text-warning" : "text-info"}`}>

@@ -1,5 +1,5 @@
 // サイドバーの状態表示のテスト用のアプリ。PTYを起動せず、ワークスペースを2つにして、
-// 先頭のBoardをズーム中・起動時レイアウトに紐づけた状態で出す。見出しの▼で折りたためる
+// 先頭のBoardをズーム中・起動時レイアウトに紐づけ、エージェントが作業中の状態で出す。見出しの▼で折りたためる
 import { mount, signal, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { createAppConfig } from "../../config/app-config";
@@ -27,6 +27,13 @@ function App() {
     app.manager.setBoardStartup(firstBoard, { preset: "dev", restoreMode: "layout" });
   }
   if (focusedTile) app.manager.toggleZoomTile(focusedTile);
+  const focusedTab = focusedTile ? app.manager.getActiveTabId(focusedTile) : null;
+  if (focusedTab) {
+    app.manager.setTabVar(focusedTab, "agent", "claude");
+    app.manager.setTabVar(focusedTab, "agent_status", "working");
+    app.manager.setTabVar(focusedTab, "agent_status_text", "Running tests");
+  }
+  app.refresh();
   app.manager.newWorkspace();
   app.manager.switchWorkspace(firstWorkspace);
   const collapsed = signal<ReadonlySet<string>>(new Set());

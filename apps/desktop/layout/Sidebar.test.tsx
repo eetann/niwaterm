@@ -186,6 +186,17 @@ test("ズーム中・起動時レイアウトに紐づけたBoardにはアイコ
   expect(app.count("id:sidebar-board-startup")).toBe(1);
 });
 
+test("エージェントが作業中のスピナーは、アプリが前面にいる間だけ回る", async () => {
+  const app = await open("./fixtures/sidebar-status.tsx", { width: 900, height: 600 });
+  await app.wait(50);
+  expect(app.count("id:sidebar-agent-spinner")).toBe(1);
+  await app.setLifecycle("inactive");
+  expect(app.count("id:sidebar-agent-spinner")).toBe(0);
+  expect(app.count("id:sidebar-agent-spinner-paused")).toBe(1);
+  await app.setLifecycle("active");
+  expect(app.count("id:sidebar-agent-spinner")).toBe(1);
+});
+
 test("ワークスペースはそれぞれ枠の面になり、フォーカス中のワークスペースの面だけ目立たせる", async () => {
   const app = await open("./fixtures/sidebar-status.tsx", { width: 900, height: 600 });
   await app.wait(50);

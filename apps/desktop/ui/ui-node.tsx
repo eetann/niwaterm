@@ -8,6 +8,7 @@ import { Text, View } from "nsh";
 import { Button, Menu, MenuItem, MenuSeparator, Progress, Tooltip } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { CircleQuestionMark, type ColorToken, Icon, lucideIcon } from "./icons";
+import { spinClass } from "./spin";
 import { renderRich } from "./ui-node-rich";
 import {
   BADGE_SIZE_CLASS,
@@ -293,7 +294,7 @@ function renderElement(el: UiElement, ctx: UiContext): JSX.Element {
       const p = el.props;
       const color = p.tone === undefined ? ctx.icon : ICON_TONE_TOKEN[toTone(p.tone)];
       return (
-        <View class={withUserClass("animate-spin", p.class)} tooltip={tooltip}>
+        <View class={withUserClass(spinClass(), p.class)} tooltip={tooltip}>
           <UiIcon name="loader-circle" color={color} size={iconSize(p.size, ctx)} />
         </View>
       );
