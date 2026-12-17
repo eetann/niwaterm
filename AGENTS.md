@@ -41,6 +41,7 @@ Native Shell（nsh、TSX＋Rust拡張）+ libghostty-vt 構成（ADR 0010）。
 - `mise run test:mods` — contrib/配下のClaude Codeのmod（`*/mod`）を`claude plugin validate`で検証し、`claude plugin test`でテストを流す。テストはmodの`tests/*.test.tsx`（`bun test`には拾わせない。bunfig.toml）
 - `mise run docs:dev` / `mise run docs:build` — ユーザー向けドキュメントサイト（website/、Astro Starlight）の開発サーバー起動 / 静的ビルド。依存はwebsite/側で別に持つ。配色・書体はdocs/brand/brand-guide.mdに従う
 - `mise run docs:screenshots [シーン名の一部]` — ドキュメントサイトのスクリーンショットをWindows実機で撮り直す（WSLから。詳細: docs/build/docs-screenshots.md）
+- `mise run check:ime` — ブラウザタブからターミナルへ戻ったときにIMEの候補が打っている端末の位置に出るかをWindows実機で確かめる。入力欄・フォーカス・IMEまわりを変えたら流す（日本語IMEが要る。詳細: docs/build/ime-check.md）
 - `vendor/libghostty/` はgitignore。再現手順・vendorの更新が必要かの見分け方: docs/build/macos-build.md（**Zig 0.17.0以上が必要**。使うghosttyのタグとZigのバージョンは`mise.toml`の`[vars]`）
 
 ## アーキテクチャ

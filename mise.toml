@@ -467,3 +467,19 @@ if [ -f website/public/screenshots/hero.png ]; then
 fi
 exit "$STATUS"
 '''
+
+# ブラウザタブからターミナルへ戻ったときにIMEの候補が打っている端末の位置に出るかの確認（scripts/ime-check/、
+# 詳細: docs/build/ime-check.md）。E2Eと同じくwipのパッケージを使い捨ての設定・状態ディレクトリで起動する。
+# クリック・キー入力を合成し、日本語のIMEが要るので、通常のテスト（mise run test）には含めない
+[tasks."check:ime"]
+description = "ブラウザタブから戻ったときのIMEの候補の位置をWindows実機で確かめる（入力欄・フォーカス・IMEまわりを変えたとき）"
+run = '''
+set -e
+if grep -qi microsoft /proc/version 2>/dev/null; then
+  mise run win:sync >/dev/null
+  WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
+  powershell.exe -NoProfile -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME; cmd /c 'bun scripts/ime-check/run.ts 2>&1 < NUL'; exit \$LASTEXITCODE"
+else
+  bun scripts/ime-check/run.ts
+fi
+'''
