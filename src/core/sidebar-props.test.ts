@@ -10,6 +10,9 @@ import {
   sidebarDropIndex,
 } from "./sidebar-props";
 
+/** builtin:branchは既定のステータスラインに入らないので、ブランチを見るテストで明示して渡す */
+const BRANCH_STATUS = normalizeSidebarBoardStatus(["builtin:branch"]);
+
 /** ステータスラインのうち、指定した出どころのテキスト行の値。出ていなければnull */
 function statusTextOf(board: SidebarBoardItem | undefined, id: string): string | null {
   const line = board?.statusItems.find((item) => item.id === id);
@@ -203,7 +206,7 @@ describe("buildSidebarWorkspaceItems", () => {
       ]),
     ];
 
-    const items = buildSidebarWorkspaceItems(workspaces, "ws-1");
+    const items = buildSidebarWorkspaceItems(workspaces, "ws-1", [], BRANCH_STATUS);
 
     expect(items[0]?.boards[0]?.label).toBe("Board 1");
     expect(statusTextOf(items[0]?.boards[0], "builtin:branch")).toBe("main");
@@ -226,7 +229,7 @@ describe("buildSidebarWorkspaceItems", () => {
       ]),
     ];
 
-    const items = buildSidebarWorkspaceItems(workspaces, "ws-1");
+    const items = buildSidebarWorkspaceItems(workspaces, "ws-1", [], BRANCH_STATUS);
 
     expect(statusTextOf(items[0]?.boards[0], "builtin:branch")).toBe("feature/focused");
   });
@@ -664,7 +667,7 @@ describe("Board内の全タブからのagent集約", () => {
       ]),
     ];
 
-    const items = buildSidebarWorkspaceItems(workspaces, "ws-1");
+    const items = buildSidebarWorkspaceItems(workspaces, "ws-1", [], BRANCH_STATUS);
 
     expect(statusTextOf(items[0]?.boards[0], "builtin:branch")).toBe("main");
     expect(items[0]?.boards[0]?.agent?.agent).toBe("claude-code");

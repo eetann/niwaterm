@@ -400,8 +400,8 @@ function BoardRow(
         <Text
           class={
             board().active
-              ? "flex-1 text-xs font-semibold text-sidebar-accent-foreground"
-              : "flex-1 text-xs font-semibold text-sidebar-foreground"
+              ? "flex-1 line-clamp-1 text-xs font-medium text-sidebar-accent-foreground"
+              : "flex-1 line-clamp-1 text-xs text-sidebar-foreground"
           }
         >
           {board().label}
@@ -717,7 +717,9 @@ function WorkspaceSection(props: SectionProps) {
       >
         <Icon icon={collapsed() ? ChevronRight : ChevronDown} color="muted-foreground" size={12} />
       </View>
-      <Text class="flex-1 text-xs font-bold text-sidebar-foreground">{workspace().label}</Text>
+      <Text class="flex-1 line-clamp-1 text-xs font-semibold text-muted-foreground">
+        {workspace().label}
+      </Text>
       <View class="rounded-full bg-secondary px-1.5">
         <Text class="text-xs text-muted-foreground">{String(workspace().boards.length)}</Text>
       </View>

@@ -7,10 +7,9 @@ import {
 } from "./sidebar";
 
 describe("defaultSidebarConfig", () => {
-  test("既定はフェーズ・ブランチ・エージェント状態の3つ", () => {
+  test("既定はフェーズ・エージェント状態の2つ", () => {
     expect(defaultSidebarConfig.boardStatus.map((item) => item.source)).toEqual([
       { kind: "builtin", id: "phase" },
-      { kind: "builtin", id: "branch" },
       { kind: "builtin", id: "agent" },
     ]);
   });

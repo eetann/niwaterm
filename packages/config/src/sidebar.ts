@@ -69,7 +69,7 @@ function builtinItem(id: SidebarBoardStatusBuiltin): ResolvedSidebarBoardStatusI
 }
 
 export const defaultSidebarConfig: ResolvedSidebarConfig = {
-  boardStatus: [builtinItem("phase"), builtinItem("branch"), builtinItem("agent")],
+  boardStatus: [builtinItem("phase"), builtinItem("agent")],
 };
 
 /** `builtin:<id>`・`tab-var:<name>`を解釈する。未知の接頭辞・不正な名前はnull */

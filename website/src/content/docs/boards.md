@@ -85,7 +85,7 @@ workspace: {
 
 ## サイドバーでBoard名の下に出す情報
 
-サイドバーでは、Board名の下に作業フェーズのバッジ・ブランチ名・AIエージェントの状態が出る。何をどの順で出すかは`sidebar.boardStatus`で変える。並べた順に上から出て、書かなかったものは出ない。`[]`にするとBoard名だけになる。
+サイドバーでは、Board名の下に作業フェーズのバッジとAIエージェントの状態が出る。ブランチ名やタブ変数の値も足せる。何をどの順で出すかは`sidebar.boardStatus`で変える。並べた順に上から出て、書かなかったものは出ない。`[]`にするとBoard名だけになる。
 
 ```ts
 sidebar: {
@@ -104,7 +104,7 @@ sidebar: {
 | `"builtin:agent"`  | [AIエージェント](/niwaterm/agents/)の状態                                             |
 | `"tab-var:<name>"` | [タブ変数](/niwaterm/cli/commands/#タブ変数tab-var)`<name>`の値                       |
 
-デフォルトは`["builtin:phase", "builtin:branch", "builtin:agent"]`。値がないものは詰めて表示するので、空の行はできない。
+デフォルトは`["builtin:phase", "builtin:agent"]`。ブランチ名を出したいときは`"builtin:branch"`を足す。値がないものは詰めて表示するので、空の行はできない。
 
 `{ source, prefix, color }`の形で書くと、値の前に付く文字（`prefix`）と文字の色（`color`）を変えられる。`prefix: ""`にすると、ブランチ名の前の`on`のような、もともと付いている文字を消せる。作業フェーズのバッジの色は、ここではなく`board.phases`の`color`で変える。
 
