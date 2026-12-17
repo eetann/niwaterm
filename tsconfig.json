@@ -17,6 +17,6 @@
 		"noUnusedParameters": true,
 		"noPropertyAccessFromIndexSignature": true
 	},
-	"include": ["src/**/*", "e2e/**/*"],
+	"include": ["src/**/*", "e2e/**/*", "scripts/**/*"],
 	"exclude": ["node_modules", "dist"]
 }

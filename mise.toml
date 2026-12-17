@@ -434,3 +434,36 @@ description = "ドキュメントサイト（website/）を静的ビルドする
 dir = "website"
 run = "bun install && bun run build"
 
+
+# ドキュメントサイトのスクリーンショット（scripts/screenshots/、詳細: docs/build/docs-screenshots.md）。
+# E2Eと同じくwipのパッケージを使い捨ての設定・状態ディレクトリで起動するので、起動中のwip・dailyとは干渉しない。
+# タブはWSLのシェル（nvim・lazygitを使う）で開くため、WSLからだけ流せる
+[tasks."docs:screenshots"]
+description = "ドキュメントサイトのスクリーンショットを撮り直す（引数はシーン名の一部。WSLからWindows実機で撮る）"
+usage = 'arg "[scene]" var=#true help="撮るシーン名の一部（省略時は全部）"'
+run = '''
+set -e
+if ! grep -qi microsoft /proc/version 2>/dev/null; then
+  echo "WSLから実行してください（撮影はWindows実機で行う）" >&2
+  exit 1
+fi
+mise run win:sync >/dev/null
+WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
+TARGET="$NIWATERM_WIN_WORKTREES_ROOT/$WORKTREE_NAME"
+MARKER=$(mktemp)
+STATUS=0
+powershell.exe -NoProfile -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME; \$env:NIWA_SHOTS_WSL_DISTRO='${WSL_DISTRO_NAME:-NixOS}'; \$env:NIWA_SHOTS_WSL_CWD='$PWD'; cmd /c 'bun scripts/screenshots/run.ts ${usage_scene:-} 2>&1 < NUL'; exit \$LASTEXITCODE" || STATUS=$?
+# 今回撮れた画像だけをWindows側からこちらへ戻す（失敗したシーンの画像は前のまま残す）
+(cd "$TARGET" && find website -name '*.png' -newer "$MARKER") | while read -r file; do
+  cp "$TARGET/$file" "$file"
+  echo "updated $file"
+done
+rm -f "$MARKER"
+# トップページのheroはwebpで配る
+if [ -f website/public/screenshots/hero.png ]; then
+  ffmpeg -v error -y -i website/public/screenshots/hero.png -c:v libwebp -quality 85 website/public/screenshots/hero.webp
+  rm website/public/screenshots/hero.png
+  echo "updated website/public/screenshots/hero.webp"
+fi
+exit "$STATUS"
+'''

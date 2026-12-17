@@ -5,10 +5,10 @@
 	"license": "MIT",
 	"workspaces": ["packages/*"],
 	"scripts": {
-		"lint": "oxlint src packages apps e2e website && tsc -p tsconfig.core.json",
+		"lint": "oxlint src packages apps e2e website scripts && tsc -p tsconfig.core.json",
 		"lint:fix": "oxlint --fix src packages apps e2e website",
-		"format": "oxfmt src packages apps e2e website",
-		"format:check": "oxfmt --check src packages apps e2e website",
+		"format": "oxfmt src packages apps e2e website scripts",
+		"format:check": "oxfmt --check src packages apps e2e website scripts",
 		"test": "bun test"
 	},
 	"dependencies": {

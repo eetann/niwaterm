@@ -40,6 +40,7 @@ Native Shell（nsh、TSX＋Rust拡張）+ libghostty-vt 構成（ADR 0010）。
 - `mise run e2e [ファイル名の一部]` — wipのパッケージを使い捨ての設定・状態ディレクトリで起動し、`niwa` CLIだけで操作するE2Eテスト（e2e/）を流す。ビルドはしない。WSLならWindows側で実行する。起動中のwip・dailyには干渉しない（詳細: docs/build/e2e-testing.md）
 - `mise run test:mods` — contrib/配下のClaude Codeのmod（`*/mod`）を`claude plugin validate`で検証し、`claude plugin test`でテストを流す。テストはmodの`tests/*.test.tsx`（`bun test`には拾わせない。bunfig.toml）
 - `mise run docs:dev` / `mise run docs:build` — ユーザー向けドキュメントサイト（website/、Astro Starlight）の開発サーバー起動 / 静的ビルド。依存はwebsite/側で別に持つ。配色・書体はdocs/brand/brand-guide.mdに従う
+- `mise run docs:screenshots [シーン名の一部]` — ドキュメントサイトのスクリーンショットをWindows実機で撮り直す（WSLから。詳細: docs/build/docs-screenshots.md）
 - `vendor/libghostty/` はgitignore。再現手順・vendorの更新が必要かの見分け方: docs/build/macos-build.md（**Zig 0.17.0以上が必要**。使うghosttyのタグとZigのバージョンは`mise.toml`の`[vars]`）
 
 ## アーキテクチャ

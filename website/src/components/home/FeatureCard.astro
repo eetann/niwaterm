@@ -19,14 +19,14 @@ const { title, href, linkLabel, feature, alt } = Astro.props;
  * 幅・高さは読み込み前のレイアウトのずれを防ぐために実寸を書く
  */
 const sizes: Record<Feature, [number, number]> = {
-  workspace: [1486, 902],
-  config: [658, 400],
+  workspace: [1480, 900],
+  config: [624, 380],
   extend: [812, 493],
-  browser: [1318, 800],
-  cli: [1318, 800],
+  browser: [1320, 800],
+  cli: [1320, 800],
   agent: [560, 340],
-  template: [726, 441],
-  jump: [1486, 902],
+  template: [726, 430],
+  jump: [1480, 900],
 };
 const [width, height] = sizes[feature];
 const src = `${import.meta.env.BASE_URL}screenshots/${feature}.png`;

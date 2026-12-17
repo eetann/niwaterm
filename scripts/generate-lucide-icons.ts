@@ -21,7 +21,10 @@ function num(attrs: Attrs, key: string): number {
 }
 
 function pointsPath(points: string, close: boolean): string {
-  const nums = points.trim().split(/[\s,]+/u).map(Number);
+  const nums = points
+    .trim()
+    .split(/[\s,]+/u)
+    .map(Number);
   const parts: string[] = [];
   for (let i = 0; i + 1 < nums.length; i += 2) {
     parts.push(`${i === 0 ? "M" : "L"}${nums[i]} ${nums[i + 1]}`);
@@ -89,8 +92,9 @@ for (const file of readdirSync(iconsDir).sort()) {
   icons[name] = mod.__iconData.node.map(toPath);
 }
 
-const version = (JSON.parse(readFileSync(join(pkgDir, "package.json"), "utf8")) as { version: string })
-  .version;
+const version = (
+  JSON.parse(readFileSync(join(pkgDir, "package.json"), "utf8")) as { version: string }
+).version;
 const data = JSON.stringify({ icons, aliases });
 writeFileSync(
   outFile,

@@ -41,6 +41,11 @@ export interface LaunchOptions {
    * シェル統合やタブ内からのCLI呼び出し（`--tab`省略時の対象）を確かめるのに使う
    */
   cliOnPath?: boolean;
+  /**
+   * 設定ファイルの先頭に置く文。`@niwaterm/config`のヘルパー（`claudePromptJump`など）を
+   * `js()`の式から使うときに`import`を書く
+   */
+  prelude?: string;
 }
 
 export interface TestApp {
@@ -49,6 +54,8 @@ export interface TestApp {
   readonly root: string;
   readonly configDir: string;
   readonly stateDir: string;
+  /** 起動中のアプリのPID（restart()で変わる）。OSのウィンドウを探すのに使う */
+  readonly pid: number;
   /** 設定ファイルを書き換える（ホットリロードの確認用） */
   writeConfig(config: TestConfig): void;
   /**
@@ -80,7 +87,7 @@ function isolatedEnv(extra: Record<string, string | undefined>): Record<string, 
   return env;
 }
 
-function configSource(config: TestConfig): string {
+function configSource(config: TestConfig, prelude = ""): string {
   const merged = {
     ...config,
     shell: { default: testShellCommand(), ...(config["shell"] as object) },
@@ -101,7 +108,7 @@ function configSource(config: TestConfig): string {
     new RegExp(`"${RAW_JS}:(\\d+)"`, "g"),
     (_match, index: string) => raws[Number(index)]!,
   );
-  return `export default ${source};\n`;
+  return `${prelude ? `${prelude}\n\n` : ""}export default ${source};\n`;
 }
 
 export async function launchApp(options: LaunchOptions = {}): Promise<TestApp> {
@@ -112,7 +119,7 @@ export async function launchApp(options: LaunchOptions = {}): Promise<TestApp> {
   mkdirSync(configDir);
   mkdirSync(stateDir);
   const writeConfig = (config: TestConfig) => {
-    writeFileSync(join(configDir, "niwaterm.config.ts"), configSource(config));
+    writeFileSync(join(configDir, "niwaterm.config.ts"), configSource(config, options.prelude));
   };
   writeConfig(typeof options.config === "function" ? options.config(root) : (options.config ?? {}));
 
@@ -135,6 +142,9 @@ export async function launchApp(options: LaunchOptions = {}): Promise<TestApp> {
     root,
     configDir,
     stateDir,
+    get pid() {
+      return proc.pid;
+    },
     writeConfig,
     kill,
     restart: async () => {
