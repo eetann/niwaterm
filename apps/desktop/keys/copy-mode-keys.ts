@@ -175,7 +175,10 @@ export function useCopyModeKeys(options: CopyModeKeysOptions): CopyModeKeys {
           text: copyModeTextFromEvent(entry.event),
         });
       try {
-        offs.push(keymap.bind(entry.keystroke, press, { when: "always", overFocused: true }));
+        // 押しっぱなしでj・kなどを繰り返して選択範囲を広げられるよう、キーリピートでも発火させる
+        offs.push(
+          keymap.bind(entry.keystroke, press, { when: "always", overFocused: true, repeat: true }),
+        );
       } catch (err) {
         if (!failed.has(entry.keystroke)) {
           failed.add(entry.keystroke);
