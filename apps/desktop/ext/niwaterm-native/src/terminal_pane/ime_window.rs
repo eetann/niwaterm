@@ -9,6 +9,11 @@
 //! WebViewとの行き来など）では付け直さない。IMEの文脈はアプリ内の移動でも外れて付き直すことがあるため、
 //! 文脈の付け外しに加えて、アプリ自体が非アクティブになった（`WM_ACTIVATEAPP`）ことも条件にする
 //!
+//! ただしブラウザタブのWebView（このウィンドウの子）へフォーカスが移って戻ったときは、アプリがアクティブなままでも
+//! 候補が出なくなるので付け直す。さらにこのときは、入力コンテキストに残った前の入力欄の位置へ候補が出る
+//! （入力欄のRichEditが位置を伝え直さない）。戻った後の最初の変換が終わるまでは、フォーカス中の端末が
+//! 知らせたカーソルの位置（[`set_caret`]）を、候補の位置として入力コンテキストへ伝える
+//!
 //! 拡張のコードはnshのUIスレッドとは別のスレッドで動くため、アクティブに戻ったことはウィンドウプロシージャを
 //! 差し替えて（スレッドをまたげない`SetWindowSubclass`ではなく`SetWindowLongPtrW`で）UIスレッドで受け取る
 //!
@@ -74,6 +79,15 @@ pub(super) fn install() {
 #[cfg(windows)]
 const RESET_IF_FIELDS_ADDED: usize = 1;
 
+/// 付け直しの頼みのwparam。WebViewから戻った。必ず付け直し（オン/オフはその場で読む）、
+/// 次の変換が終わるまで候補の位置を伝える
+#[cfg(windows)]
+const RESET_AFTER_CHILD: usize = 2;
+
+/// 頼みのwparam。候補の位置を伝え直す（付け直しはしない）
+#[cfg(windows)]
+const PLACE_CANDIDATES: usize = 3;
+
 #[cfg(not(windows))]
 pub(super) fn install() {}
 
@@ -85,6 +99,12 @@ const WM_NCDESTROY: u32 = 0x0082;
 const WM_KILLFOCUS: u32 = 0x0008;
 #[cfg(windows)]
 const WM_ACTIVATEAPP: u32 = 0x001C;
+#[cfg(windows)]
+const WM_IME_STARTCOMPOSITION: u32 = 0x010D;
+#[cfg(windows)]
+const WM_IME_ENDCOMPOSITION: u32 = 0x010E;
+#[cfg(windows)]
+const WM_IME_COMPOSITION: u32 = 0x010F;
 
 #[cfg(windows)]
 type Originals = std::sync::Mutex<std::collections::HashMap<isize, isize>>;
@@ -104,6 +124,8 @@ struct Reactivation {
     app_inactive: bool,
     /// フォーカスが外れる直前にIMEがオンだったか
     was_open: bool,
+    /// フォーカスがこのウィンドウの子（ブラウザタブのWebView）へ移ったまま、まだ戻っていないか
+    in_child: bool,
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -111,11 +133,23 @@ impl Reactivation {
     const NEW: Self = Self {
         app_inactive: false,
         was_open: false,
+        in_child: false,
     };
 
     /// フォーカスが外れる（`WM_KILLFOCUS`）。非アクティブになって戻ったときにはオフにされていて、
     /// IMEの文脈が外れる知らせの頃にはもうオフとして読めるので、ここで読んだオン/オフを覚える
-    fn focus_lost(&mut self, open: bool) {
+    fn focus_lost(&mut self, open: bool, to_child: bool) {
+        self.was_open = open;
+        self.in_child = to_child;
+    }
+
+    /// IMEの文脈が付いた・外れた（`WM_IME_SETCONTEXT`）。子ウィンドウから戻って付いたときだけtrue
+    fn came_back_from_child(&mut self, on: bool) -> bool {
+        on && std::mem::take(&mut self.in_child)
+    }
+
+    /// 今のオン/オフのまま付け直す
+    fn keep_open_state(&mut self, open: bool) {
         self.was_open = open;
     }
 
@@ -267,13 +301,39 @@ unsafe extern "system" fn window_proc(
                 return 0;
             }
         }
+        if wparam == PLACE_CANDIDATES {
+            if PLACING.load(std::sync::atomic::Ordering::Relaxed) {
+                place_candidates(hwnd);
+            }
+            return 0;
+        }
+        if wparam == RESET_AFTER_CHILD {
+            let open = input_method_open(hwnd);
+            if let Ok(mut state) = REACTIVATION.lock() {
+                state.keep_open_state(open);
+            }
+            PLACE_TARGET.store(hwnd as isize, std::sync::atomic::Ordering::Relaxed);
+            PLACING.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         reset_input_processor(hwnd);
+        if wparam == RESET_AFTER_CHILD {
+            place_candidates(hwnd);
+        }
         return 0;
     }
     if msg == WM_KILLFOCUS {
         let open = input_method_open(hwnd);
-        if let Ok(mut state) = REACTIVATION.lock() {
-            state.focus_lost(open);
+        let to = wparam as windows_sys::Win32::Foundation::HWND;
+        // SAFETY: フォーカスの移り先がこのウィンドウの子かを調べるだけ
+        let to_child = !to.is_null()
+            && unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsChild(hwnd, to) } != 0;
+        // WebViewも差し替えているので、WebViewから親へ戻るときの知らせもここへ来る。
+        // それで子へ移った印を消すと、戻ったときに付け直せない
+        // SAFETY: フォーカスの移り先がこのウィンドウの親かを調べるだけ
+        let to_parent = !to.is_null()
+            && unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsChild(to, hwnd) } != 0;
+        if !to_parent && let Ok(mut state) = REACTIVATION.lock() {
+            state.focus_lost(open, to_child);
         }
     }
     if msg == WM_ACTIVATEAPP
@@ -285,14 +345,33 @@ unsafe extern "system" fn window_proc(
     let previous: WNDPROC = unsafe { std::mem::transmute::<isize, WNDPROC>(previous) };
     // SAFETY: 受け取ったメッセージをそのまま元のプロシージャ（nsh）へ渡す
     let result = unsafe { CallWindowProcW(previous, hwnd, msg, wparam, lparam) };
+    // 入力欄（RichEdit）が変換の始まりに候補の位置を伝えることがあるので、その後で上書きする
+    if matches!(msg, WM_IME_STARTCOMPOSITION | WM_IME_COMPOSITION)
+        && PLACING.load(std::sync::atomic::Ordering::Relaxed)
+    {
+        place_candidates(hwnd);
+    }
+    if msg == WM_IME_ENDCOMPOSITION {
+        PLACING.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
     if msg == WM_IME_SETCONTEXT {
         let reactivated = REACTIVATION
             .lock()
             .is_ok_and(|mut state| state.context_changed(wparam != 0));
+        // WebViewへ移ったときにWebView自身へ届く文脈の知らせでは、戻ったことにしない
+        // SAFETY: このウィンドウの親を問い合わせるだけ
+        let is_child =
+            !unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetParent(hwnd) }.is_null();
+        let came_back = !is_child
+            && REACTIVATION
+                .lock()
+                .is_ok_and(|mut state| state.came_back_from_child(wparam != 0));
         // 切り替えはこのメッセージの処理を終えてから行う（処理の途中でIMEを入れ替えない）。
         // アプリ内でフォーカスが移ったときは、付け直した後に入力欄が増えていないかを確かめる
         let request = if reactivated {
             Some(0)
+        } else if came_back {
+            Some(RESET_AFTER_CHILD)
         } else if wparam != 0 {
             Some(RESET_IF_FIELDS_ADDED)
         } else {
@@ -313,7 +392,95 @@ unsafe extern "system" fn window_proc(
     result
 }
 
-/// IMEを切り替え直すよう頼む、このモジュールのメッセージ
+/// フォーカス中の端末（[`new_caret_owner`]の番号）と、そのカーソル（ルートビュー上の左上の座標と行の高さ、ポイント）
+static CARET: std::sync::Mutex<Option<(usize, [f32; 3])>> = std::sync::Mutex::new(None);
+
+/// [`set_caret`]で知らせる端末を見分ける番号を新しく取る
+pub(super) fn new_caret_owner() -> usize {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// WebViewから戻った後、最初の変換が終わるまで候補の位置を自分で伝えるか
+#[cfg(windows)]
+static PLACING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// 候補の位置を伝え直すよう頼む先（差し替えたトップレベルのウィンドウ）
+#[cfg(windows)]
+static PLACE_TARGET: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+/// フォーカス中の端末が、カーソルの位置（ルートビュー上の左上の座標と行の高さ、ポイント）を知らせる。
+/// フォーカスを失った端末はNoneを渡す（別の端末が知らせた位置は消さない）。
+/// 端末の部品は拡張のスレッドで動くので、候補の位置を伝えるのはUIスレッドへ頼む
+pub(super) fn set_caret(owner: usize, caret: Option<[f32; 3]>) {
+    if let Ok(mut slot) = CARET.lock() {
+        match caret {
+            Some(caret) => *slot = Some((owner, caret)),
+            None if slot.is_some_and(|(o, _)| o == owner) => *slot = None,
+            None => return,
+        }
+    }
+    #[cfg(windows)]
+    {
+        let target = PLACE_TARGET.load(std::sync::atomic::Ordering::Relaxed);
+        if target != 0 && PLACING.load(std::sync::atomic::Ordering::Relaxed) {
+            // SAFETY: 差し替えたウィンドウへ、UIスレッドで位置を伝えるよう頼む
+            unsafe {
+                windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(
+                    target as windows_sys::Win32::Foundation::HWND,
+                    reset_message(),
+                    PLACE_CANDIDATES,
+                    0,
+                );
+            }
+        }
+    }
+}
+
+/// IMEの候補をフォーカス中の端末のカーソルの下に出すよう、入力コンテキストへ伝える。
+/// 入力欄（RichEdit）が伝えるのと同じ形（カーソルの1文字ぶんを避けて出す）にする
+#[cfg(windows)]
+fn place_candidates(hwnd: windows_sys::Win32::Foundation::HWND) {
+    use windows_sys::Win32::{
+        Foundation::{POINT, RECT},
+        UI::{
+            HiDpi::GetDpiForWindow,
+            Input::Ime::{
+                CANDIDATEFORM, CFS_EXCLUDE, ImmGetContext, ImmReleaseContext, ImmSetCandidateWindow,
+            },
+        },
+    };
+    let Some((_, [x, y, h])) = CARET.lock().ok().and_then(|c| *c) else {
+        return;
+    };
+    // SAFETY: このウィンドウのDPIを問い合わせるだけ
+    let scale = unsafe { GetDpiForWindow(hwnd) } as f32 / 96.0;
+    let scale = if scale > 0.0 { scale } else { 1.0 };
+    let (left, top) = ((x * scale).round() as i32, (y * scale).round() as i32);
+    let bottom = top + (h * scale).round() as i32;
+    let form = CANDIDATEFORM {
+        dwIndex: 0,
+        dwStyle: CFS_EXCLUDE,
+        ptCurrentPos: POINT { x: left, y: top },
+        rcArea: RECT {
+            left,
+            top,
+            right: left + (bottom - top),
+            bottom,
+        },
+    };
+    // SAFETY: 入力コンテキストを借りて候補の位置を伝え、返す
+    unsafe {
+        let himc = ImmGetContext(hwnd);
+        if himc.is_null() {
+            return;
+        }
+        ImmSetCandidateWindow(himc, &form);
+        ImmReleaseContext(hwnd, himc);
+    }
+}
+
+/// このモジュールがUIスレッドへ頼むメッセージ（IMEの付け直し・候補の位置。wparamで分ける）
 #[cfg(windows)]
 fn reset_message() -> u32 {
     use windows_sys::Win32::UI::WindowsAndMessaging::RegisterWindowMessageW;
@@ -544,9 +711,26 @@ mod tests {
     #[test]
     fn remembers_the_open_state_at_the_last_focus_loss() {
         let mut state = Reactivation::default();
-        state.focus_lost(true);
+        state.focus_lost(true, false);
         assert!(state.was_open);
-        state.focus_lost(false);
+        state.focus_lost(false, false);
         assert!(!state.was_open);
+    }
+
+    #[test]
+    fn resets_once_when_the_focus_comes_back_from_a_child_window() {
+        let mut state = Reactivation::default();
+        state.focus_lost(true, true);
+        // 子ウィンドウから戻って文脈が外れる知らせでは付け直さず、付いたときに1回だけ付け直す
+        assert!(!state.came_back_from_child(false));
+        assert!(state.came_back_from_child(true));
+        assert!(!state.came_back_from_child(true));
+    }
+
+    #[test]
+    fn does_not_reset_when_the_focus_moves_to_another_window() {
+        let mut state = Reactivation::default();
+        state.focus_lost(true, false);
+        assert!(!state.came_back_from_child(true));
     }
 }

@@ -471,6 +471,15 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
         }
     };
     let focused = signal(false);
+    // 端末の部品のルートビュー上の位置（ポイント）。部品の上でのポインタの位置とルートビュー上の位置の差から、
+    // 押したとき・ポインタが動いたときに分かる（部品の位置を問い合わせる手段が無いため）
+    let page_origin = signal(None::<(f32, f32)>);
+    let note_origin = move |position: Point<Points>, page: Point<Points>| {
+        let origin = Some((page.x.0 - position.x.0, page.y.0 - position.y.0));
+        if page_origin.get_untracked() != origin {
+            page_origin.set(origin);
+        }
+    };
     // IMEで変換中の文字。確定するまで端末へは送らず、カーソルの位置に重ねて描く
     let composing = signal(String::new());
     // 部品の大きさ（ポイント）。スクロールバーの位置に使う
@@ -745,6 +754,7 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
         let view_size = view_size.clone();
         let bar_grab = bar_grab.clone();
         move |e: &PressEvent| {
+            note_origin(e.position, e.page_position);
             sink.focus();
             let mut guard = session.borrow_mut();
             let Some(s) = guard.as_mut() else {
@@ -866,6 +876,7 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
         let view_size = view_size.clone();
         let update_auto_scroll = update_auto_scroll.clone();
         move |e: &MouseEvent| {
+            note_origin(e.position, e.page_position);
             let mut guard = session.borrow_mut();
             let Some(s) = guard.as_mut() else {
                 return;
@@ -1068,6 +1079,20 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
     };
     let caret = Rc::new(caret);
     let caret_y = caret.clone();
+    // フォーカス中は、IMEの候補を出す位置（ルートビュー上のカーソル）を知らせる（ime_window::set_caret）
+    {
+        let caret = caret.clone();
+        let owner = ime_window::new_caret_owner();
+        effect(move || {
+            let is_focused = focused.get();
+            let origin = page_origin.get();
+            let (x, y) = caret();
+            let spot = origin
+                .filter(|_| is_focused)
+                .map(|(ox, oy)| [ox + x, oy + y, dims.get().lh]);
+            ime_window::set_caret(owner, spot);
+        });
+    }
 
     let on_change = {
         let session = session.clone();
