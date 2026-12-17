@@ -144,7 +144,7 @@ devとmainどちらのワークツリーからでも、`mise run daily:update`�
 `scripts/create-windows-shortcut.ps1`でパッケージの実行ファイルを指すショートカットをスタートメニューへ作り、スタートメニューに出たものを右クリックしてタスクバーへピン留めする。パッケージを作り直してもパスは変わらないので、作り直しは不要。
 
 ```powershell
-& $env:USERPROFILE\niwaterm-worktrees\niwaterm\scripts\create-windows-shortcut.ps1
+powershell -ExecutionPolicy Bypass -File $env:USERPROFILE\niwaterm-worktrees\niwaterm\scripts\create-windows-shortcut.ps1
 ```
 
 - nshのアプリは起動時にパッケージのid（`dev.eetann.niwaterm-daily`）をAppUserModelIDとして名乗り、タスクバーはこのIDでボタンをまとめる。スクリプトはショートカットにも同じIDを付ける。IDの無いショートカット（`WScript.Shell`で作っただけのもの）をピン留めすると、起動したときにピン留めとは別のボタンが増える

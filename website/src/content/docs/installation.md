@@ -95,7 +95,7 @@ mise run package
 続けて、Windows側のPowerShellで次を実行し、これを指すショートカットをスタートメニューへ作る。
 
 ```powershell
-& $env:USERPROFILE\niwaterm-worktrees\niwaterm\scripts\create-windows-shortcut.ps1
+powershell -ExecutionPolicy Bypass -File $env:USERPROFILE\niwaterm-worktrees\niwaterm\scripts\create-windows-shortcut.ps1
 ```
 
 スタートメニューに出た`niwaterm-daily`を右クリックして、タスクバーにピン留めする。ショートカットを自分で作ってピン留めすると、起動したときにピン留めとは別のアイコンがタスクバーに増えるので、このスクリプトで作る。niwatermを開いたまま`mise run package`し直してもよく、新しい版は次に起動したときに使われる。
