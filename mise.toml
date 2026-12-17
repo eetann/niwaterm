@@ -347,25 +347,30 @@ for mod in contrib/agent-integration/claude-code/*/mod; do
 done
 '''
 
-# mainブランチ（メインワークツリー、daily側）でdevブランチ（gtrで追加したworktree、wip側）の
-# 変更を取り込むためのタスク。ビルドロックが同一project_root配下だと競合するため、
-# 実体自体を分けている（詳細は本ファイル冒頭のコメント参照）。
+# devブランチ（gtrで追加したworktree、wip側）の変更をmainブランチ（メインワークツリー、daily側）へ
+# 取り込み、dailyのパッケージを作り直すタスク。dev・mainどちらのワークツリーから流してもよい。
+# 取り込みもpackageも今いるワークツリーを対象に動く（packageはブランチ名でアプリ名を、
+# win:syncはワークツリー名で同期先を決める）ので、mainのワークツリーへ移ってから流す。
 # vendor/はgitignore対象（worktree作成時は.gtrconfigのpostCreateフックでmainからコピーされる）
 # なので、devで検証済みのビルド成果物をここでmain側にもコピーして反映する。
 # 取り込みだけではタスクバーのショートカットから起動するdailyに反映されない（ショートカットが
 # 起動するのはパッケージ）ので、パッケージまでこのタスクで行う。
 # 起動は含めない（タスクバーから起動する運用を前提にしているため）。
-[tasks."daily:merge-dev"]
-description = "daily側(mainブランチ)でdevブランチの変更をff-onlyで取り込み、依存関係とvendorを入れ直し、パッケージまで済ませる（起動はしない）"
+[tasks."daily:update"]
+description = "devブランチの変更をmainブランチへff-onlyで取り込み、dailyの依存関係・vendor・パッケージを作り直す（dev・mainどちらからでも流せる。起動はしない）"
 run = '''
-current_branch=$(git branch --show-current)
-if [ "$current_branch" != "main" ]; then
-  echo "mainブランチではありません（現在: $current_branch）。daily側で実行してください" >&2
+find_worktree() {
+  git worktree list --porcelain | awk -v ref="refs/heads/$1" '/^worktree /{path=$2} $1=="branch" && $2==ref {print path; exit}'
+}
+MAIN_WORKTREE=$(find_worktree main)
+DEV_WORKTREE=$(find_worktree dev)
+if [ -z "$MAIN_WORKTREE" ]; then
+  echo "mainブランチのworktreeが見つかりません" >&2
   exit 1
 fi
-git merge --ff-only dev
-bun install
-DEV_WORKTREE=$(git worktree list --porcelain | awk '/^worktree /{path=$2} /^branch refs\/heads\/dev$/{print path; exit}')
+cd "$MAIN_WORKTREE" || exit 1
+git merge --ff-only dev || exit $?
+bun install || exit $?
 if [ -z "$DEV_WORKTREE" ]; then
   echo "devブランチのworktreeが見つかりません。vendorの同期はスキップします" >&2
 elif [ -d "$DEV_WORKTREE/vendor" ]; then

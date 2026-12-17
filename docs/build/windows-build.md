@@ -100,7 +100,7 @@ NIWATERM_WIN_WORKTREES_ROOT = "/mnt/c/Users/<ユーザー名>/niwaterm-worktrees
 作成した際は`.gtrconfig`の`postCreate`フックがmainブランチ側から`vendor/`を丸ごとコピーするため、
 通常このセクションを新規worktreeごとに実行する必要はない。以下は初回セットアップ、または
 libghostty-vtのバージョンを上げるなどvendorそのものを更新する場合の手順（更新後は
-`mise run daily:merge-dev`実行時にdev側からmain側へ同様にコピーされる）。
+`mise run daily:update`実行時にdev側からmain側へ同様にコピーされる）。
 
 ### 3-1. ghosttyのソースを取得する
 
@@ -235,7 +235,7 @@ daily側のソースを指したままになる（CLI側の変更が反映され
 これを避けるため、wip側は`bun link`を使わず`niwa-dev`という別名の薄いラッパーにしている。
 
 WSL側のソースを直接指すので、`niwa-dev`はワークツリーを更新すれば即座に反映される
-（`niwa`側は`mise run daily:merge-dev`でmainへ取り込んだ時点で反映される）。
+（`niwa`側は`mise run daily:update`でmainへ取り込んだ時点で反映される）。
 `niwa --version` / `niwa-dev --version`で疎通確認する。
 
 WSL側の設定ディレクトリ（`~/.config/niwaterm`）の補完用型定義（`.niwaterm-types/`）は、アプリの起動時には
