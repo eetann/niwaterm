@@ -13,6 +13,7 @@ function workspace(id: string, active: boolean, boards: [string, boolean][]): Si
       boardId,
       label: boardId,
       active: boardActive,
+      lastOpened: false,
       statusItems: [],
       agent: null,
       zoomed: false,

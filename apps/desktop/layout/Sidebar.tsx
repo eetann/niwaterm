@@ -23,6 +23,8 @@ import {
   type SidebarBoardStateRow,
   type SidebarBoardStatusLine,
   type SidebarWorkspaceItem,
+  type SidebarWorkspaceSummary,
+  summarizeWorkspace,
 } from "../../../src/core/sidebar-props";
 import { type BrowserKeySink, BrowserTab } from "../browser/BrowserTab";
 import type { AppConfig } from "../config/app-config";
@@ -254,8 +256,8 @@ type SectionProps = SidebarProps & {
   dnd: SidebarDnd;
   /** 並び替えの計算に使う、今のワークスペースとBoardの並び */
   order: () => readonly SidebarDropWorkspace[];
-  /** 先頭のワークスペースか。2つ目以降は見出しの上に区切り線を引く */
-  first?: () => boolean;
+  /** ワークスペースの面の角丸（タイルの枠に揃える） */
+  panelStyle: () => { borderRadius: number };
 };
 
 /** 並び替えの落とし先を示す線。行の高さを変えずに重ねて描く */
@@ -282,6 +284,43 @@ function guidePosition(
   if (index === at) return "before";
   if (index === rest.length && at === rest.length - 1) return "after";
   return null;
+}
+
+/**
+ * Board行の塗りと枠。フォーカス中（ウィンドウで1つ）・他のワークスペースで切り替えると出てくるBoard・
+ * それ以外の3段階に描き分ける。枠は無い行も透明で引き、状態が変わっても行の高さを揃える
+ */
+function boardRowStateClass(board: SidebarBoardItem): string {
+  if (board.active) return "border-primary/50 bg-primary/15";
+  if (board.lastOpened) return "border-border hover:bg-sidebar-accent";
+  return "border-transparent hover:bg-sidebar-accent";
+}
+
+/** 折りたたんだワークスペースの見出しに並べる、応答待ち・作業中の数とベル。何も無ければ何も出さない */
+function CollapsedSummary(props: { summary: () => SidebarWorkspaceSummary }) {
+  return (
+    <View testID="sidebar-workspace-summary" class="flex-row items-center gap-1.5">
+      <If when={props.summary().blocked > 0}>
+        {() => (
+          <View class="flex-row items-center gap-0.5">
+            <View class="size-1.5 rounded-full bg-warning" />
+            <Text class="text-xs font-semibold text-warning">
+              {String(props.summary().blocked)}
+            </Text>
+          </View>
+        )}
+      </If>
+      <If when={props.summary().working > 0}>
+        {() => (
+          <View class="flex-row items-center gap-0.5">
+            <View class="size-1.5 rounded-full bg-info" />
+            <Text class="text-xs font-semibold text-info">{String(props.summary().working)}</Text>
+          </View>
+        )}
+      </If>
+      <If when={props.summary().bell}>{() => <Icon icon={Bell} color="warning" size={12} />}</If>
+    </View>
+  );
 }
 
 /** エージェントの状態の点の色 */
@@ -374,11 +413,7 @@ function BoardRow(
           app.manager.moveBoardToWorkspace(boardId, target.workspaceId, target.index);
         }
       }}
-      class={
-        board().active
-          ? "cursor-pointer gap-0.5 rounded-md bg-sidebar-accent px-1.5 py-1"
-          : "cursor-pointer gap-0.5 rounded-md px-1.5 py-1 hover:bg-sidebar-accent"
-      }
+      class={`cursor-pointer gap-0.5 rounded-md border px-1.5 py-1 ${boardRowStateClass(board())}`}
       tooltip={(() => {
         const rows = boardStateRows(board());
         return rows.length > 0 ? <BoardStateTooltip board={board()} rows={rows} /> : undefined;
@@ -400,7 +435,7 @@ function BoardRow(
         <Text
           class={
             board().active
-              ? "flex-1 line-clamp-1 text-xs font-medium text-sidebar-accent-foreground"
+              ? "flex-1 line-clamp-1 text-xs font-medium text-sidebar-foreground"
               : "flex-1 line-clamp-1 text-xs text-sidebar-foreground"
           }
         >
@@ -717,9 +752,33 @@ function WorkspaceSection(props: SectionProps) {
       >
         <Icon icon={collapsed() ? ChevronRight : ChevronDown} color="muted-foreground" size={12} />
       </View>
-      <Text class="flex-1 line-clamp-1 text-xs font-semibold text-muted-foreground">
-        {workspace().label}
-      </Text>
+      <View class="flex-1 flex-row items-center gap-1">
+        <Text
+          class={
+            workspace().active
+              ? "line-clamp-1 text-xs font-semibold text-sidebar-foreground"
+              : "line-clamp-1 text-xs font-semibold text-muted-foreground"
+          }
+          style={{ flexShrink: 1 }}
+        >
+          {workspace().label}
+        </Text>
+        {/* 今いるBoardの行を隠したときは、見出しにその名前を出して居場所を見失わないようにする */}
+        <If when={collapsed() ? workspace().boards.find((b) => b.active) : undefined}>
+          {(board) => (
+            <Text
+              testID="sidebar-workspace-current-board"
+              class="line-clamp-1 text-xs font-medium text-primary"
+              style={{ flexShrink: 1 }}
+            >
+              {`/ ${board().label}`}
+            </Text>
+          )}
+        </If>
+      </View>
+      <If when={collapsed() ? summarizeWorkspace(workspace()) : undefined}>
+        {(summary) => <CollapsedSummary summary={summary} />}
+      </If>
       <View class="rounded-full bg-secondary px-1.5">
         <Text class="text-xs text-muted-foreground">{String(workspace().boards.length)}</Text>
       </View>
@@ -727,9 +786,16 @@ function WorkspaceSection(props: SectionProps) {
     </View>
   );
   return (
+    // ワークスペース1つをタイルと同じ枠の面にして、どこからどこまでが1つのワークスペースかを枠で区切る。
+    // フォーカス中のワークスペースは枠をprimary色にする
     <View
-      class={dragging() ? "rounded-md bg-sidebar-accent/60" : ""}
-      style={{ transform: [{ translateY: drag }], zIndex: dragging() ? 1 : 0 }}
+      testID={workspace().active ? "sidebar-workspace-card-active" : "sidebar-workspace-card"}
+      class={`border p-1 ${dragging() ? "bg-sidebar-accent" : "bg-chrome"} ${workspace().active ? "border-primary/60" : "border-border"}`}
+      style={{
+        ...props.panelStyle(),
+        transform: [{ translateY: drag }],
+        zIndex: dragging() ? 1 : 0,
+      }}
       onLayout={(e) =>
         props.drop.setWorkspaceSpan(workspace().workspaceId, {
           top: e.bounds.origin.y,
@@ -738,20 +804,6 @@ function WorkspaceSection(props: SectionProps) {
       }
     >
       <If when={workspaceGuide()}>{(at) => <DropGuide at={at()} />}</If>
-      {/* フォーカス中のワークスペースは区画（見出し＋Board）ごと左のバーで示す。名前の文字色だけで区別すると、
-          Board行の色は変わらないため見分けにくい。区切りの余白にはバーを掛けない */}
-      <If when={workspace().active}>
-        {() => (
-          <View
-            testID="sidebar-workspace-active-bar"
-            class={`absolute bottom-0 left-0 w-0.5 rounded-full bg-primary ${props.first?.() === false ? "top-1.5" : "top-0"}`}
-          />
-        )}
-      </If>
-      {/* 区切り線は区画の内側に置く。外へ出すとその分がどの区画にも属さない帯になり、ドロップ先の計算が途切れる */}
-      <If when={props.first?.() === false}>
-        {() => <View testID="sidebar-workspace-separator" class="h-1.5" />}
-      </If>
       <ContextMenu trigger={header} popupClass={MENU_CLASS}>
         <MenuItem
           class={MENU_ITEM_CLASS}
@@ -782,7 +834,7 @@ function WorkspaceSection(props: SectionProps) {
       <If when={!collapsed()}>
         {() => (
           <View
-            class="gap-0.5 px-1.5 pb-1.5"
+            class="gap-0.5 px-1"
             onLayout={(e) => props.drop.setBoardListTop(workspace().workspaceId, e.bounds.origin.y)}
           >
             <Each of={workspace().boards} key={(b) => b.boardId}>
@@ -995,18 +1047,19 @@ export function Sidebar(props: SidebarProps) {
             </View>
           )}
         </If>
-        <View class={`${PANEL_CLASS} flex-1`} style={panelStyle()}>
+        <View class="flex-1">
           <Each of={[customView()?.id ?? WORKSPACES_VIEW_ID]}>
             {(id) =>
               id() === WORKSPACES_VIEW_ID ? (
+                // ワークスペースはそれぞれが枠付きの面なので、一覧全体は面で囲まずタイルと同じ間隔で並べる
                 <Scroll testID="sidebar-workspaces" class="flex-1">
-                  <View class="gap-1 p-1">
+                  <View style={{ gap: look().tileGap }}>
                     <Each of={workspaces()} key={(w) => w.workspaceId}>
                       {(workspace) => (
                         <WorkspaceSection
                           {...props}
                           workspace={workspace}
-                          first={() => workspaces()[0]?.workspaceId === workspace().workspaceId}
+                          panelStyle={panelStyle}
                           drop={drop}
                           dnd={dnd}
                           order={dropOrder}
@@ -1016,14 +1069,16 @@ export function Sidebar(props: SidebarProps) {
                   </View>
                 </Scroll>
               ) : (
-                <BrowserTab
-                  app={app}
-                  config={config}
-                  tabId={`sidebar-${id()}`}
-                  url={customView()?.url ?? "about:blank"}
-                  visible
-                  keys={props.browserKeys}
-                />
+                <View class={`${PANEL_CLASS} flex-1`} style={panelStyle()}>
+                  <BrowserTab
+                    app={app}
+                    config={config}
+                    tabId={`sidebar-${id()}`}
+                    url={customView()?.url ?? "about:blank"}
+                    visible
+                    keys={props.browserKeys}
+                  />
+                </View>
               )
             }
           </Each>

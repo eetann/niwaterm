@@ -178,23 +178,42 @@ test("サイドバーの境目はドラッグしている間も幅が追従し�
   expect(app.texts()).toContain("width:268");
 });
 
-test("ズーム中・起動時レイアウトに紐づけたBoardにはアイコンが付き、2つ目のワークスペースの上に区切りの余白が入る", async () => {
+test("ズーム中・起動時レイアウトに紐づけたBoardにはアイコンが付く", async () => {
   const app = await open("./fixtures/sidebar-status.tsx", { width: 900, height: 600 });
   await app.wait(50);
   expect(app.count("id:sidebar-workspace")).toBe(2);
   expect(app.count("id:sidebar-board-zoomed")).toBe(1);
   expect(app.count("id:sidebar-board-startup")).toBe(1);
-  expect(app.count("id:sidebar-workspace-separator")).toBe(1);
 });
 
-test("フォーカス中のワークスペースの区画にだけ左のバーが付く", async () => {
+test("ワークスペースはそれぞれ枠の面になり、フォーカス中のワークスペースの面だけ目立たせる", async () => {
   const app = await open("./fixtures/sidebar-status.tsx", { width: 900, height: 600 });
   await app.wait(50);
-  expect(app.count("id:sidebar-workspace")).toBe(2);
-  expect(app.count("id:sidebar-workspace-active-bar")).toBe(1);
+  expect(app.count("id:sidebar-workspace-card-active")).toBe(1);
+  expect(app.count("id:sidebar-workspace-card")).toBe(1);
+  // 面どうしの間は空ける
+  const first = app.layout("id:sidebar-workspace-card-active");
+  const second = app.layout("id:sidebar-workspace-card");
+  if (!first || !second) throw new Error("ワークスペースの面が見つかりません");
+  expect(second.y).toBeGreaterThan(first.y + first.height);
   await app.press("id:sidebar-workspace >> nth=1");
   await app.wait(50);
-  expect(app.count("id:sidebar-workspace-active-bar")).toBe(1);
+  expect(app.count("id:sidebar-workspace-card-active")).toBe(1);
+});
+
+test("フォーカス中のワークスペースを折りたたむと、見出しに今いるBoardの名前が出る", async () => {
+  const app = await open("./fixtures/sidebar-status.tsx", { width: 900, height: 600 });
+  await app.wait(50);
+  expect(app.count("id:sidebar-workspace-current-board")).toBe(0);
+  await app.press("label:折りたたむ >> nth=0");
+  await app.wait(50);
+  expect(app.count("id:sidebar-workspace-current-board")).toBe(1);
+  // フォーカスしていないワークスペースを折りたたんでも、Board名は出さない
+  await app.press("label:展開");
+  await app.wait(50);
+  await app.press("label:折りたたむ >> nth=1");
+  await app.wait(50);
+  expect(app.count("id:sidebar-workspace-current-board")).toBe(0);
 });
 
 test("ワークスペースの見出しのメニューから新しいワークスペースを作れ、最後の1つは削除できない", async () => {

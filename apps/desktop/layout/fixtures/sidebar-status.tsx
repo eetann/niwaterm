@@ -1,6 +1,6 @@
 // サイドバーの状態表示のテスト用のアプリ。PTYを起動せず、ワークスペースを2つにして、
-// 先頭のBoardをズーム中・起動時レイアウトに紐づけた状態で出す
-import { mount, View } from "nsh";
+// 先頭のBoardをズーム中・起動時レイアウトに紐づけた状態で出す。見出しの▼で折りたためる
+import { mount, signal, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { createAppConfig } from "../../config/app-config";
 import { hostPlatform } from "../../host-platform";
@@ -29,6 +29,7 @@ function App() {
   if (focusedTile) app.manager.toggleZoomTile(focusedTile);
   app.manager.newWorkspace();
   app.manager.switchWorkspace(firstWorkspace);
+  const collapsed = signal<ReadonlySet<string>>(new Set());
   return (
     <View class="flex-1">
       <BoardView
@@ -39,6 +40,13 @@ function App() {
         holdInput={() => false}
         onHeldKey={() => {}}
         sidebarVisible={() => true}
+        sidebarCollapsed={collapsed}
+        onToggleSidebarCollapsed={(id) => {
+          const next = new Set(collapsed());
+          if (next.has(id)) next.delete(id);
+          else next.add(id);
+          collapsed.set(next);
+        }}
       />
     </View>
   );

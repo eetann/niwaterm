@@ -8,6 +8,7 @@ import {
   buildSidebarWorkspaceItems,
   type SidebarBoardItem,
   sidebarDropIndex,
+  summarizeWorkspace,
 } from "./sidebar-props";
 
 /** builtin:branchは既定のステータスラインに入らないので、ブランチを見るテストで明示して渡す */
@@ -102,6 +103,7 @@ describe("buildSidebarWorkspaceItems", () => {
             boardId: "board-1",
             label: "Board 1",
             active: false,
+            lastOpened: true,
             statusItems: [],
             agent: null,
             zoomed: false,
@@ -124,6 +126,7 @@ describe("buildSidebarWorkspaceItems", () => {
             boardId: "board-2",
             label: "Board 1",
             active: true,
+            lastOpened: false,
             statusItems: [],
             agent: null,
             zoomed: false,
@@ -478,6 +481,23 @@ describe("buildSidebarWorkspaceItems", () => {
     expect(items[0]?.boards[0]?.active).toBe(false);
   });
 
+  test("非アクティブワークスペースで選ばれているBoardだけlastOpened:trueになる", () => {
+    const workspaces = [
+      workspace("ws-1", [
+        board("board-1", leaf("tile-1", ["tab-1"], "tab-1"), { active: true }),
+        board("board-2", leaf("tile-2", ["tab-2"], "tab-2"), { active: false }),
+      ]),
+      workspace("ws-2", [board("board-3", leaf("tile-3", ["tab-3"], "tab-3"), { active: true })]),
+    ];
+
+    const items = buildSidebarWorkspaceItems(workspaces, "ws-2");
+
+    expect(items[0]?.boards.map((b) => b.lastOpened)).toEqual([true, false]);
+    // フォーカス中のワークスペースの選択はactiveで表し、lastOpenedは立てない
+    expect(items[1]?.boards[0]?.active).toBe(true);
+    expect(items[1]?.boards[0]?.lastOpened).toBe(false);
+  });
+
   test("アクティブワークスペース内でも非アクティブなBoardはactive:falseになる", () => {
     const workspaces = [
       workspace("ws-1", [
@@ -829,6 +849,7 @@ describe("boardStateRows", () => {
     boardId: "board-1",
     label: "Board 1",
     active: false,
+    lastOpened: false,
     statusItems: [],
     agent: null,
     zoomed: false,
@@ -863,5 +884,38 @@ describe("boardStateRows", () => {
       { kind: "startup", text: "プリセット: dev（起動時は骨格を復元）" },
       { kind: "worktree", text: "ワークツリーが見つかりません: /tmp/gone" },
     ]);
+  });
+});
+
+describe("summarizeWorkspace", () => {
+  test("応答待ち・作業中のBoardの数と、ベルの有無を数える", () => {
+    const vars = (status: string, bell = false) => ({
+      "tab-1": { agent: "claude-code", agent_status: status, ...(bell ? { bell: "1" } : {}) },
+    });
+    const tile = () => leaf("tile-1", ["tab-1"], "tab-1");
+    const [item] = buildSidebarWorkspaceItems(
+      [
+        workspace("ws-1", [
+          board("board-1", tile(), { tabVars: vars("blocked") }),
+          board("board-2", tile(), { tabVars: vars("working") }),
+          board("board-3", tile(), { tabVars: vars("working", true) }),
+          board("board-4", tile(), { tabVars: vars("idle") }),
+        ]),
+      ],
+      null,
+    );
+    if (!item) throw new Error("ワークスペースがありません");
+
+    expect(summarizeWorkspace(item)).toEqual({ blocked: 1, working: 2, bell: true });
+  });
+
+  test("エージェントもベルも無ければ全部0・false", () => {
+    const [item] = buildSidebarWorkspaceItems(
+      [workspace("ws-1", [board("board-1", leaf("tile-1", ["tab-1"], "tab-1"))])],
+      null,
+    );
+    if (!item) throw new Error("ワークスペースがありません");
+
+    expect(summarizeWorkspace(item)).toEqual({ blocked: 0, working: 0, bell: false });
   });
 });

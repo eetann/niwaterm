@@ -30,7 +30,10 @@ export interface SidebarBoardStartupInfo {
 export interface SidebarBoardItem {
   boardId: BoardId;
   label: string;
+  /** フォーカス中のワークスペースで選ばれているBoardか（ウィンドウ全体で1つだけ） */
   active: boolean;
+  /** フォーカスしていないワークスペースで選ばれているBoardか（そのワークスペースへ切り替えると出てくる） */
+  lastOpened: boolean;
   /** ステータスライン（Board名の下の行）に出す行。sidebar.boardStatusに並べた順 */
   statusItems: SidebarBoardStatusLine[];
   agent: SidebarBoardAgentInfo | null;
@@ -90,6 +93,26 @@ export interface SidebarWorkspaceItem {
   active: boolean;
   boards: SidebarBoardItem[];
   popup: SidebarPopupItem | null;
+}
+
+/** 折りたたんだワークスペースの見出しに残す、中のBoardの状態の要約 */
+export interface SidebarWorkspaceSummary {
+  /** エージェントが応答待ちのBoardの数 */
+  blocked: number;
+  /** エージェントが作業中のBoardの数 */
+  working: number;
+  /** 未読のベルがあるBoardがあるか */
+  bell: boolean;
+}
+
+/** 折りたたんでBoardの行を隠しても、呼ばれていることに気付けるよう見出しへ出す要約 */
+export function summarizeWorkspace(workspace: SidebarWorkspaceItem): SidebarWorkspaceSummary {
+  const boards = workspace.boards;
+  return {
+    blocked: boards.filter((b) => b.agent?.status === "blocked").length,
+    working: boards.filter((b) => b.agent?.status === "working").length,
+    bell: boards.some((b) => b.bell),
+  };
 }
 
 /** ドラッグ中の行を、ドロップ先の行の手前へ入れるか後ろへ入れるか */
@@ -345,6 +368,7 @@ export function buildSidebarWorkspaceItems(
         boardId: board.boardId,
         label: boardLabel(board, boardIndex),
         active: entry.workspaceId === currentActiveWorkspaceId && board.active,
+        lastOpened: entry.workspaceId !== currentActiveWorkspaceId && board.active,
         statusItems: buildBoardStatusLines(boardStatus, vars, agent, phase),
         agent,
         zoomed: board.zoomedTileId !== null,
