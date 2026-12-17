@@ -90,7 +90,15 @@ NIWATERM_WIN_WORKTREES_ROOT = "/mnt/c/Users/<ユーザー名>/niwaterm-worktrees
 mise run package
 ```
 
-ソースとライブラリを`niwaterm-worktrees\niwaterm`へコピーし、Windows側でビルドしてパッケージを作る。初回はビルドに数分かかる。できあがるのは`C:\Users\<ユーザー名>\niwaterm-worktrees\niwaterm\apps\desktop\.nsh\out\niwaterm-daily\niwaterm-daily.exe`なので、これのショートカットを作ってタスクバーにピン留めする。niwatermを開いたまま`mise run package`し直してもよく、新しい版は次に起動したときに使われる。
+ソースとライブラリを`niwaterm-worktrees\niwaterm`へコピーし、Windows側でビルドしてパッケージを作る。初回はビルドに数分かかる。できあがるのは`C:\Users\<ユーザー名>\niwaterm-worktrees\niwaterm\apps\desktop\.nsh\out\niwaterm-daily\niwaterm-daily.exe`になる。
+
+続けて、Windows側のPowerShellで次を実行し、これを指すショートカットをスタートメニューへ作る。
+
+```powershell
+& $env:USERPROFILE\niwaterm-worktrees\niwaterm\scripts\create-windows-shortcut.ps1
+```
+
+スタートメニューに出た`niwaterm-daily`を右クリックして、タスクバーにピン留めする。ショートカットを自分で作ってピン留めすると、起動したときにピン留めとは別のアイコンがタスクバーに増えるので、このスクリプトで作る。niwatermを開いたまま`mise run package`し直してもよく、新しい版は次に起動したときに使われる。
 
 開発モードで起動するなら`mise run start`、止めるときは`mise run stop`を実行する。起動中のログは`/tmp/niwaterm-nsh-daily.log`に出る。
 

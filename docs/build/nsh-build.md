@@ -141,16 +141,15 @@ devとmainどちらのワークツリーからでも、`mise run daily:update`�
 
 ### タスクバーから起動する（Windows）
 
-パッケージの実行ファイルを指すショートカットを作り、スタートメニューに出たものを右クリックしてタスクバーへピン留めする。パッケージを作り直してもパスは変わらないので、作り直しは不要。
+`scripts/create-windows-shortcut.ps1`でパッケージの実行ファイルを指すショートカットをスタートメニューへ作り、スタートメニューに出たものを右クリックしてタスクバーへピン留めする。パッケージを作り直してもパスは変わらないので、作り直しは不要。
 
 ```powershell
-$sh = New-Object -ComObject WScript.Shell
-$lnk = $sh.CreateShortcut($env:APPDATA + '\Microsoft\Windows\Start Menu\Programs\niwaterm-daily.lnk')
-$lnk.TargetPath = $env:USERPROFILE + '\niwaterm-worktrees\niwaterm\apps\desktop\.nsh\out\niwaterm-daily\niwaterm-daily.exe'
-$lnk.WorkingDirectory = $env:USERPROFILE
-$lnk.IconLocation = $lnk.TargetPath + ',0'
-$lnk.Save()
+& $env:USERPROFILE\niwaterm-worktrees\niwaterm\scripts\create-windows-shortcut.ps1
 ```
+
+- nshのアプリは起動時にパッケージのid（`dev.eetann.niwaterm-daily`）をAppUserModelIDとして名乗り、タスクバーはこのIDでボタンをまとめる。スクリプトはショートカットにも同じIDを付ける。IDの無いショートカット（`WScript.Shell`で作っただけのもの）をピン留めすると、起動したときにピン留めとは別のボタンが増える
+- IDの無いショートカットをピン留めしていたら、ピン留めを外してから作り直してピン留めし直す
+- スクリプトが無いときは、main側で`mise run win:sync`を流してWindows側へ写す。wipのショートカットを作るときは`-AppName niwaterm-wip -WorktreeName niwaterm@dev`を付ける
 
 ### 起動中のパッケージを入れ替える（Windows）
 
