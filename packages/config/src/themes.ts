@@ -15,7 +15,7 @@ export interface ThemeColors {
 }
 
 export interface BuiltinTheme {
-  /** 一覧やStorybookのツールバーに出す表示名 */
+  /** テーマの表示名 */
   title: string;
   colors: ThemeColors;
 }
