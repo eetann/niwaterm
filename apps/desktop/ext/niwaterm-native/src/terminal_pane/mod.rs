@@ -1094,27 +1094,39 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
         });
     }
 
+    // 欄に残っている文字のうち、既に送った分。IMEが確定と同時に次の変換を始めると（確定せずに
+    // 次の文字を打ったとき）、変換中の欄へは`insert_text`が効かず送った分が欄に残る。
+    // 次の確定では欄の中身が丸ごと届くので、送った分を差し引かないと同じ文字を二重に送る
+    let sent: Rc<RefCell<String>> = Rc::default();
     let on_change = {
         let session = session.clone();
         move |text: &str| {
+            let fresh = {
+                let mut sent = sent.borrow_mut();
+                let fresh = unsent(text, &sent).to_owned();
+                text.clone_into(&mut sent);
+                fresh
+            };
             if text.is_empty() {
                 return;
             }
+            // 空にするのは変換中でないときにしか効かない。効かなければ次の`on_change`でまた試す
+            sink.set_selection(0, text.encode_utf16().count() as u32);
+            sink.insert_text("");
+            if fresh.is_empty() {
+                return;
+            }
             if hold.get_untracked() {
-                sink.set_selection(0, text.encode_utf16().count() as u32);
-                sink.insert_text("");
-                cx.emit(TerminalPaneEvent::HeldKey(Some(text.to_owned())));
+                cx.emit(TerminalPaneEvent::HeldKey(Some(fresh)));
                 return;
             }
             let scrolled = session
                 .borrow_mut()
                 .as_mut()
-                .is_some_and(|s| s.type_in(text.as_bytes()));
+                .is_some_and(|s| s.type_in(fresh.as_bytes()));
             if scrolled {
                 rev.update(|r| *r += 1);
             }
-            sink.set_selection(0, text.encode_utf16().count() as u32);
-            sink.insert_text("");
         }
     };
 
@@ -1215,6 +1227,12 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
     )
 }
 
+/// 入力欄の中身`text`のうち、まだ端末へ送っていない分。欄は末尾へ足されるか空にされるかなので、
+/// 送った分`sent`で始まっていればその続きだけ、始まっていなければ（空にした後に打たれた）全部
+fn unsent<'a>(text: &'a str, sent: &str) -> &'a str {
+    text.strip_prefix(sent).unwrap_or(text)
+}
+
 /// 画像をキャンバスで描けるPNGのdata URIにする
 fn image_uri(img: &vt::KittyImage) -> Option<String> {
     use base64::Engine;
@@ -1241,6 +1259,16 @@ mod tests {
         assert_eq!(highlight_span(Some(&[-1.0, 0.0, 4.0])), None);
         assert_eq!(highlight_span(Some(&[1.0, 2.0])), None);
         assert_eq!(highlight_span(None), None);
+    }
+
+    #[test]
+    fn unsent_skips_what_stayed_in_the_field_after_being_sent() {
+        // 変換中で欄を空にできず、送った「変換」が残ったまま次の確定が届く
+        assert_eq!(unsent("変換次", "変換"), "次");
+        assert_eq!(unsent("変換", "変換"), "");
+        assert_eq!(unsent("あ", ""), "あ");
+        // 欄を空にした後に打たれた
+        assert_eq!(unsent("x", "変換"), "x");
     }
 
     #[test]
