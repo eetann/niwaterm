@@ -24,9 +24,14 @@ import { type CopyModeStatus, createCopyMode } from "./copy-mode";
 const INITIAL_COMMAND_QUIET_MS = 150;
 /**
  * 出力が全く来ない・出力が続き続けるシェルでも必ず流すための上限。
- * WSLディストロの起動は数秒かかることがあるため、短くしすぎるとプロンプト表示前に流してしまう
+ * 短くしすぎると、起動の遅いシェルではプロンプト表示前に流してしまう
  */
 const INITIAL_COMMAND_TIMEOUT_MS = 5000;
+/**
+ * WSLのタブの上限。止まっているディストロ（VMごと止まっている場合も）の起動は数十秒かかり、
+ * その間wsl.exeは何も出力しないため、通常の上限ではプロンプトが出る前に流してしまう
+ */
+const WSL_INITIAL_COMMAND_TIMEOUT_MS = 60_000;
 /**
  * 静穏後もbracketed paste（DEC 2004）が無効なままのときに、有効化を待ち直す上限。
  * シェルはこれを行編集の開始時に有効化するため、有効＝コマンドを受け取れる状態という合図になる。
@@ -130,6 +135,10 @@ export function createNshSession(
 ): TerminalSession {
   const argv = shellCommand(opts.shell, hostPlatform());
   const cwd = applyWslCdArg(argv, opts.cwd, hostPlatform());
+  const initialCommandTimeoutMs =
+    argv[0]?.toLowerCase() === "wsl.exe"
+      ? WSL_INITIAL_COMMAND_TIMEOUT_MS
+      : INITIAL_COMMAND_TIMEOUT_MS;
   appendCommandArgs(argv, opts.command, opts.captureStdoutTo);
   const native = new TermSession({
     argv,
@@ -284,7 +293,7 @@ export function createNshSession(
         return;
       }
       pendingInitialCommands.push(command);
-      deadline ??= setTimeout(flushInitialCommands, INITIAL_COMMAND_TIMEOUT_MS);
+      deadline ??= setTimeout(flushInitialCommands, initialCommandTimeoutMs);
     },
     paste(text) {
       native.paste(text);
