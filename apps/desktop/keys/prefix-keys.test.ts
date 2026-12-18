@@ -56,12 +56,30 @@ test("直接ショートカットはprefix無しで効く", () => {
 test("表に無いキーとEscapeは待ちをやめるだけ", () => {
   const s = setup();
   s.press("ctrl+b");
-  s.keys.heldKey();
+  s.keys.heldKey(null);
   expect(s.awaiting).toEqual([true, false]);
   s.press("ctrl+b");
   s.press("escape");
   expect(s.awaiting).toEqual([true, false, true, false]);
   expect(s.ran).toEqual([]);
+});
+
+test("キーとして割り当てられない記号は、打たれた文字で2打目の表を引く", () => {
+  const s = setup();
+  s.press("ctrl+b");
+  s.keys.heldKey("%");
+  expect(s.ran).toEqual([{ type: "split", orientation: "horizontal" }]);
+  expect(s.awaiting).toEqual([true, false]);
+  // 待っていないときに届いた文字では何もしない
+  s.keys.heldKey("%");
+  expect(s.ran.length).toBe(1);
+  // 表に無い記号・英字は待ちをやめるだけ
+  s.press("ctrl+b");
+  s.keys.heldKey("@");
+  s.press("ctrl+b");
+  s.keys.heldKey("d");
+  expect(s.ran.length).toBe(1);
+  expect(s.awaiting).toEqual([true, false, true, false, true, false]);
 });
 
 test("待ち中にもう一度prefixを押すとprefixを端末へ送る", () => {

@@ -22,3 +22,18 @@ JIS配列の`:`キーはUS配列の`;`の位置にあり、Shift無しで打つ�
 `apps/desktop/keys/keystroke.ts`の`toKeystroke`が、記号を実際の配列でそれを打つキーへ直してから割り当てる。
 配列は、Rust拡張の`AppInfo.keystrokeForChar`（`ext/niwaterm-native/src/keyboard_layout.rs`、Windowsの`VkKeyScanW`）で引く。
 Windows以外と、引けない文字（JIS配列の`ろ`キーなど、nshが名前を持たないキー）は、US配列のキーとして扱う。
+
+## macOSの場合
+
+macOSのnshは、キーを**今の配列でShift無しで打てる文字**で名付ける（nsh-platform-macosの`keymap.rs`）。
+JIS配列の`:`キーは`:`になるが、`keymap.bind`は`:`を「`shift+;`と書け」と拒むので、このキーはどう書いても割り当てられない。
+JIS配列の`@`・`^`・`_`のキーも同じで、Shiftと一緒に打つ`` ` ``（Shift+`@`）なども割り当てられない。
+
+そのためprefixの2打目の記号は、キーの割り当てに当たらなければ打たれた文字で引き直す。
+端末が`holdInput`で止めた文字を`HeldKey`で受け、`apps/desktop/keys/prefix-keys.ts`の`heldKey`が2打目の表を引く。
+
+残っている制約（macOSのJIS配列）:
+
+- IMEがかな入力のときは、記号が変換中の文字になって届かない。英数に切り替えて打つ
+- 直接ショートカットとコピーモードの記号（`^`など）は文字で引き直さないので、上のキーでは効かない
+- `keystrokeForChar`がmacOSでは引けず、記号をUS配列のキーへも割り当てるため、JIS配列の`+`（`shift+;`）でも`:`のコマンドが動く

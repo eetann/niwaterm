@@ -8,7 +8,7 @@
 
 import type { CompiledBindingEntry, CompiledKeybindings } from "@niwaterm/config";
 import { bindingTargetToTileCommand, type TileCommand } from "../../../src/core/tile-keybindings";
-import { toKeystroke } from "./keystroke";
+import { isSymbol, toKeystroke } from "./keystroke";
 
 export interface PrefixKeysOptions {
   compiled: CompiledKeybindings;
@@ -23,8 +23,11 @@ export interface PrefixKeysOptions {
 }
 
 export interface PrefixKeys {
-  /** 2打目を待つ間に、表に無い文字・キーが打たれた */
-  heldKey(): void;
+  /**
+   * 2打目を待つ間に、割り当てたキーに当たらない文字・キーが打たれた。`text`は打たれた文字（文字を伴わない
+   * キーはnull）で、2打目の表にある記号ならそのコマンドを行い、無ければ待ちをやめる
+   */
+  heldKey(text: string | null): void;
   /** 待ちとrepeatをやめる（フォーカスが外れたときなど） */
   reset(): void;
   dispose(): void;
@@ -55,6 +58,21 @@ function secondKeyBindings(compiled: CompiledKeybindings): Binding[] {
   return out;
 }
 
+/**
+ * 2打目の表のうち、記号1文字のキーを打たれた文字で引く表。macOSのnshはキーをShift無しで打てる文字で
+ * 名付けるが、JIS配列の`:`・`@`・`^`のようにUS配列でShiftが要る文字は`keymap.bind`が受け付けず、
+ * キーとしては割り当てられない
+ */
+function secondKeySymbols(compiled: CompiledKeybindings): Map<string, CompiledBindingEntry> {
+  const out = new Map<string, CompiledBindingEntry>();
+  for (const [canonical, entry] of compiled.bindings) {
+    const match = /^[01]0:(.+)$/u.exec(canonical);
+    const key = match?.[1] ?? "";
+    if (isSymbol(key) && !out.has(key)) out.set(key, entry);
+  }
+  return out;
+}
+
 /** 直接ショートカットの表を、nshのキーストロークの一覧にする */
 function directBindings(compiled: CompiledKeybindings): Binding[] {
   const out: Binding[] = [];
@@ -79,6 +97,7 @@ function directBindings(compiled: CompiledKeybindings): Binding[] {
 export function createPrefixKeys(options: PrefixKeysOptions): PrefixKeys {
   const { compiled } = options;
   const second = secondKeyBindings(compiled);
+  const symbols = secondKeySymbols(compiled);
   const repeatable = second.filter((b) => b.entry.repeat);
   let awaiting = false;
   let secondOff: (() => void)[] = [];
@@ -137,10 +156,10 @@ export function createPrefixKeys(options: PrefixKeysOptions): PrefixKeys {
     });
   }
 
-  function pressSecond(b: Binding): void {
+  function pressSecond(entry: CompiledBindingEntry): void {
     stopAwaiting();
-    if (b.entry.repeat) startRepeat();
-    options.run(bindingTargetToTileCommand(b.entry.target));
+    if (entry.repeat) startRepeat();
+    options.run(bindingTargetToTileCommand(entry.target));
   }
 
   function pressPrefix(): void {
@@ -151,7 +170,7 @@ export function createPrefixKeys(options: PrefixKeysOptions): PrefixKeys {
     }
     stopRepeat();
     awaiting = true;
-    secondOff = bindAll(second, pressSecond);
+    secondOff = bindAll(second, (b) => pressSecond(b.entry));
     if (!second.some((b) => b.keystroke === "escape")) {
       const off = tryBind("escape", stopAwaiting);
       if (off) secondOff.push(off);
@@ -171,7 +190,11 @@ export function createPrefixKeys(options: PrefixKeysOptions): PrefixKeys {
   );
 
   return {
-    heldKey: stopAwaiting,
+    heldKey(text) {
+      const entry = awaiting && text !== null ? symbols.get(text) : undefined;
+      if (entry) pressSecond(entry);
+      else stopAwaiting();
+    },
     reset() {
       stopAwaiting();
       stopRepeat();

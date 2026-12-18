@@ -60,7 +60,7 @@ export function setLayoutKeystroke(resolve: (symbol: string) => string | null): 
 }
 
 /** 英数字・名前のあるキー（"up"・"space"）以外の、1文字の記号か */
-function isSymbol(key: string): boolean {
+export function isSymbol(key: string): boolean {
   return key.length === 1 && !/[a-z0-9 ]/.test(key);
 }
 

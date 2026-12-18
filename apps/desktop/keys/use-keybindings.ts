@@ -26,8 +26,8 @@ export interface Keybindings {
   /** prefixキーの後の2打目を待っているか */
   awaiting: () => boolean;
   /**
-   * 端末が`holdInput`で止めた文字・キーが打たれた。2打目を待つ間ならその待ちをやめ、
-   * コピーモードの検索欄に入力中なら確定した文字（`text`）を検索文字列へ足す
+   * 端末が`holdInput`で止めた文字・キーが打たれた。2打目を待つ間なら、
+   * 2打目の表にある記号ならそのコマンドを行い、無ければ待ちをやめる。コピーモードの検索欄に入力中なら確定した文字（`text`）を検索文字列へ足す
    */
   heldKey(text: string | null): void;
   /** 2打目の待ちとrepeatをやめる。ウィンドウのフォーカスが外れたときに呼ぶ（戻ったときの最初のキーを食わないため） */
@@ -169,7 +169,7 @@ export function useKeybindings(
     awaiting,
     heldKey: (text) => {
       if (awaiting()) {
-        current?.heldKey();
+        current?.heldKey(text);
         return;
       }
       if (text !== null) copyModeKeys.typeText(text);
@@ -193,7 +193,7 @@ export function useKeybindings(
       }
       const handler = bound.get(keystroke);
       if (handler) handler();
-      else if (awaiting()) current?.heldKey();
+      else if (awaiting()) current?.heldKey(null);
     },
     prefix: () => compileKeybindings(config.resolved().keybindings).prefix,
   };
