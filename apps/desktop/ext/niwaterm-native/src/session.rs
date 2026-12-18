@@ -169,16 +169,33 @@ impl Session {
 
     /// 桁数・行数が変わっていれば端末とPTYへ伝え、変わったかを返す
     pub fn fit(&mut self, cols: u16, rows: u16, cell: vt::CellSize) -> bool {
-        if self.term.size() == (cols, rows) {
-            // セルの寸法（ピクセル単位の報告に使う）だけが変わることもある
-            let _ = self.term.resize(cols, rows, cell);
-            return false;
-        }
+        let changed = self.term.size() != (cols, rows);
+        // セルの寸法（ピクセル単位の報告に使う）だけが変わることもあるので、端末へは必ず伝える
         let _ = self.term.resize(cols, rows, cell);
-        if let Some(p) = &self.pty {
+        if changed && let Some(p) = &self.pty {
             let _ = p.resize(PtySize { cols, rows });
         }
-        true
+        self.flush_replies();
+        changed
+    }
+
+    /// エミュレータが積んだPTYへの返事を送る。他の出来事は次の`feed`まで残す。
+    ///
+    /// DEC 2048（リサイズの報告）を有効にしたnvim等はSIGWINCHを見ないので、出力が来て`feed`が
+    /// 流すまで待つと、その間ずっと前の大きさのまま描き続ける
+    fn flush_replies(&self) {
+        let events = take_events(&self.queue);
+        let mut rest = Vec::new();
+        for e in events {
+            match e {
+                vt::Event::WritePty(bytes) => self.send_bytes(&bytes),
+                other => rest.push(other),
+            }
+        }
+        self.queue
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .splice(0..0, rest);
     }
 }
 

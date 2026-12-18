@@ -116,6 +116,27 @@ test("window newで開いたウィンドウのシェルは、2x2ではなくウ�
   }
 });
 
+// WindowsはConPTYがリサイズのたびに出力を返すうえ、DEC 2048をConPTYが仲介するので対象外
+test.skipIf(process.platform === "win32")(
+  "リサイズの報告（DEC 2048）は、プログラムが何も出力しなくてもすぐ届く",
+  async () => {
+    const tile = (await activeBoard()).tiles[0]!;
+    const tabId = tile.activeTabId;
+    const before = await currentSize(app.niwa, tabId);
+    // 有効にした直後に今の大きさの報告が1つ届くので、それを読んでから2つ目（リサイズの分）を待つ
+    await app.niwa.sendLine(
+      tabId,
+      `stty raw -echo; printf '\\033[?2048h'; IFS= read -r -d t a; printf 'WAIT%s' ING; IFS= read -r -d t b; printf '\\033[?2048l'; stty sane; echo; echo "REPORT=\${b#*8;}"`,
+    );
+    await app.niwa.waitForCapture(tabId, "WAITING");
+    await app.niwa.ok(["tile", "split", "--tile", tile.id, "--orientation", "horizontal"]);
+    const text = await app.niwa.waitForCapture(tabId, /REPORT=\d+;\d+/);
+    const [, rows, cols] = /REPORT=(\d+);(\d+)/.exec(text)!;
+    expect(Number(rows)).toBeLessThan(before.rows);
+    expect({ rows: Number(rows), cols: Number(cols) }).toEqual(await currentSize(app.niwa, tabId));
+  },
+);
+
 test("前回の状態から復元したタブは、復元後のレイアウトのサイズでPTYが起動する", async () => {
   const before = await activeBoard();
   const tileCount = before.tiles.length;
@@ -128,4 +149,22 @@ test("前回の状態から復元したタブは、復元後のレイアウト�
   for (const tile of restored.tiles) {
     await expectStartedWithFinalSize(tile.activeTabId);
   }
+});
+
+test("表示していないBoardのタブも、表示したときと同じサイズでPTYが起動する", async () => {
+  const tileCount = (await activeBoard()).tiles.length;
+  await app.niwa.ok(["board", "new"]);
+  // 分割したBoardと、前面になった新しいBoard（タイル1つ）の両方が保存されるのを待つ
+  await waitForPersisted(app, (text) => text.split('"kind": "leaf"').length - 1 === tileCount + 1);
+  await app.restart();
+  const boards = (await app.niwa.list()).workspaces.flatMap((w) => w.boards);
+  const hidden = boards.find((b) => b.tiles.length === tileCount)!;
+  expect(hidden.active).toBe(false);
+  const tabIds = hidden.tiles.map((t) => t.activeTabId);
+  const starts = [];
+  for (const id of tabIds) starts.push(await startSize(app.niwa, id));
+  await app.niwa.ok(["board", "switch", "--board", hidden.id]);
+  const shown = [];
+  for (const id of tabIds) shown.push(await currentSize(app.niwa, id));
+  expect(starts).toEqual(shown);
 });
