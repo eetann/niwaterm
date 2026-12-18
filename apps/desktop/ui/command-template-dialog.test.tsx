@@ -41,3 +41,12 @@ test("ダイアログはウィンドウの左上ではなく中央に出る", as
   expect(field.x > 80).toBe(true);
   expect(Math.abs(field.x + field.width / 2 - 450) < 80).toBe(true);
 });
+
+test("選択肢のある欄も自由入力の欄と同じ幅に伸びる", async () => {
+  const app = await open("./fixtures/template-dialog.tsx", OPTIONS);
+  await app.wait(50);
+  const combobox = app.layout("id:template-field-branch");
+  const input = app.layout("id:template-field-path");
+  if (!combobox || !input) throw new Error("入力欄が見つかりません");
+  expect(combobox.width).toBe(input.width);
+});

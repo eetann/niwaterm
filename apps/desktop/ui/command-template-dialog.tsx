@@ -70,7 +70,8 @@ function FieldRow(props: {
           items={field.options.map((option) => ({ value: option.value, title: option.label }))}
           value={props.value() === "" ? [] : [props.value()]}
           placeholder={field.placeholder || "選択..."}
-          inputClass={inputClass()}
+          // Comboboxの入力欄は横並びの中に置かれ、flex-1が無いと文字の幅まで縮む
+          inputClass={`flex-1 ${inputClass()}`}
           popupClass="max-h-64 rounded-md border border-border bg-popover p-1 shadow-md"
           itemClass="cursor-pointer rounded-sm px-2 py-1 text-sm text-popover-foreground focus:bg-accent"
           empty={<Text class="px-2 py-1 text-sm text-muted-foreground">候補がありません</Text>}
