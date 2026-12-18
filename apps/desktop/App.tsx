@@ -397,9 +397,10 @@ function App() {
           const ref = untracked(windowRef);
           for (const [id, r] of windowRefs) if (r === ref) windowRefs.delete(id);
         });
-        // 一時ウィンドウの中身は、OSのウィンドウが出てから描く。nshは開く途中で中身をメインウィンドウの
-        // 大きさで一度並べるため、先に描くとターミナルがその大きさでPTYを起動・リサイズしてしまう
-        const shown = () => isMain() || windowRef()?.state() != null;
+        // 中身はOSのウィンドウが出てから描く。開く途中では、一時ウィンドウはメインウィンドウの大きさで、
+        // 前回の位置と大きさを復元するメインウィンドウはタイトルバーの分だけ高い大きさで一度並ぶため、
+        // 先に描くとターミナルがその大きさでPTYを起動し、直後にリサイズしてしまう
+        const shown = () => windowRef()?.state() != null;
         return (
           <Window
             // メインウィンドウのidは固定にする。nsh.jsonの`window.restoreBounds`により、nshがこのidで
