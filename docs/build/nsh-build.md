@@ -33,8 +33,8 @@ packages/term/              PTY・libghostty-vt・端末セッションの芯（
 
 | | Windows | macOS |
 | --- | --- | --- |
-| nsh | 0.9.0（下の「入れる」） | 0.9.0（下の「入れる」） |
-| Rust | rustupのstable（`x86_64-pc-windows-msvc`）。nsh 0.9.0は1.97以上が要る | rustupのstable。Homebrewのrustは古いことがあるので使わない |
+| nsh | 0.10.1（下の「入れる」） | 0.10.1（下の「入れる」） |
+| Rust | rustupのstable（`x86_64-pc-windows-msvc`）。nsh 0.10.1は1.97以上が要る | rustupのstable。Homebrewのrustは古いことがあるので使わない |
 | Bun | CLI・E2E・`scripts/`の実行に使う | 同左 |
 | その他 | MSVC Build Tools（Rustのmsvcツールチェーンが使うリンカ） | Xcodeのコマンドラインツール |
 
@@ -48,15 +48,15 @@ nshは毎週のようにRustのAPIへ破壊的変更が入るので、版を固�
 
 ```powershell
 # Windows（%LOCALAPPDATA%\nsh へ入る）
-$env:NSH_VERSION = "v0.9.0"; irm https://nsh.dev/install.ps1 | iex
+$env:NSH_VERSION = "v0.10.1"; irm https://nsh.dev/install.ps1 | iex
 ```
 
 ```sh
 # macOS（~/.nsh へ入り、~/.local/bin/nsh にリンクされる）
-curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.9.0 sh
+curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.10.1 sh
 ```
 
-`nsh upgrade`は最新版へ上げてしまうので使わない。`nsh.json`の`"nsh": "=0.9.0"`により、別の版のnshでは全コマンドが止まる。
+`nsh upgrade`は最新版へ上げてしまうので使わない。`nsh.json`の`"nsh": "=0.10.1"`により、別の版のnshでは全コマンドが止まる。
 
 ## コマンド
 

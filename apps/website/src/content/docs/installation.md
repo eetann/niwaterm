@@ -11,14 +11,14 @@ niwatermには、まだインストーラーなどの配布物がない。使う
 
 ### 必要なもの
 
-| ツール                                            | 確認コマンド      | 入れ方                                                           |
-| ------------------------------------------------- | ----------------- | ---------------------------------------------------------------- |
-| [Bun](https://bun.sh/)                            | `bun --version`   | 公式サイトの手順                                                 |
-| [mise](https://mise.jdx.dev/)                     | `mise --version`  | 公式サイトの手順                                                 |
-| [Rust](https://rustup.rs/)（stable）              | `cargo --version` | rustupで入れる。Homebrewのrustは古いことがあるので使わない       |
-| nsh 0.9.0                                         | `nsh --version`   | `curl -fsSL https://nsh.dev/install.sh \| NSH_VERSION=v0.9.0 sh` |
-| Xcode Command Line Tools                          | `cc --version`    | `xcode-select --install`                                         |
-| [opensrc](https://github.com/vercel-labs/opensrc) | `opensrc --help`  | `bun add -g opensrc`（ghosttyのソース取得に使う）                |
+| ツール                                            | 確認コマンド      | 入れ方                                                            |
+| ------------------------------------------------- | ----------------- | ----------------------------------------------------------------- |
+| [Bun](https://bun.sh/)                            | `bun --version`   | 公式サイトの手順                                                  |
+| [mise](https://mise.jdx.dev/)                     | `mise --version`  | 公式サイトの手順                                                  |
+| [Rust](https://rustup.rs/)（stable）              | `cargo --version` | rustupで入れる。Homebrewのrustは古いことがあるので使わない        |
+| nsh 0.10.1                                        | `nsh --version`   | `curl -fsSL https://nsh.dev/install.sh \| NSH_VERSION=v0.10.1 sh` |
+| Xcode Command Line Tools                          | `cc --version`    | `xcode-select --install`                                          |
+| [opensrc](https://github.com/vercel-labs/opensrc) | `opensrc --help`  | `bun add -g opensrc`（ghosttyのソース取得に使う）                 |
 
 nshは版を固定して入れる。`nsh upgrade`で新しい版に上げると、niwatermをビルドできなくなる。
 
@@ -53,7 +53,7 @@ Windows側（PowerShell）で次を入れる。入れたあとはPATHを反映�
 winget install --id Oven-sh.Bun -e
 winget install --id Git.Git -e
 winget install --id Rustlang.Rustup -e
-$env:NSH_VERSION = "v0.9.0"; irm https://nsh.dev/install.ps1 | iex
+$env:NSH_VERSION = "v0.10.1"; irm https://nsh.dev/install.ps1 | iex
 ```
 
 RustはMSVCのリンカを使うので、[Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)の「C++によるデスクトップ開発」も入れる。

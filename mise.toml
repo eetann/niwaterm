@@ -232,7 +232,7 @@ if grep -qi microsoft /proc/version 2>/dev/null; then
   cp "$VENDOR/ghostty-vt.dll" "$VENDOR/conpty.dll" "$VENDOR/OpenConsole.exe" "$OUT/"
   CONFIG_PACKAGE="$OUT/niwaterm-config"
 else
-  (cd apps/desktop && NIWATERM_APP_NAME="$APP_NAME" nsh package --target macos $ARGS) || exit $?
+  (cd apps/desktop && NIWATERM_APP_NAME="$APP_NAME" nsh package --target macos --sign - $ARGS) || exit $?
   # Rust拡張は.appのContents/Frameworks/からlibghostty-vtを読み込む
   FRAMEWORKS="apps/desktop/.nsh/out/$APP_NAME.app/Contents/Frameworks"
   mkdir -p "$FRAMEWORKS"
@@ -250,7 +250,7 @@ bun scripts/build-config-types.ts || exit $?
 CONFIG_TYPES="$(dirname "$CONFIG_PACKAGE")/niwaterm-config-types"
 mkdir -p "$CONFIG_TYPES"
 cp -RL .config-types-build/. "$CONFIG_TYPES/"
-# nshは署名まで済ませた.appを出すので、後からファイルを足すと署名の封印が崩れる
+# nshは`--sign -`でアドホック署名まで済ませた.appを出すので、後からファイルを足すと署名の封印が崩れる
 # （codesign --verifyが落ちる）。nshと同じアドホック署名で掛け直す
 if [ "$(uname)" = "Darwin" ]; then
   codesign --force --sign - --preserve-metadata=entitlements,requirements,flags,runtime "apps/desktop/.nsh/out/$APP_NAME.app"

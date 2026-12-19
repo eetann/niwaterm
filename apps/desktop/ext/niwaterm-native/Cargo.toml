@@ -9,7 +9,7 @@ publish = false
 
 # nsh-*はnshのCLIと同じ版に固定する（上げ方: docs/build/nsh-build.md）
 [dependencies]
-nsh-core = "=0.9.0"
+nsh-core = "=0.10.1"
 # PTY・libghostty-vt・端末セッションの芯（nshに依存しない）
 niwaterm-term = { path = "../../../../packages/term" }
 unicode-width = "0.2"
@@ -17,7 +17,7 @@ base64 = "0.23"
 png = "0.18"
 serde_json = "1"
 # nshと同じ版に固定する。QuickJSのCライブラリが2つリンクされるとシンボルが衝突する（docs/build/nsh-build.md）
-rquickjs = { package = "quickjs-jit", version = "=0.14.2", default-features = false, features = [
+rquickjs = { package = "quickjs-jit", version = "=0.15.1", default-features = false, features = [
   "std",
   "loader",
 ] }
