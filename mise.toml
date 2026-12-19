@@ -362,7 +362,7 @@ done
 # 起動するのはパッケージ）ので、パッケージまでこのタスクで行う。
 # 起動は含めない（タスクバーから起動する運用を前提にしているため）。
 [tasks."daily:update"]
-description = "devブランチの変更をmainブランチへff-onlyで取り込み、dailyの依存関係・vendor・パッケージを作り直す（dev・mainどちらからでも流せる。起動はしない）"
+description = "devブランチの変更をmainブランチへff-onlyで取り込み、dailyの依存関係・niwaのリンク・vendor・パッケージを作り直す（dev・mainどちらからでも流せる。起動はしない）"
 run = '''
 find_worktree() {
   git worktree list --porcelain | awk -v ref="refs/heads/$1" '/^worktree /{path=$2} $1=="branch" && $2==ref {print path; exit}'
@@ -376,6 +376,8 @@ fi
 cd "$MAIN_WORKTREE" || exit 1
 git merge --ff-only dev || exit $?
 bun install || exit $?
+# CLIの置き場所が変わっても`niwa`が古いパスを指したまま残らないよう、取り込むたびに張り直す
+mise run cli:link || exit $?
 if [ -z "$DEV_WORKTREE" ]; then
   echo "devブランチのworktreeが見つかりません。vendorの同期はスキップします" >&2
 elif [ -d "$DEV_WORKTREE/vendor" ]; then

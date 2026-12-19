@@ -136,7 +136,7 @@ dailyは`nsh run`ではなく、mainで作ったパッケージをショート�
 
 ### 作る・更新する
 
-devとmainどちらのワークツリーからでも、`mise run daily:update`を流すと、devのmainへの取り込み・`bun install`・vendorの同期からパッケージ（`package`）まで済む。取り込まずに作り直すときはmain側で`mise run package`。
+devとmainどちらのワークツリーからでも、`mise run daily:update`を流すと、devのmainへの取り込み・`bun install`・`niwa`のリンク（`cli:link`）・vendorの同期からパッケージ（`package`）まで済む。取り込まずに作り直すときはmain側で`mise run package`。
 
 - main側の`vendor/libghostty/bin/`に`ghostty-vt.dll`・`conpty.dll`・`OpenConsole.exe`が要る。無ければmain側で`mise run build:vendor:win`・`mise run fetch:conpty`を流す
 - dailyは起動したまま、dailyのタブの中から流してよい。新しい版は次にdailyを起動し直したときに使われる
