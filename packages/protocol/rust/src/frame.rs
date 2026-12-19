@@ -64,7 +64,7 @@ mod tests {
     }
 
     fn vectors() -> Vec<(u32, Vec<u8>, Vec<u8>)> {
-        let text = include_str!("../../../packages/protocol/test-vectors.json");
+        let text = include_str!("../../test-vectors.json");
         let json: serde_json::Value = serde_json::from_str(text).unwrap();
         json["frames"]
             .as_array()

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { GuiUnavailableError } from "../../../packages/core/ipc-handler";
 import { createGuiClients } from "./gui";
-import { ConnectionClosedError } from "./rpc";
+import { ConnectionClosedError } from "../../../packages/protocol/src/rpc";
 
 describe("createGuiClients", () => {
   test("最後に名乗ったGUIへ頼み、外れたら前のGUIへ戻る", async () => {

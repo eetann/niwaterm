@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { ControlMessage } from "../../../packages/protocol/src/control";
+import type { ControlMessage } from "./control";
 import { ConnectionClosedError, createRpc, type Handler, RemoteCallError } from "./rpc";
 
 function setup(handlers: Record<string, Handler>) {
@@ -59,9 +59,21 @@ describe("createRpc", () => {
     expect(sent).toEqual([]);
     expect(logs).toHaveLength(2);
   });
+
+  test("notifyを渡せば、相手からの知らせを受け取る", () => {
+    const notified: unknown[] = [];
+    const rpc = createRpc({
+      handlers: {},
+      send() {},
+      notify: (conn, method, params) => void notified.push([conn, method, params]),
+      log() {},
+    });
+    rpc.message(0, JSON.stringify({ type: "notify", method: "model.changed", params: { a: 1 } }));
+    expect(notified).toEqual([[0, "model.changed", { a: 1 }]]);
+  });
 });
 
-describe("サーバーからの呼び出し", () => {
+describe("こちらからの呼び出し", () => {
   test("callを送り、同じ番号のresultで決着する", async () => {
     const { rpc, sent } = setup({});
     const answered = rpc.call(7, "gui.fontSize", { action: "increase" });

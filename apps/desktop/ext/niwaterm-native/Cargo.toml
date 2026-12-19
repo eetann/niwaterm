@@ -14,6 +14,8 @@ nsh-core = "=0.10.1"
 niwaterm-term = { path = "../../../../packages/term" }
 # 設定ファイルを評価するQuickJS（nshに依存しない）
 niwaterm-config-vm = { path = "../../../../packages/config-vm" }
+# サーバーへ繋ぐフレーム・unix socket（サーバーと共有する）
+niwaterm-protocol = { path = "../../../../packages/protocol/rust" }
 unicode-width = "0.2"
 base64 = "0.23"
 png = "0.18"

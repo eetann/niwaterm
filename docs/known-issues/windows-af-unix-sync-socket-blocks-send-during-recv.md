@@ -27,7 +27,7 @@ GUIのCLI向けIPC（`apps/desktop/ext/niwaterm-native/src/ipc_server/listener.r
 
 ## 対処
 
-`WSASocketW`に`WSA_FLAG_OVERLAPPED`を付ける（`apps/server/src/socket.rs`）。`accept`で受けた接続は
+`WSASocketW`に`WSA_FLAG_OVERLAPPED`を付ける（`packages/protocol/rust/src/socket.rs`）。`accept`で受けた接続は
 待ち受けのソケットの属性を継ぐ。overlapped構造体を渡さない`recv`・`send`は、これまでどおり完了まで待つ。
 
 AF_UNIXソケットを読み取りと書き込みで別々のスレッドから使う作り（GUI・CLIをサーバーへ繋ぐ側も含む）では、

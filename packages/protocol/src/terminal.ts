@@ -4,7 +4,7 @@
 // サーバーは、attach・送り直しのたびにスナップショット（libghostty-vtのsnapshot.hの形式）を送り、
 // その後はPTYの出力を通し番号付きで流す（ADR 0012）。通し番号は端末が起動してからの出力のバイト位置で、
 // スナップショットは「その位置までの出力を流し込んだ状態」を表す。
-// Rust側（apps/server/src/stream.rs）と同じ形式で、test-vectors.jsonを両方のテストが読む
+// Rust側（packages/protocol/rust/src/stream.rs）と同じ形式で、test-vectors.jsonを両方のテストが読む
 
 /** サーバーからクライアントへ送る種類 */
 export const ServerStreamKind = {

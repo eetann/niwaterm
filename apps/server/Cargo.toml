@@ -17,11 +17,10 @@ path = "src/main.rs"
 niwaterm-term = { path = "../../packages/term" }
 # 設定ファイルを評価するQuickJS（GUIと同じもの）
 niwaterm-config-vm = { path = "../../packages/config-vm" }
+# フレーム・端末のストリーム・unix socket（GUIのRust拡張と共有する）
+niwaterm-protocol = { path = "../../packages/protocol/rust" }
 serde_json = "1"
 # GUIのRust拡張（設定VM）と同じQuickJS。設定VMをサーバーでも使うため揃えておく
 rquickjs = { package = "quickjs-jit", version = "=0.15.1", default-features = false, features = [
   "std",
 ] }
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Networking_WinSock"] }

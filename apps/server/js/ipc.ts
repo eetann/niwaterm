@@ -13,7 +13,7 @@ import {
 import type { LayoutSource } from "../../../packages/core/layout-presets";
 import type { WindowOps } from "../../../packages/core/window-manager";
 import type { WindowManager } from "./model";
-import type { Handler } from "./rpc";
+import type { Handler } from "../../../packages/protocol/src/rpc";
 
 export interface ServerIpcOptions {
   /** 応答元を名乗るアプリ名。CLIが狙ったインスタンスか確かめる */

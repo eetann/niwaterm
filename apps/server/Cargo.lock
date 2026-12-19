@@ -423,14 +423,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "niwaterm-protocol"
+version = "0.1.0"
+dependencies = [
+ "windows-sys",
+]
+
+[[package]]
 name = "niwaterm-server"
 version = "0.1.0"
 dependencies = [
  "niwaterm-config-vm",
+ "niwaterm-protocol",
  "niwaterm-term",
  "quickjs-jit",
  "serde_json",
- "windows-sys",
 ]
 
 [[package]]

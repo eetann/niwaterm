@@ -65,9 +65,53 @@ impl ServerMessage<'_> {
 
     /// 種類と通し番号の頭の長さ。`Output`の中身はフレームの上限からこれを引いた長さまで
     pub const OUTPUT_HEADER: usize = 9;
+
+    pub fn decode(payload: &[u8]) -> Result<ServerMessage<'_>, String> {
+        let u64_at = |offset: usize| {
+            payload
+                .get(offset..offset + 8)
+                .map(|b| u64::from_be_bytes(b.try_into().unwrap()))
+        };
+        let too_short =
+            |kind: &str| format!("{kind} payload is too short: {} bytes", payload.len());
+        match payload.first() {
+            Some(&SNAPSHOT_BEGIN) => match (u64_at(1), u64_at(9)) {
+                (Some(seq), Some(length)) => Ok(ServerMessage::SnapshotBegin { seq, length }),
+                _ => Err(too_short("snapshotBegin")),
+            },
+            Some(&SNAPSHOT_DATA) => Ok(ServerMessage::SnapshotData(&payload[1..])),
+            Some(&OUTPUT) => match u64_at(1) {
+                Some(seq) => Ok(ServerMessage::Output {
+                    seq,
+                    data: &payload[Self::OUTPUT_HEADER..],
+                }),
+                None => Err(too_short("output")),
+            },
+            Some(&EXIT) => match payload.get(1..6) {
+                Some(b) => Ok(ServerMessage::Exit(
+                    (b[0] != 0).then(|| i32::from_be_bytes(b[1..].try_into().unwrap())),
+                )),
+                None => Err(too_short("exit")),
+            },
+            Some(kind) => Err(format!("unknown server stream kind: {kind}")),
+            None => Err("empty stream payload".into()),
+        }
+    }
 }
 
 impl ClientMessage {
+    pub fn encode(&self) -> Vec<u8> {
+        match self {
+            Self::Input(data) => {
+                let mut out = Vec::with_capacity(1 + data.len());
+                out.push(INPUT);
+                out.extend_from_slice(data);
+                out
+            }
+            Self::Resync => vec![RESYNC],
+        }
+    }
+
     pub fn decode(payload: &[u8]) -> Result<Self, String> {
         match payload.first() {
             Some(&INPUT) => Ok(Self::Input(payload[1..].to_vec())),
@@ -92,13 +136,13 @@ mod tests {
     }
 
     fn vectors(side: &str) -> Vec<Value> {
-        let text = include_str!("../../../packages/protocol/test-vectors.json");
+        let text = include_str!("../../test-vectors.json");
         let json: Value = serde_json::from_str(text).unwrap();
         json["terminal"][side].as_array().unwrap().clone()
     }
 
     #[test]
-    fn encodes_server_messages_like_typescript() {
+    fn server_messages_round_trip_like_typescript() {
         let vectors = vectors("server");
         assert!(!vectors.is_empty());
         for v in vectors {
@@ -117,9 +161,11 @@ mod tests {
                 "exit" => ServerMessage::Exit(m["code"].as_i64().map(|c| c as i32)),
                 kind => panic!("unknown kind {kind}"),
             };
+            let payload = from_hex(v["payload"].as_str().unwrap());
+            assert_eq!(message.encode(), payload, "{}", v["name"]);
             assert_eq!(
-                message.encode(),
-                from_hex(v["payload"].as_str().unwrap()),
+                ServerMessage::decode(&payload).unwrap(),
+                message,
                 "{}",
                 v["name"]
             );
@@ -127,7 +173,7 @@ mod tests {
     }
 
     #[test]
-    fn decodes_client_messages_like_typescript() {
+    fn client_messages_round_trip_like_typescript() {
         let vectors = vectors("client");
         assert!(!vectors.is_empty());
         for v in vectors {
@@ -137,16 +183,20 @@ mod tests {
                 "resync" => ClientMessage::Resync,
                 kind => panic!("unknown kind {kind}"),
             };
-            assert_eq!(
-                ClientMessage::decode(&from_hex(v["payload"].as_str().unwrap())).unwrap(),
-                expected
-            );
+            let payload = from_hex(v["payload"].as_str().unwrap());
+            assert_eq!(ClientMessage::decode(&payload).unwrap(), expected);
+            assert_eq!(expected.encode(), payload);
         }
     }
 
     #[test]
-    fn rejects_unknown_or_empty_client_messages() {
+    fn rejects_unknown_empty_or_short_messages() {
         assert!(ClientMessage::decode(&[9]).is_err());
         assert!(ClientMessage::decode(&[]).is_err());
+        assert!(ServerMessage::decode(&[9]).is_err());
+        assert!(ServerMessage::decode(&[]).is_err());
+        assert!(ServerMessage::decode(&[SNAPSHOT_BEGIN, 0, 0]).is_err());
+        assert!(ServerMessage::decode(&[OUTPUT, 0]).is_err());
+        assert!(ServerMessage::decode(&[EXIT, 1]).is_err());
     }
 }

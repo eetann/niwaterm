@@ -3,7 +3,7 @@
 
 import type { GuiCall } from "../../../packages/core/gui-features";
 import { GuiUnavailableError } from "../../../packages/core/ipc-handler";
-import { ConnectionClosedError, type Handler } from "./rpc";
+import { ConnectionClosedError, type Handler } from "../../../packages/protocol/src/rpc";
 
 export interface GuiClients {
   /** クライアントが呼ぶ`gui.register`・`gui.unregister` */

@@ -15,7 +15,7 @@ import { createServerIpc } from "./ipc";
 import { createServerModel } from "./model";
 import { createServerNiwa } from "./niwa";
 import { createProcesses } from "./processes";
-import { createRpc, type Handler } from "./rpc";
+import { createRpc, type Handler } from "../../../packages/protocol/src/rpc";
 import { createServerSessions } from "./session";
 import { createTerminals } from "./terminals";
 

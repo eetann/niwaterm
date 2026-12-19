@@ -1,12 +1,8 @@
-// 制御チャネルの呼び出し。クライアントからの呼び出し（call）を名前ごとのハンドラーへ振り分けてresult/errorで
-// 答え、サーバーからクライアントへの呼び出し（GUIにしか無い機能を頼むとき）の答えを待つ
+// 制御チャネルの呼び出し。相手からの呼び出し（call）を名前ごとのハンドラーへ振り分けてresult/errorで答え、
+// こちらから呼んだものの答えを待つ。サーバー（接続ごとに`conn`で分ける）とクライアント（接続は1本）の両方が使う。
+// サーバーからクライアントへも呼ぶ（GUIにしか無い機能を頼むとき）ので、どちらの向きも同じ作りで扱う
 
-import {
-  type CallError,
-  type ControlMessage,
-  parseControlMessage,
-  type Result,
-} from "../../../packages/protocol/src/control";
+import { type CallError, type ControlMessage, parseControlMessage, type Result } from "./control";
 
 export interface CallContext {
   /** 呼び出してきた接続 */
@@ -18,6 +14,8 @@ export type Handler = (params: unknown, context: CallContext) => unknown;
 export interface RpcOptions {
   handlers: Record<string, Handler>;
   send(conn: number, message: ControlMessage): void;
+  /** 相手からの知らせ（notify）。省略すると、届いたらログへ出す */
+  notify?(conn: number, method: string, params: unknown): void;
   log(message: string): void;
 }
 
@@ -57,7 +55,7 @@ interface Pending {
 }
 
 export function createRpc(options: RpcOptions): Rpc {
-  /** サーバーから呼んで、答えを待っているもの。番号はサーバーが振る */
+  /** こちらから呼んで、答えを待っているもの。番号はこちらが振る */
   const pending = new Map<number, Pending>();
   let nextId = 0;
 
@@ -94,6 +92,10 @@ export function createRpc(options: RpcOptions): Rpc {
       }
       if (message.type === "result" || message.type === "error") {
         settle(conn, message);
+        return;
+      }
+      if (message.type === "notify" && options.notify) {
+        options.notify(conn, message.method, message.params);
         return;
       }
       if (message.type !== "call") {

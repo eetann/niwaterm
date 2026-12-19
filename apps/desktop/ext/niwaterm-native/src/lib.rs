@@ -8,6 +8,7 @@ mod foreground;
 mod ipc_server;
 mod keyboard_layout;
 mod paths;
+mod server_conn;
 mod session;
 mod shell_run;
 mod state_file;
@@ -24,6 +25,7 @@ fn native(registry: &mut Registry) {
         .class::<config_vm::ConfigVm>()
         .class::<config_vm::ConfigWatcher>()
         .class::<ipc_server::IpcServer>()
+        .class::<server_conn::ServerConnection>()
         .class::<session::TermSession>()
         .class::<shell_run::ShellRun>()
         .module::<AppInfo>();
@@ -61,6 +63,19 @@ impl AppInfo {
         })
         .to_string_lossy()
         .into_owned()
+    }
+
+    /// 繋ぐサーバーのソケット（環境変数`NIWATERM_SERVER_SOCKET`）。指定が無ければnullで、
+    /// GUIだけで動く。
+    pub fn server_socket() -> Option<String> {
+        std::env::var("NIWATERM_SERVER_SOCKET")
+            .ok()
+            .filter(|s| !s.is_empty())
+    }
+
+    /// 端末の複製に使うlibghostty-vtの版（サーバーへのhelloで名乗る）。読み込めなければ例外。
+    pub fn vt_version() -> Result<String, String> {
+        crate::vt::build_info().map(|info| info.version)
     }
 
     /// 状態ディレクトリのファイル`name`（workspaces.jsonなど）を読む。無ければnull。

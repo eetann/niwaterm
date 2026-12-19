@@ -1,0 +1,15 @@
+[package]
+name = "niwaterm-protocol"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# サーバー（apps/server）とGUIのRust拡張がパスで参照する。どのworkspaceにも属させない
+[workspace]
+
+[dev-dependencies]
+serde_json = "1"
+
+# サーバー・GUIのRust拡張と同じ版に揃える（同じクレートを2版ビルドしない）
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Networking_WinSock"] }

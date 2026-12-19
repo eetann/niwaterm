@@ -3,8 +3,7 @@
 
 use serde_json::{Value, json};
 
-/// packages/protocol/src/control.tsの`PROTOCOL_VERSION`と揃える
-pub const PROTOCOL_VERSION: u64 = 1;
+pub use niwaterm_protocol::PROTOCOL_VERSION;
 
 /// helloへの答えに載せるサーバーの情報
 #[derive(Debug, Clone)]

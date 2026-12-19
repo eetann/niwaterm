@@ -20,6 +20,7 @@ import { createAppIpcHandler } from "./ipc/app-ipc";
 import { createNotifier } from "./ui/notifier";
 import { setCopiedWindowSource } from "./terminal/clipboard";
 import { serveIpc } from "./ipc/ipc-server";
+import { connectServer } from "./server/server-client";
 import { cancelUiRequest, type UiRequest } from "./layout/BoardDialogs";
 import type { NiwaUiHost } from "../../packages/core/niwa-ui";
 import { createToaster } from "./ui/toaster";
@@ -132,6 +133,36 @@ function useIpcServer(
     // 同じアプリ名のインスタンスが既に動いているなど。CLIが使えないだけで、ターミナルは使える
     console.error(`[ipc] CLIからの接続を受けられません: ${String(err)}`);
   }
+}
+
+/**
+ * 環境変数`NIWATERM_SERVER_SOCKET`でサーバーを指定されたら繋ぐ。指定が無ければGUIだけで動く。
+ * 繋げなくてもGUIだけで動き続けられるので、ログへ残すだけにする
+ */
+function useServerConnection(): void {
+  const socketPath = AppInfo.serverSocket();
+  if (socketPath === null) return;
+  const log = (message: string) => console.log(`[server] ${message}`);
+  let disposed = false;
+  let close = () => {};
+  cleanup(() => {
+    disposed = true;
+    close();
+  });
+  connectServer(socketPath, { log }).then(
+    (client) => {
+      if (disposed) {
+        client.close();
+        return;
+      }
+      close = () => client.close();
+      log(`${socketPath}のniwaterm-server ${client.welcome.server}へ繋ぎました`);
+      void client.closed.then(() => {
+        if (!disposed) log("サーバーとの接続が切れました");
+      });
+    },
+    (err: unknown) => console.error(`[server] ${socketPath}へ繋げません: ${String(err)}`),
+  );
 }
 
 /**
@@ -343,6 +374,7 @@ function App() {
   const refocusRequest = signal(0);
   const refocusTerminal = () => refocusRequest.set(untracked(refocusRequest) + 1);
   useIpcServer(app, appConfig, statusBar.ops, sidebar, (n) => notifier.send(n), activateWindow);
+  useServerConnection();
   const quit = () => {
     app.dispose();
     exit(0);

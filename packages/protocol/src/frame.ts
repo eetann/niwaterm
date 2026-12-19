@@ -2,7 +2,7 @@
 // SSHのstdioのように双方向のパイプが1本しか無いトランスポートにも載せるため、接続を増やさずチャネル番号で分ける。
 //
 // 形式: ペイロードの長さ（u32、ビッグエンディアン）・チャネル番号（u32、ビッグエンディアン）・ペイロード。
-// Rust側（apps/server/src/frame.rs）と同じ形式で、test-vectors.jsonを両方のテストが読む
+// Rust側（packages/protocol/rust/src/frame.rs）と同じ形式で、test-vectors.jsonを両方のテストが読む
 
 /** フレームの頭の長さ（バイト） */
 export const FRAME_HEADER_LENGTH = 8;

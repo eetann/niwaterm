@@ -3,7 +3,7 @@
 // チャネルへ結び付ける。出力・入力は制御チャネルを通らず、結び付けたチャネルを流れる
 // （packages/protocol/src/terminal.ts）
 
-import type { Handler } from "./rpc";
+import type { Handler } from "../../../packages/protocol/src/rpc";
 
 export interface TerminalHost {
   spawnTerminal(id: string, options: string): void;

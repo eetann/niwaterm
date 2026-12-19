@@ -6,15 +6,14 @@
 
 pub mod config;
 pub mod conn;
-pub mod frame;
 pub mod handshake;
 pub mod js;
 pub mod process;
 pub mod server;
-pub mod socket;
 pub mod state_file;
-pub mod stream;
 pub mod terminal;
+
+pub use niwaterm_protocol::{frame, socket, stream};
 
 /// build.rsがbunでまとめたサーバーのJS
 pub const SCRIPT: &str = include_str!(concat!(env!("OUT_DIR"), "/server.js"));
