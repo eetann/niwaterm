@@ -14,7 +14,7 @@ use rquickjs::{
 };
 use serde_json::Value as Json;
 
-use super::{
+use crate::{
     marshal::{Functions, from_json, to_json},
     modules::{ConfigLoader, ConfigResolver, module_name},
 };

@@ -6,14 +6,21 @@ use niwaterm_server::{
     server::{self, Options},
 };
 
-const USAGE: &str = "usage: niwaterm-server --socket <path>";
+const USAGE: &str = "usage: niwaterm-server --socket <path> [--config <niwaterm.config.ts>]";
 
-fn parse_args() -> Result<PathBuf, String> {
+struct Args {
+    socket: PathBuf,
+    config: Option<PathBuf>,
+}
+
+fn parse_args() -> Result<Args, String> {
     let mut args = std::env::args().skip(1);
     let mut socket = None;
+    let mut config = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--socket" => socket = args.next().map(PathBuf::from),
+            "--config" => config = args.next().map(PathBuf::from),
             "--version" => {
                 println!("niwaterm-server {}", env!("CARGO_PKG_VERSION"));
                 std::process::exit(0);
@@ -26,12 +33,13 @@ fn parse_args() -> Result<PathBuf, String> {
         }
     }
     // 既定の置き場所はサーバーの起動・停止の作りと一緒に決めるので、今は必ず指定させる
-    socket.ok_or_else(|| format!("--socket is required\n{USAGE}"))
+    let socket = socket.ok_or_else(|| format!("--socket is required\n{USAGE}"))?;
+    Ok(Args { socket, config })
 }
 
 fn main() -> ExitCode {
-    let socket = match parse_args() {
-        Ok(s) => s,
+    let args = match parse_args() {
+        Ok(a) => a,
         Err(e) => {
             eprintln!("{e}");
             return ExitCode::from(2);
@@ -44,8 +52,10 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let socket = args.socket.clone();
     let options = Options {
-        socket: socket.clone(),
+        socket: args.socket,
+        config: args.config,
         info: ServerInfo {
             vt,
             server: env!("CARGO_PKG_VERSION").into(),

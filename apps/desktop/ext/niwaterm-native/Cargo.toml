@@ -12,16 +12,12 @@ publish = false
 nsh-core = "=0.10.1"
 # PTY・libghostty-vt・端末セッションの芯（nshに依存しない）
 niwaterm-term = { path = "../../../../packages/term" }
+# 設定ファイルを評価するQuickJS（nshに依存しない）
+niwaterm-config-vm = { path = "../../../../packages/config-vm" }
 unicode-width = "0.2"
 base64 = "0.23"
 png = "0.18"
 serde_json = "1"
-# nshと同じ版に固定する。QuickJSのCライブラリが2つリンクされるとシンボルが衝突する（docs/build/nsh-build.md）
-rquickjs = { package = "quickjs-jit", version = "=0.15.1", default-features = false, features = [
-  "std",
-  "loader",
-] }
-oxc = { version = "=0.153.0", features = ["transformer", "codegen", "semantic"] }
 tokio = { version = "1", default-features = false, features = ["sync"] }
 # nshと同じロガーへ書き、nshのログ（app.log）に混ぜる
 log = "0.4"

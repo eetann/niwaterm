@@ -28,6 +28,8 @@ use crate::{
 
 pub struct Options {
     pub socket: PathBuf,
+    /// 設定ファイル（niwaterm.config.ts）。無ければ設定を読まない
+    pub config: Option<PathBuf>,
     pub info: ServerInfo,
     /// サーバーのJS（バンドル済み）
     pub script: String,
@@ -63,7 +65,11 @@ struct Connection {
 
 /// 待ち受けを始め、`ready`を呼んでからイベントループを回す。待ち受けに失敗したら返る
 pub fn run(options: Options, ready: impl FnOnce()) -> Result<(), String> {
-    let host = JsHost::new(&options.script)?;
+    let js_options = serde_json::json!({
+        "config": options.config.as_ref().map(|p| p.to_string_lossy()),
+        "packageEntry": niwaterm_config_vm::package_entry().map(|p| p.to_string_lossy().into_owned()),
+    });
+    let host = JsHost::new(&options.script, &js_options)?;
     let listener = Listener::bind(&options.socket)
         .map_err(|e| format!("cannot listen on {}: {e}", options.socket.display()))?;
     let _socket_file = SocketFile(options.socket.clone());

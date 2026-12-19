@@ -141,7 +141,7 @@ impl AppInfo {
 
     /// 設定ファイルの`@niwaterm/config`として読ませるファイル（アプリが持つ版）。見つからなければnull。
     pub fn config_package_entry() -> Option<String> {
-        config_vm::config_package_entry().map(|p| p.to_string_lossy().into_owned())
+        niwaterm_config_vm::package_entry().map(|p| p.to_string_lossy().into_owned())
     }
 
     /// 設定ファイル向けの型定義を設定ディレクトリの`.niwaterm-types/`へ同期する。

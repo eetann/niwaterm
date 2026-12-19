@@ -1,0 +1,19 @@
+[package]
+name = "niwaterm-config-vm"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# nshはRust拡張を単独でビルドし、このクレートはそこ（とapps/server）からパスで参照される。
+# どのworkspaceにも属させない
+[workspace]
+
+# GUIのRust拡張（apps/desktop/ext/niwaterm-native）と同じ版に揃える（同じクレートを2版ビルドしない）
+[dependencies]
+serde_json = "1"
+# nshと同じ版に固定する。QuickJSのCライブラリが2つリンクされるとシンボルが衝突する（docs/build/nsh-build.md）
+rquickjs = { package = "quickjs-jit", version = "=0.15.1", default-features = false, features = [
+  "std",
+  "loader",
+] }
+oxc = { version = "=0.153.0", features = ["transformer", "codegen", "semantic"] }

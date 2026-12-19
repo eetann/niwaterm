@@ -28,7 +28,7 @@ Native Shell（nsh、TSX＋Rust拡張）+ libghostty-vt 構成（ADR 0010）。
   - 必要なツール・wip/dailyの棲み分け・dailyのパッケージの作り方・nshの上げ方: docs/build/nsh-build.md。WSLからWindows実機を使う準備: docs/build/windows-build.md
 - `mise run package` — リリースパッケージを作る（`apps/desktop/.nsh/out/`）。E2Eはこのwipのパッケージを起動する
 - `mise run test [ファイル名の一部]` — `bun test`・`nsh test`（`cargo test`込み）・E2Eをまとめて流す。`--no-e2e`でE2Eを飛ばす
-- `mise run lint:rust` — Rust拡張（apps/desktop/ext/）と端末の芯（packages/term/）の`cargo fmt --check`・`cargo clippy`。Rustを編集したら流す。WSLで`apps/`の型チェックが通らないときは`mise run win:pull-types`
+- `mise run lint:rust` — Rust拡張（apps/desktop/ext/）・端末の芯（packages/term/）・設定VM（packages/config-vm/）・サーバー（apps/server/）の`cargo fmt --check`・`cargo clippy`。Rustを編集したら流す。WSLで`apps/`の型チェックが通らないときは`mise run win:pull-types`
 - `mise run cli:link` — 現在のワークツリーのniwaterm CLIをリンクする。**`main`（daily側）なら`niwa`、それ以外（devワークツリー＝wip）なら`niwa-dev`**という別名になる
   - **wipの動作確認では必ず`niwa-dev`を使う**。`niwa`はdaily側のソースを指すため、devブランチでCLIを直しても反映されない（`bun link`はパッケージ名が同じで`niwa`を奪い合うので、別名のラッパーで棲み分けている）
   - `niwa-dev`の接続先は常にniwaterm-wip（dailyのタブ内から叩いても、注入されたdaily宛ての変数をラッパーが外す）
@@ -55,9 +55,10 @@ PTY(packages/term) → libghostty-vt(packages/term・実行時に読み込む) �
 - packages/core/ — アプリの実装（nsh・Rust拡張）・Bun・Node・DOMに依存しないロジック（Workspace・Board・Tile・Tabのモデル、設定の解決、CLIへの応答の組み立てなど）。PTY・ファイル・クリップボード・OSの種別（`platform`）などは引数で受け取る。依存が混ざると`bun run lint`が落ちる（`.oxlintrc.json`の`no-restricted-imports`と`tsconfig.core.json`）。テストは`bun:test`ではなく`packages/core/testing.ts`からimportする
 - apps/desktop/ — nshのアプリ。TSX（QuickJSで動く）で画面と状態の配線を書き、packages/core/を呼ぶ。テストは`nsh/test`（`nsh test`でしか動かない）
 - packages/term/ — 端末の芯のRustクレート（nshに依存しない）。PTY（`pty/`、WindowsはConPTY）・libghostty-vt（`vt/`、使う関数だけ`vt/ffi.rs`へ書き写す）・PTYとエミュレータをつないだ端末セッション（`session.rs`）。選択・コピーモードのような描画側の状態は持たない（ADR 0012）
+- packages/config-vm/ — 設定ファイル（`niwaterm.config.ts`）を評価する設定専用のQuickJSのRustクレート（nshに依存しない）。TypeScriptをoxcで変換しながら読み、値はJSONで、関数は`{ $fn: id }`の目印で受け渡す。GUI（Rust拡張）とサーバーの両方が使う
 - apps/server/ — GUIから切り離すヘッドレスのサーバー（ADR 0011）。Rustの実行ファイルで、unix socketでクライアントを待ち受け、制御の呼び出しは内蔵QuickJSで動く`js/`（`build.rs`がbunでまとめて埋め込む）が答える。端末（PTY＋libghostty-vtの正本）は端末ごとのスレッド（`src/terminal.rs`）が持ち、attachしたクライアントへスナップショットと通し番号付きの出力をチャネルで流す（ADR 0012）。`js/`はBunの外で動くのでBun・Nodeに依存させない（packages/core/と同じ検査）
 - packages/protocol/（`@niwaterm/protocol`） — サーバーとクライアントの間のフレーム（長さ・チャネル番号）・制御メッセージ・端末のストリームの型。Rust側（apps/server/src/frame.rs・handshake.rs・stream.rs）と形を揃え、`test-vectors.json`を両方のテストが読む
-- apps/desktop/ext/niwaterm-native/ — Rust拡張。packages/termをJS側へ渡す`TermSession`（`session.rs`）・端末の描画（`terminal_pane/`）・設定ファイルを評価するQuickJS（`config_vm/`）・状態ファイルを扱う
+- apps/desktop/ext/niwaterm-native/ — Rust拡張。packages/termをJS側へ渡す`TermSession`（`session.rs`）・端末の描画（`terminal_pane/`）・packages/config-vmをJS側へ渡す`ConfigVm`・`ConfigWatcher`（`config_vm/`）・状態ファイルを扱う
 - apps/desktop/ext/niwaterm-native/src/ipc_server/ — CLI(`niwa`コマンド)からの接続を受け付けるunix socket IPCサーバー（WindowsはWSL向けのTCPブリッジも）。リクエストの処理はapps/desktop/ipc/ipc-server.ts経由でpackages/core/ipc-handler.tsが持つ。ソケットパスはアプリ名(APP_VARIANT、`niwaterm-wip`/`niwaterm-daily`)別に分かれ、macOSが`~/Library/Application Support/<APP_VARIANT>/niwaterm.sock`、Windowsが`%APPDATA%\<APP_VARIANT>\niwaterm.sock`（`paths.rs`で解決）。このパス解決はapps/cli/src/ipc-client.tsに**意図的に重複**しているので、変更時は両方揃えること
 - apps/cli（`@niwaterm/cli`） — `niwa` CLI本体（Bunで動く）。gunshiのsubCommands構成（詳細: apps/website/src/content/docs/cli.md、CLIからも`niwa docs show cli`で参照可能。AIエージェント向け操作ガイドは.agents/skills/niwaterm-cli/SKILL.md、利用者へ配るスキルはskills/niwaterm/SKILL.md）。コマンドの命名規則は.agents/rules/cli-command-naming.md参照（コマンド追加・変更時は必読）
 - packages/config（`@niwaterm/config`） — 設定ファイル（`niwaterm.config.ts`）の型とヘルパー。設定ファイルはBunではなくRust拡張の設定専用のQuickJSで評価するので、`Bun.spawn`・`node:*`は使えない

@@ -48,9 +48,15 @@ impl Drop for Server {
 }
 
 pub fn spawn(socket: &Path) -> Child {
+    spawn_with(socket, &[])
+}
+
+/// `--socket`に`args`を足して起動する
+pub fn spawn_with(socket: &Path, args: &[&std::ffi::OsStr]) -> Child {
     Command::new(env!("CARGO_BIN_EXE_niwaterm-server"))
         .arg("--socket")
         .arg(socket)
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -59,8 +65,12 @@ pub fn spawn(socket: &Path) -> Child {
 }
 
 pub fn start() -> Server {
+    start_with(&[])
+}
+
+pub fn start_with(args: &[&std::ffi::OsStr]) -> Server {
     let socket = socket_path();
-    let child = spawn(&socket);
+    let child = spawn_with(&socket, args);
     let server = Server { child, socket };
     let deadline = Instant::now() + Duration::from_secs(10);
     while Stream::connect(&server.socket).is_err() {

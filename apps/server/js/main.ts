@@ -1,6 +1,8 @@
 // サーバーの内蔵QuickJSで最初に評価するスクリプト（build.rsがbunで1ファイルにまとめる）。
 // グローバルの口を整え、Rust側が出来事を伝える`__niwaServer`を置く
 
+import { watchUserConfig } from "../../../packages/core/user-config";
+import { loadServerConfig } from "./config";
 import { createRpc, type Handler } from "./rpc";
 import { createTerminals } from "./terminals";
 import { createTimers } from "./timers";
@@ -24,9 +26,17 @@ Object.assign(globalThis, {
 
 const terminals = createTerminals(__host);
 
+const options = JSON.parse(__host.options) as ServerOptions;
+const configStatus = loadServerConfig(
+  __host,
+  { entry: options.config, packageEntry: options.packageEntry, log: __host.log },
+  watchUserConfig,
+);
+
 const handlers: Record<string, Handler> = {
   ping: () => ({ pong: true }),
   ...terminals.handlers,
+  "config.status": () => configStatus(),
 };
 
 const rpc = createRpc({

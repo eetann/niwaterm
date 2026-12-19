@@ -1,8 +1,5 @@
-//! 設定ファイルのホットリロード用の変更検知。読み込んだファイルの更新時刻と大きさを定期的に見比べる。
-//!
-//! OSのファイル監視ではなく見比べにしているのは、監視する対象が「読み込んだファイル」そのものだから。
-//! シンボリックリンク先の実体（dotfiles）、エディタのatomic save（別名で書いてrename）、
-//! 設定ディレクトリの外から相対importしたファイルも、同じやり方で拾える。数十ファイルのstatなので軽い。
+//! 設定ファイルのホットリロード用の変更検知。読み込んだファイルの更新時刻と大きさ（[`Snapshot`]）を
+//! 定期的に見比べ、変わったらアプリのJSへ知らせる。
 
 use std::{
     path::PathBuf,
@@ -10,33 +7,15 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::{Duration, SystemTime},
+    time::Duration,
 };
 
+use niwaterm_config_vm::Snapshot;
 use nsh_core::prelude::*;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 /// 見比べる間隔
 const INTERVAL: Duration = Duration::from_millis(300);
-
-/// ファイルごとの（更新時刻, 大きさ）。無いファイルはNone
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Snapshot(Vec<Option<(SystemTime, u64)>>);
-
-impl Snapshot {
-    pub(super) fn take(paths: &[PathBuf]) -> Self {
-        Self(
-            paths
-                .iter()
-                .map(|p| {
-                    // metadataはシンボリックリンクをたどるため、リンク先の書き換えも拾う
-                    let m = std::fs::metadata(p).ok()?;
-                    Some((m.modified().ok()?, m.len()))
-                })
-                .collect(),
-        )
-    }
-}
 
 /// 設定ファイルの変更を知らせる。捨てると見張りをやめる。
 #[class]

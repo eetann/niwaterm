@@ -28,7 +28,17 @@ type TerminalEvent =
   /** シェルが終わった。この端末の最後の出来事 */
   | { type: "exit"; code: number | null };
 
+/** `__host.options`（JSON）。Rust側のapps/server/src/server.rsが作る */
+interface ServerOptions {
+  /** `--config`で渡された設定ファイル */
+  config: string | null;
+  /** `@niwaterm/config`として読ませるファイル */
+  packageEntry: string | null;
+}
+
 interface NiwaServerHost {
+  /** 起動時の設定（`ServerOptions`のJSON） */
+  options: string;
   /** 接続`conn`の制御チャネルへJSONの文字列を送る */
   send(conn: number, text: string): void;
   /** 接続を切る（それまでに送ったものは届けてから切る） */
@@ -47,6 +57,21 @@ interface NiwaServerHost {
   /** 接続`conn`のチャネル`channel`へ、端末のスナップショットとそれ以降の出力を流す */
   attachTerminal(conn: number, id: string, channel: number): void;
   detachTerminal(conn: number, channel: number): void;
+  // 設定VM（apps/server/js/config.tsの`ConfigHost`）
+  configOpen(
+    entry: string,
+    packageEntry: string,
+    answer: (id: number, method: string, args: string) => string,
+  ): number;
+  configLoad(handle: number): string;
+  configCommit(handle: number): void;
+  configDiscard(handle: number): void;
+  configCall(handle: number, id: number, args: string): string;
+  configSettle(handle: number, request: number, ok: boolean, value: string): string;
+  configRelease(handle: number, id: number): void;
+  configDispose(handle: number): void;
+  /** ファイルごとの`[更新時刻, 大きさ]`（無ければnull）のJSON。設定ファイルの変更の見張りに使う */
+  statFiles(paths: string[]): string;
   log(level: "log" | "error", message: string): void;
 }
 

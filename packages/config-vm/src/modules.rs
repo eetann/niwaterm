@@ -21,7 +21,7 @@ use rquickjs::{
 };
 
 /// アプリが持つ`@niwaterm/config`へ解決させるパッケージ名
-pub(super) const CONFIG_PACKAGE: &str = "@niwaterm/config";
+pub(crate) const CONFIG_PACKAGE: &str = "@niwaterm/config";
 
 /// 拡張子を省いたimportで試す順。`@niwaterm/config`のソースも拡張子なしで相対importしている
 const EXTENSIONS: [&str; 6] = ["ts", "mts", "tsx", "js", "mjs", "json"];
@@ -30,7 +30,7 @@ const EXTENSIONS: [&str; 6] = ["ts", "mts", "tsx", "js", "mjs", "json"];
 const JSX_RUNTIME: &str = "@niwaterm/config/jsx-runtime";
 
 /// TypeScript・JSX（と新しめの構文）をQuickJSが読めるJavaScriptへ変換する
-pub(super) fn transpile(path: &Path, source: &str) -> Result<String, String> {
+pub(crate) fn transpile(path: &Path, source: &str) -> Result<String, String> {
     let allocator = Allocator::default();
     let source_type = SourceType::from_path(path)
         .unwrap_or_default()
@@ -124,7 +124,7 @@ fn package_entry(dir: &Path) -> Option<PathBuf> {
 }
 
 /// importの指定から読むファイルを決める。`base`はimportしている側のファイル
-pub(super) fn resolve(
+pub(crate) fn resolve(
     package_entry_path: &Path,
     base: &str,
     name: &str,
@@ -177,12 +177,12 @@ pub(super) fn resolve(
 }
 
 /// QuickJSのモジュール名にするパス。区切りを`/`へ揃える（Windowsの`\`はJSの文字列で扱いにくい）
-pub(super) fn module_name(path: &Path) -> String {
+pub(crate) fn module_name(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
-pub(super) struct ConfigResolver {
-    pub(super) package_entry: PathBuf,
+pub(crate) struct ConfigResolver {
+    pub(crate) package_entry: PathBuf,
 }
 
 impl Resolver for ConfigResolver {
@@ -200,8 +200,8 @@ impl Resolver for ConfigResolver {
 }
 
 /// 読み込んだファイルを`files`へ記録しながら、TS・JS・JSONをモジュールとして宣言する
-pub(super) struct ConfigLoader {
-    pub(super) files: Rc<RefCell<Vec<PathBuf>>>,
+pub(crate) struct ConfigLoader {
+    pub(crate) files: Rc<RefCell<Vec<PathBuf>>>,
 }
 
 impl Loader for ConfigLoader {

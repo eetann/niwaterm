@@ -6,6 +6,8 @@
 
 use std::{cell::RefCell, rc::Rc};
 
+use crate::config::{self, ConfigVms};
+
 use rquickjs::{
     CatchResultExt, Context, Ctx, Function, Object, Runtime, Value, function::IntoArgs,
 };
@@ -58,6 +60,7 @@ pub enum Command {
 
 pub struct JsHost {
     commands: Rc<RefCell<Vec<Command>>>,
+    configs: ConfigVms,
     ctx: Context,
     // ctxより後に捨てる（フィールドは宣言順に捨てられる）
     _rt: Runtime,
@@ -90,8 +93,15 @@ fn to_channel(value: f64) -> u32 {
     }
 }
 
-fn install_host(ctx: &Ctx<'_>, commands: &Rc<RefCell<Vec<Command>>>) -> rquickjs::Result<()> {
+fn install_host<'js>(
+    ctx: &Ctx<'js>,
+    commands: &Rc<RefCell<Vec<Command>>>,
+    configs: &ConfigVms,
+    options: &serde_json::Value,
+) -> rquickjs::Result<()> {
     let host = Object::new(ctx.clone())?;
+    host.set("options", options.to_string())?;
+    config::install(ctx, &host, configs)?;
     let c = commands.clone();
     host.set(
         "send",
@@ -183,13 +193,22 @@ fn install_host(ctx: &Ctx<'_>, commands: &Rc<RefCell<Vec<Command>>>) -> rquickjs
     ctx.globals().set("__host", host)
 }
 
+impl Drop for JsHost {
+    fn drop(&mut self) {
+        // 設定VMが持つJSの関数（Persistent）を、Runtimeより先に手放す
+        self.configs.clear();
+    }
+}
+
 impl JsHost {
-    pub fn new(source: &str) -> Result<Self, String> {
+    /// `options`はJSへ`__host.options`（JSONの文字列）で渡す起動時の設定
+    pub fn new(source: &str, options: &serde_json::Value) -> Result<Self, String> {
         let rt = Runtime::new().map_err(|e| e.to_string())?;
         let ctx = Context::full(&rt).map_err(|e| e.to_string())?;
         let commands = Rc::new(RefCell::new(Vec::new()));
+        let configs = ConfigVms::default();
         ctx.with(|ctx| -> Result<(), String> {
-            install_host(&ctx, &commands)
+            install_host(&ctx, &commands, &configs, options)
                 .catch(&ctx)
                 .map_err(|e| e.to_string())?;
             ctx.eval::<(), _>(source)
@@ -208,6 +227,7 @@ impl JsHost {
         })?;
         Ok(Self {
             commands,
+            configs,
             ctx,
             _rt: rt,
         })
@@ -265,15 +285,19 @@ impl JsHost {
 mod tests {
     use super::*;
 
+    fn new_host(source: &str) -> Result<JsHost, String> {
+        JsHost::new(source, &serde_json::json!({}))
+    }
+
     #[test]
     fn script_must_set_server_object() {
-        let err = JsHost::new("1").err().unwrap();
+        let err = new_host("1").err().unwrap();
         assert!(err.contains("__niwaServer"), "{err}");
     }
 
     #[test]
     fn calls_into_js_and_collects_commands() {
-        let host = JsHost::new(
+        let host = new_host(
             r#"
             globalThis.__niwaServer = {
               connected(conn, client) { __host.send(conn, "hi " + client); },
@@ -312,7 +336,7 @@ mod tests {
 
     #[test]
     fn exception_in_handler_does_not_poison_host() {
-        let host = JsHost::new(
+        let host = new_host(
             r#"
             globalThis.__niwaServer = {
               connected() {}, disconnected() {}, timer() {},

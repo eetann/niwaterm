@@ -23,6 +23,7 @@ apps/website/               ドキュメントサイト（Astro Starlight）
 packages/core/              アプリの実装に依存しないロジック（Workspace・Board・Tile・Tabのモデル、設定の解決など）
 packages/config/            設定ファイルの型とヘルパー。TSXからもworkspaceのパッケージとしてimportできる
 packages/term/              PTY・libghostty-vt・端末セッションの芯（Rustのクレート、nshに依存しない）。Rust拡張がパスで参照する
+packages/config-vm/         設定ファイルを評価する設定専用のQuickJS（Rustのクレート、nshに依存しない）。Rust拡張とサーバーがパスで参照する
 ```
 
 - TSXから共有のロジックを使うときは、workspaceのパッケージ（`@niwaterm/config`など）として名前でimportする。nshのbundlerはimport元から上へ`node_modules`を探すので、ルートの`node_modules`にあるworkspaceのリンクを辿れる
@@ -65,12 +66,12 @@ curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.10.1 sh
 | `mise run start` | 開発モード（`nsh run`）で起動する。TSXの変更はホットリロード、Rustの変更は再ビルドして再起動。WSLからはWindows側でバックグラウンド起動し、ログは`/tmp/niwaterm-nsh-<wip/daily>.log` |
 | `mise run stop` | Windowsで起動中のアプリを止める（このワークツリーのものだけ）。macOSは`start`をCtrl+Cで止める |
 | `mise run package` | リリースパッケージを作る。出力は`apps/desktop/.nsh/out/`（Windowsは`<アプリ名>\<アプリ名>.exe`、macOSは`<アプリ名>.app`）。Windowsでは起動中のまま流してよい（下の「起動中のパッケージを入れ替える」） |
-| `mise run test [ファイル名の一部]` | `bun test`・`nsh test`・`packages/term`の`cargo test`・wipのパッケージへのE2Eをまとめて流す |
+| `mise run test [ファイル名の一部]` | `bun test`・`nsh test`・`packages/term`・`packages/config-vm`・`apps/server`の`cargo test`・wipのパッケージへのE2Eをまとめて流す |
 | `mise run test --no-e2e` | E2Eを飛ばす |
-| `mise run lint:rust` | Rust拡張と`packages/term`を`cargo fmt --check`・`cargo clippy -D warnings`で検査する。clippyはWSLならWindows側のcargoで回す |
+| `mise run lint:rust` | Rust拡張・`packages/term`・`packages/config-vm`・`apps/server`を`cargo fmt --check`・`cargo clippy -D warnings`で検査する。clippyはWSLならWindows側のcargoで回す |
 | `mise run win:pull-types` | Windows側のnshが生成したTSXの型定義（`apps/desktop/.nsh/tsconfig.json`・`types/`）をWSL側へ取り戻す。`test`・`package`の最後でも呼ぶ |
 
-- `nsh test`は`App.test.tsx`などのTSXのテスト（ヘッドレス）に加えて、`ext/`のクレートの`cargo test`も流す。`packages/term`は`ext/`からパスで参照するだけなので、`nsh test`では流れない（`mise run test`が別に流す）。Rustだけ回したいときは`apps/desktop/ext/niwaterm-native/`・`packages/term/`で`cargo test`
+- `nsh test`は`App.test.tsx`などのTSXのテスト（ヘッドレス）に加えて、`ext/`のクレートの`cargo test`も流す。`packages/term`・`packages/config-vm`は`ext/`からパスで参照するだけなので、`nsh test`では流れない（`mise run test`が別に流す）。Rustだけ回したいときは`apps/desktop/ext/niwaterm-native/`・`packages/term/`・`packages/config-vm/`で`cargo test`
 - macOSの`.app`の実行ファイル名は、nshがアプリ名から記号を落としたもの（`niwaterm-wip.app/Contents/MacOS/niwatermwip`）。E2EのハーネスはInfo.plistの`CFBundleExecutable`から引く
 - macOSの`package`は、nshが署名した後の`.app`へlibghostty-vtと`niwaterm-config/`を足すので、最後にアドホック署名を掛け直す（掛け直さないと`codesign --verify`が落ちる）
 - E2Eはビルドしない決まり（[E2Eテスト](./e2e-testing.md)）なので、先に`mise run package`でwipのパッケージを作っておく
@@ -101,7 +102,7 @@ Windowsでは新しいConPTY（`conpty.dll`＋`OpenConsole.exe`）を同梱し�
 
 ## 設定ファイルの評価
 
-アプリのVMはrelease版で`eval`・`Function`が使えないため、設定ファイル（`niwaterm.config.ts`）はRust拡張の中の設定専用のQuickJS（`ext/niwaterm-native/src/config_vm/`）で評価する。TypeScriptはoxcで型を剥がしてから読む。アプリ側（`config/config-vm.ts`）とはJSONでやりとりし、関数は`{ $fn: id }`の目印で行き来する。
+アプリのVMはrelease版で`eval`・`Function`が使えないため、設定ファイル（`niwaterm.config.ts`）は設定専用のQuickJS（`packages/config-vm/`、Rust拡張の`ext/niwaterm-native/src/config_vm/`がアプリのJSへ渡す）で評価する。TypeScriptはoxcで型を剥がしてから読む。アプリ側（`config/config-vm.ts`）とはJSONでやりとりし、関数は`{ $fn: id }`の目印で行き来する。
 
 - 設定の`@niwaterm/config`は、ユーザーのnode_modulesではなくアプリが持つ`packages/config/src/`を読ませる。探す場所は、実行ファイルの隣の`niwaterm-config/`（macOSは`.app`の`Contents/Resources/niwaterm-config/`も） → （debugビルドのみ）リポジトリの`packages/config/src/`の順。`mise run package`がテスト以外の`.ts`をそこへコピーする
 - 設定ファイルはBun・Node.jsでは動かないため、`Bun.spawn`・`node:*`は使えない。`process.platform`・`process.env`・`console`・`setTimeout`は設定VMが用意する。`niwa.*`・`console.*`・タイマーはアプリ側へ問い合わせる
@@ -182,4 +183,4 @@ Windowsでは起動中のexe・DLLを上書きも削除もできないが、名�
 - **一時ウィンドウ（`window new`）の中身は、OSのウィンドウが出てから描く**。nshは開く途中で中身をメインウィンドウの大きさで一度並べるので、先に描くとターミナルがその大きさでPTYを起動・リサイズしてしまう（macOSで起きる）。`App.tsx`は`WindowRef.state()`が埋まるまで`BoardView`を出さない
 - **Windowsでは起動中のexeがロックされる**。`start`で起動したままRustを直すと（`lint:rust`・`cargo test`の同期でも）、`nsh run`が作り直そうとして書き込めずに失敗し、画面が真っ白になる。`mise run stop` → `start`で戻る。`package`は起動中のまま流してよい（「起動中のパッケージを入れ替える」）
 - **`win:sync`は`target/`・`.nsh/`を同期から外している**。Windows側のビルド成果物なので、`rsync --delete`で消すと毎回nshとRustの全体を再ビルドすることになる（初回は数分かかる）
-- **`ext/`・`packages/term/`の`Cargo.lock`はWindows側で書き換わる**。`win:sync`はWSL→Windowsの一方向なので、`test`・`package`・`lint:rust`の最後にWindows側のlockをWSL側へ取り戻している（`win:pull-lock`）。`start`だけで依存を変えたときは`mise run win:pull-lock`を手で叩く。なお、このlockが固定するのはクレート単体のビルド（`cargo test`）の依存で、アプリ本体はnshが`.nsh/rust/`に生成するワークスペースのlockで別に解決される
+- **`ext/`・`packages/term/`・`packages/config-vm/`・`apps/server/`の`Cargo.lock`はWindows側で書き換わる**。`win:sync`はWSL→Windowsの一方向なので、`test`・`package`・`lint:rust`の最後にWindows側のlockをWSL側へ取り戻している（`win:pull-lock`）。`start`だけで依存を変えたときは`mise run win:pull-lock`を手で叩く。なお、このlockが固定するのはクレート単体のビルド（`cargo test`）の依存で、アプリ本体はnshが`.nsh/rust/`に生成するワークスペースのlockで別に解決される

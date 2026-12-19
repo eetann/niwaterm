@@ -6,17 +6,17 @@ use rquickjs::{Array, Ctx, Function, Object, Persistent, Value};
 use serde_json::{Map, Value as Json};
 
 /// 関数の目印のキー
-pub(super) const FN_KEY: &str = "$fn";
+pub(crate) const FN_KEY: &str = "$fn";
 
 /// 設定VMの`niwa`を指す目印（`{"$niwa": true}`）。`keybindings(niwa)`のように、
 /// アプリ側から`niwa`を引数で渡す関数のため
-pub(super) const NIWA_KEY: &str = "$niwa";
+pub(crate) const NIWA_KEY: &str = "$niwa";
 
 /// これより深い入れ子は循環とみなして打ち切る
 const MAX_DEPTH: usize = 64;
 
 /// 設定VMの関数を番号で覚えておく表
-pub(super) struct Functions {
+pub(crate) struct Functions {
     map: RefCell<HashMap<u64, Persistent<Function<'static>>>>,
     /// 作り直した設定VMどうしで共有する番号。捨てた設定の関数の番号を、
     /// 後の設定の別の関数と取り違えないよう、番号を使い回さない
@@ -24,7 +24,7 @@ pub(super) struct Functions {
 }
 
 impl Functions {
-    pub(super) fn new(next: Rc<std::cell::Cell<u64>>) -> Self {
+    pub(crate) fn new(next: Rc<std::cell::Cell<u64>>) -> Self {
         Self {
             map: RefCell::default(),
             next,
@@ -38,23 +38,23 @@ impl Functions {
         id
     }
 
-    pub(super) fn get<'js>(&self, ctx: &Ctx<'js>, id: u64) -> Option<Function<'js>> {
+    pub(crate) fn get<'js>(&self, ctx: &Ctx<'js>, id: u64) -> Option<Function<'js>> {
         let saved = self.map.borrow().get(&id)?.clone();
         saved.restore(ctx).ok()
     }
 
-    pub(super) fn release(&self, id: u64) {
+    pub(crate) fn release(&self, id: u64) {
         self.map.borrow_mut().remove(&id);
     }
 
     /// Runtimeを捨てる前に呼ぶ。Persistentが残ったままRuntimeを捨てるとQuickJSが落ちる
-    pub(super) fn clear(&self) {
+    pub(crate) fn clear(&self) {
         self.map.borrow_mut().clear();
     }
 }
 
 /// 設定VMの値をJSONへ。`undefined`のプロパティは落とし、関数は番号を振って目印にする
-pub(super) fn to_json<'js>(
+pub(crate) fn to_json<'js>(
     ctx: &Ctx<'js>,
     functions: &Rc<Functions>,
     value: Value<'js>,
@@ -132,7 +132,7 @@ fn convert<'js>(
 }
 
 /// JSONを設定VMの値へ。関数の目印は覚えている関数へ戻す（知らない番号はnull）
-pub(super) fn from_json<'js>(
+pub(crate) fn from_json<'js>(
     ctx: &Ctx<'js>,
     functions: &Functions,
     json: &Json,
@@ -171,7 +171,7 @@ pub(super) fn from_json<'js>(
 }
 
 /// `{"$fn": id}`ならその番号
-pub(super) fn function_id(map: &Map<String, Json>) -> Option<u64> {
+pub(crate) fn function_id(map: &Map<String, Json>) -> Option<u64> {
     if map.len() != 1 {
         return None;
     }

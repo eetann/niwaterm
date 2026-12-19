@@ -7,11 +7,11 @@ use std::{
 
 use serde_json::{Value as Json, json};
 
-use super::engine::{Engine, HostReply, Limits, Outcome};
+use crate::{Engine, HostReply, Limits, Outcome, Snapshot};
 
 /// 本物の`@niwaterm/config`（リポジトリのpackages/config）
 fn package_entry() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packages/config/src/index.ts")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../config/src/index.ts")
 }
 
 /// テストごとの設定ディレクトリ。捨てるときに消す
@@ -477,7 +477,6 @@ fn a_symlinked_entry_imports_relative_to_the_link() {
 
 #[test]
 fn snapshots_notice_edits_removals_and_new_files() {
-    use super::watcher::Snapshot;
     let dir = Dir::new("snapshot");
     let a = dir.write("a.ts", "export const a = 1;\n");
     let b = dir.0.join("b.ts");
@@ -517,7 +516,7 @@ fn promises_settled_on_the_spot_stay_promises() {
 
 #[test]
 fn the_package_entry_is_found_while_developing() {
-    let entry = super::config_package_entry().expect("packages/config/src/index.ts");
+    let entry = crate::package_entry().expect("packages/config/src/index.ts");
     assert!(entry.ends_with("index.ts"));
     assert!(entry.parent().unwrap().join("define-config.ts").is_file());
 }

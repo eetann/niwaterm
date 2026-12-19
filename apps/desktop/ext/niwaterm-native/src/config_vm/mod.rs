@@ -1,17 +1,10 @@
-//! ユーザーが書く設定ファイル（niwaterm.config.ts）を評価する、設定専用のQuickJS。
-//! アプリのVMはrelease版で`eval`・`Function`が使えないため、Rust拡張の中に別のRuntimeを立て、
-//! TypeScriptはoxcで変換しながらモジュールローダーで読む。
+//! 設定ファイルを評価する設定VM（packages/config-vm）を、アプリのJSへnshのクラスとして渡す。
+//! アプリのVMはrelease版で`eval`・`Function`が使えないため、設定は別のRuntimeで評価する。
 //!
-//! 値はJSONで受け渡し、設定VMの関数は`{"$fn": id}`の目印で表す。アプリ側はそれを[`ConfigVm::call`]で呼ぶ。
-//! 引数の`{"$niwa": true}`は設定VMの`niwa`になる。
+//! 設定VMの関数は`{"$fn": id}`の目印で表し、アプリ側はそれを[`ConfigVm::call`]で呼ぶ。
 //! 設定VMの`niwa.*`・`console.*`・タイマーは、アプリ側の`host`へ`(番号, 名前, 引数の配列)`で問い合わせる。
 //! `host`は`{ value }`で即答するか、`{ pending: true }`を返して後から[`ConfigVm::settle`]で答える。
 
-mod engine;
-mod marshal;
-mod modules;
-#[cfg(test)]
-mod tests;
 mod watcher;
 
 use std::path::PathBuf;
@@ -19,59 +12,14 @@ use std::path::PathBuf;
 use nsh_core::{JsonValue, prelude::*};
 use serde_json::json;
 
-pub use engine::{Engine, HostReply, Limits, Loaded, Outcome};
+use niwaterm_config_vm::{Engine, HostReply, Limits, Loaded};
 pub use watcher::ConfigWatcher;
-
-/// パッケージ版で`@niwaterm/config`のソースを置くディレクトリ名
-const PACKAGE_DIR: &str = "niwaterm-config";
-
-/// 設定ファイルの`@niwaterm/config`として読ませるファイル。設定が受け取るAPIを、動いているアプリと
-/// 同じ版に揃えるため、ユーザーのnode_modulesではなくアプリが持つソースを読ませる。
-/// パッケージ版は実行ファイルの隣（macOSは.appのResources）、開発中はリポジトリのpackages/configを見る
-pub fn config_package_entry() -> Option<PathBuf> {
-    let mut dirs = Vec::new();
-    if let Some(dir) = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf))
-    {
-        #[cfg(target_os = "macos")]
-        dirs.push(dir.join("../Resources").join(PACKAGE_DIR));
-        dirs.push(dir.join(PACKAGE_DIR));
-    }
-    #[cfg(debug_assertions)]
-    dirs.push(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packages/config/src"),
-    );
-    dirs.into_iter()
-        .map(|dir| dir.join("index.ts"))
-        .find(|p| p.is_file())
-}
 
 /// アプリ側の`host`の答えを読む
 fn host_reply(answer: Result<JsonValue, String>) -> HostReply {
-    let answer = match answer {
-        Ok(a) => a,
-        Err(e) => return HostReply::Error(e),
-    };
-    if let Some(e) = answer.get("error") {
-        return HostReply::Error(e.as_str().map_or_else(|| e.to_string(), str::to_owned));
-    }
-    if answer
-        .get("pending")
-        .is_some_and(|p| p.as_bool() == Some(true))
-    {
-        return HostReply::Pending;
-    }
-    HostReply::Value(answer.get("value").cloned().unwrap_or(JsonValue::Null))
-}
-
-fn outcome_json(outcome: Outcome) -> JsonValue {
-    match outcome {
-        Outcome::Done(v) => json!({ "done": v }),
-        Outcome::Failed(e) => json!({ "error": e }),
-        Outcome::Resolved(v) => json!({ "resolved": v }),
-        Outcome::Rejected(e) => json!({ "rejected": e }),
-        Outcome::Pending(task) => json!({ "pending": task }),
+    match answer {
+        Ok(a) => HostReply::from_json(&a),
+        Err(e) => HostReply::Error(e),
     }
 }
 
@@ -141,7 +89,8 @@ impl ConfigVm {
     /// 設定の関数`{ $fn: id }`を`args`で呼ぶ。`{ done }`・`{ error }`（例外）・`{ pending: task }`、
     /// Promiseがその場で決着したら`{ resolved }`・`{ rejected }`。
     pub fn call(&mut self, id: f64, args: JsonValue) -> JsonValue {
-        outcome_json(self.with_host(|engine| engine.call(id as u64, &args)))
+        self.with_host(|engine| engine.call(id as u64, &args))
+            .to_json()
     }
 
     /// `host`が`pending`で返した問い合わせ`request`に答える。決着した呼び出し`[{ task, done | error }]`。
@@ -158,7 +107,7 @@ impl ConfigVm {
             finished
                 .into_iter()
                 .map(|(task, outcome)| {
-                    let mut v = outcome_json(outcome);
+                    let mut v = outcome.to_json();
                     v["task"] = json!(task);
                     v
                 })
