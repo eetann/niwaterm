@@ -3,7 +3,7 @@
 // ページへ`window.niwaterm`（`call(name, payload)`で設定のhandlersを呼ぶ）を入れる。
 
 import type { ResolvedCustomViewConfig } from "@niwaterm/config";
-import { cleanup, effect, token, untracked, View, WebView } from "nsh";
+import { cleanup, effect, signal, token, untracked, View, WebView } from "nsh";
 import type { ParsedKeyBinding } from "@niwaterm/config";
 import type { KeyboardEventLike } from "../../../packages/core/tile-keybindings";
 import {
@@ -122,6 +122,24 @@ export function BrowserTab(props: BrowserTabProps) {
   const slot = webViewSlot(tabId);
   const toolbar = createBrowserToolbarState(url);
   cleanup(() => slot.dispose());
+  // 再読み込みで開き直すURL。インラインのHTMLには開き直すURLが無いのでnull
+  const currentSrc = signal<string | null>(html !== null ? null : (served ?? url));
+  // 再読み込みは`reload()`ではなく今のURLの`load`にする。最初の読み込みが失敗した
+  // （開発サーバーがまだ立っていない）WebViewは`reload()`しても何も描かず、URLを開き直したときだけ描くため
+  const toolbarTarget = () => {
+    const webView = slot.get();
+    if (!webView) return null;
+    return {
+      goBack: () => webView.goBack(),
+      goForward: () => webView.goForward(),
+      load: (options: { src: string }) => webView.load(options),
+      reload: () => {
+        const src = untracked(currentSrc);
+        if (src === null) webView.reload();
+        else webView.load({ src });
+      },
+    };
+  };
 
   // prefixが変わったら、読み込み済みのページのリスナへも新しいprefixを渡す（スクリプトは二重に登録しない）
   effect(() => {
@@ -159,7 +177,7 @@ export function BrowserTab(props: BrowserTabProps) {
       style={props.visible ? undefined : { opacity: 0, pointerEvents: "none" }}
     >
       <If when={props.toolbar}>
-        {() => <BrowserToolbar tabId={tabId} state={toolbar} target={() => slot.get()} />}
+        {() => <BrowserToolbar tabId={tabId} state={toolbar} target={toolbarTarget} />}
       </If>
       <WebView
         class="flex-1"
@@ -174,6 +192,8 @@ export function BrowserTab(props: BrowserTabProps) {
           : { src: served ?? url, injectedJavaScriptBeforeContentLoaded: bootstrap() })}
         onMessage={(e) => onMessage(e.data)}
         onNavigationStateChange={(e) => {
+          // エラーページなどhttp(s)でないURLは開き直す先にしない
+          if (untracked(currentSrc) !== null && /^https?:/i.test(e.url)) currentSrc.set(e.url);
           toolbar.navigated({ ...e, url: shownUrl(e.url) });
           // カスタムビューのURLは設定のものから動かさない。配るURLはアプリを起動し直すたびに変わる
           if (!view && e.url && !e.loading) app.manager.setBrowserTabUrl(tabId, e.url);
