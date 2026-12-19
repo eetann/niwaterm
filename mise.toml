@@ -136,10 +136,10 @@ powershell.exe -NoProfile -Command "\$root = \$env:USERPROFILE + '\niwaterm-work
 # 次の同期で古いlockに戻してしまう。cargoを走らせるタスクの後で取り戻す
 [tasks."win:pull-lock"]
 hide = true
-description = "Windows側で更新されたapps/desktop/ext/*/Cargo.lock・packages/term/Cargo.lockをWSL側へ取り戻す"
+description = "Windows側で更新されたapps/desktop/ext/*/Cargo.lock・packages/term/Cargo.lock・apps/server/Cargo.lockをWSL側へ取り戻す"
 run = '''
 WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
-for manifest in apps/desktop/ext/*/Cargo.toml packages/term/Cargo.toml; do
+for manifest in apps/desktop/ext/*/Cargo.toml packages/term/Cargo.toml apps/server/Cargo.toml; do
   DEST="$(dirname "$manifest")/Cargo.lock"
   lock="$NIWATERM_WIN_WORKTREES_ROOT/$WORKTREE_NAME/$DEST"
   [ -f "$lock" ] || continue
@@ -175,11 +175,11 @@ echo "型定義を取り戻しました: $SRC -> apps/desktop/.nsh/"
 # Windows（macOSならローカル）のcargoで回す。Claudeは.rsを編集した応答の終わりにStop hook
 # （.claude/hooks/stop-rust-lint.sh）からこのタスクを呼ぶ
 [tasks."lint:rust"]
-description = "Rust拡張（apps/desktop/ext/）と端末の芯（packages/term）をcargo fmt --check・cargo clippyで検査する（WSLならWindows実機へ同期してWindowsのcargoでclippy）"
+description = "Rust拡張（apps/desktop/ext/）・端末の芯（packages/term）・サーバー（apps/server）をcargo fmt --check・cargo clippyで検査する（WSLならWindows実機へ同期してWindowsのcargoでclippy）"
 run = '''
 set -e
 # Rustのクレート。nshが単独でビルドするのでworkspaceにまとめず、1つずつ検査する
-MANIFESTS="$(ls apps/desktop/ext/*/Cargo.toml) packages/term/Cargo.toml"
+MANIFESTS="$(ls apps/desktop/ext/*/Cargo.toml) packages/term/Cargo.toml apps/server/Cargo.toml"
 for manifest in $MANIFESTS; do
   cargo fmt --check --manifest-path "$manifest"
 done
@@ -265,7 +265,7 @@ fi
 # ext/からパスで参照するpackages/termのcargo testは別に流す。
 # E2Eはビルドしない決まり（docs/build/e2e-testing.md）なので、mise run packageで作ったwipのパッケージを使う
 [tasks.test]
-description = "テストをまとめて流す（bun test・nsh test〈cargo test込み〉・wipのパッケージへのE2E）"
+description = "テストをまとめて流す（bun test・nsh test〈cargo test込み〉・packages/termとapps/serverのcargo test・wipのパッケージへのE2E）"
 usage = '''
 flag "--no-e2e" help="E2Eを飛ばす（wipのパッケージを作っていないとき）"
 arg "[filter]" var=#true help="E2Eのテストファイル名の一部（省略時は全部）"
@@ -281,6 +281,7 @@ if grep -qi microsoft /proc/version 2>/dev/null; then
   # 標準入力はNULにする。閉じない入力（エージェントのシェルなど）を継ぐと、テストの実行ファイルが入力を待って止まる
   powershell.exe -NoProfile -Command "$PS_PREFIX\apps\desktop; \$env:NIWATERM_APP_NAME='niwaterm-wip'; cmd /c 'nsh test 2>&1 < NUL'; exit \$LASTEXITCODE" || STATUS=$?
   powershell.exe -NoProfile -Command "$PS_PREFIX\packages\term; cmd /c 'cargo test --color never 2>&1 < NUL'; exit \$LASTEXITCODE" || STATUS=$?
+  powershell.exe -NoProfile -Command "$PS_PREFIX\apps\server; cmd /c 'cargo test --color never 2>&1 < NUL'; exit \$LASTEXITCODE" || STATUS=$?
   mise run win:pull-lock
   mise run win:pull-types
   [ "$STATUS" = 0 ] || exit "$STATUS"
@@ -290,6 +291,7 @@ if grep -qi microsoft /proc/version 2>/dev/null; then
 else
   (cd apps/desktop && NIWATERM_APP_NAME=niwaterm-wip nsh test)
   cargo test --manifest-path packages/term/Cargo.toml
+  cargo test --manifest-path apps/server/Cargo.toml
   if [ "${usage_no_e2e:-false}" != "true" ]; then
     bun e2e/run.ts ${usage_filter:-}
   fi

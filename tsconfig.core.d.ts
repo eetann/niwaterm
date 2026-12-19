@@ -1,5 +1,5 @@
-// packages/core/で使ってよいグローバルと標準モジュールの一覧（tsconfig.core.json専用）。
-// BunとnshのQuickJSの両方にあるものだけを宣言する。
+// packages/core/などBunの外で動くコードが使ってよいグローバルと標準モジュールの一覧（tsconfig.core.json専用）。
+// BunとnshのQuickJSの両方にあるものだけを宣言する。サーバーのQuickJSに無いものはapps/server/js/main.tsが足す。
 
 declare const console: {
   log(...args: unknown[]): void;
@@ -20,6 +20,10 @@ declare class URL {
 declare class TextDecoder {
   constructor(encoding?: string);
   decode(bytes?: Uint8Array): string;
+}
+
+declare class TextEncoder {
+  encode(text?: string): Uint8Array;
 }
 
 declare module "path" {

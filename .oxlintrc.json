@@ -39,10 +39,14 @@
     },
     {
       "files": [
-        "packages/core/**/*.ts"
+        "packages/core/**/*.ts",
+        "packages/protocol/src/**/*.ts",
+        "apps/server/js/**/*.ts"
       ],
       "excludeFiles": [
-        "packages/core/testing.ts"
+        "packages/core/testing.ts",
+        "packages/protocol/src/**/*.test.ts",
+        "apps/server/js/**/*.test.ts"
       ],
       "rules": {
         "no-restricted-imports": [
@@ -55,7 +59,7 @@
                   "bun:*",
                   "node:*"
                 ],
-                "message": "packages/core/はBun・Nodeに依存させない。必要な処理は引数で受け取る"
+                "message": "Bunの外（nsh・サーバーのQuickJS・スマホ）で動くので、Bun・Nodeに依存させない。必要な処理は引数で受け取る"
               }
             ]
           }

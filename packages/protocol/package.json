@@ -1,0 +1,10 @@
+{
+  "name": "@niwaterm/protocol",
+  "version": "0.0.1",
+  "private": true,
+  "description": "niwatermのサーバーとクライアント（GUI・CLI・スマホ）の間のプロトコル",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

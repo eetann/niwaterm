@@ -2,7 +2,7 @@
 # PostToolUse(Edit|Write)フック: 編集したファイルを言語ごとに整形し、自動修正できずに残った
 # エラーだけexit 2でClaudeへフィードバックする。
 #   - src・packages・apps配下の.ts/.tsx: oxlint --fix → oxfmt → oxlint
-#   - apps/desktop/ext/・packages/term/配下の.rs: cargo fmt。clippyは重いのでここでは回さず、
+#   - apps/desktop/ext/・packages/term/・apps/server/配下の.rs: cargo fmt。clippyは重いのでここでは回さず、
 #     応答の終わりにstop-rust-lint.shが回せるよう印を付けるだけにする
 set -uo pipefail
 
@@ -39,7 +39,7 @@ lint_ts() {
 
 format_rust() {
 	case "$file" in
-	*/apps/desktop/ext/* | */packages/term/*) ;;
+	*/apps/desktop/ext/* | */packages/term/* | */apps/server/*) ;;
 	*) exit 0 ;;
 	esac
 

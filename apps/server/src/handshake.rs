@@ -1,0 +1,139 @@
+//! 接続の最初のhelloを確かめ、welcomeかrejectを返す。メッセージの形の正本は
+//! packages/protocol/src/control.ts
+
+use serde_json::{Value, json};
+
+/// packages/protocol/src/control.tsの`PROTOCOL_VERSION`と揃える
+pub const PROTOCOL_VERSION: u64 = 1;
+
+/// helloへの答えに載せるサーバーの情報
+#[derive(Debug, Clone)]
+pub struct ServerInfo {
+    /// libghostty-vtの版
+    pub vt: String,
+    /// サーバーの版
+    pub server: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Answer {
+    /// 繋ぐ。`client`はログに出すクライアントの名前
+    Welcome { message: Value, client: String },
+    /// 答えを送ったら切る
+    Reject(Value),
+}
+
+fn reject(info: &ServerInfo, reason: &str, message: String) -> Answer {
+    Answer::Reject(json!({
+        "type": "reject",
+        "reason": reason,
+        "message": message,
+        "protocol": PROTOCOL_VERSION,
+        "vt": info.vt,
+        "server": info.server,
+    }))
+}
+
+/// 制御チャネルで最初に届いたペイロードへの答え
+pub fn answer(payload: &[u8], info: &ServerInfo) -> Answer {
+    let hello: Value = match serde_json::from_slice(payload) {
+        Ok(v) => v,
+        Err(e) => return reject(info, "handshake", format!("hello is not JSON: {e}")),
+    };
+    if hello["type"] != "hello" {
+        return reject(info, "handshake", "the first message must be hello".into());
+    }
+    let Some(protocol) = hello["protocol"].as_u64() else {
+        return reject(info, "handshake", "hello lacks protocol".into());
+    };
+    if protocol != PROTOCOL_VERSION {
+        return reject(
+            info,
+            "protocol",
+            format!("protocol {protocol} is not supported (server speaks {PROTOCOL_VERSION})"),
+        );
+    }
+    // 端末の複製を持たないクライアント（CLIなど）はnullを送り、版を合わせなくてよい
+    match &hello["vt"] {
+        Value::Null => {}
+        Value::String(vt) if *vt == info.vt => {}
+        Value::String(vt) => {
+            return reject(
+                info,
+                "vt",
+                format!("libghostty-vt {vt} differs from the server's {}", info.vt),
+            );
+        }
+        _ => {
+            return reject(
+                info,
+                "handshake",
+                "hello.vt must be a string or null".into(),
+            );
+        }
+    }
+    Answer::Welcome {
+        message: json!({
+            "type": "welcome",
+            "protocol": PROTOCOL_VERSION,
+            "vt": info.vt,
+            "server": info.server,
+        }),
+        client: hello["client"].as_str().unwrap_or("unknown").to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn info() -> ServerInfo {
+        ServerInfo {
+            vt: "1.3.0".into(),
+            server: "0.1.0".into(),
+        }
+    }
+
+    fn reason(answer: Answer) -> String {
+        match answer {
+            Answer::Reject(v) => v["reason"].as_str().unwrap().to_owned(),
+            Answer::Welcome { .. } => panic!("expected reject"),
+        }
+    }
+
+    #[test]
+    fn welcomes_matching_versions() {
+        let hello = br#"{"type":"hello","protocol":1,"vt":"1.3.0","client":"gui"}"#;
+        let Answer::Welcome { message, client } = answer(hello, &info()) else {
+            panic!("expected welcome");
+        };
+        assert_eq!(client, "gui");
+        assert_eq!(message["type"], "welcome");
+        assert_eq!(message["vt"], "1.3.0");
+    }
+
+    #[test]
+    fn welcomes_client_without_replica() {
+        let hello = br#"{"type":"hello","protocol":1,"vt":null,"client":"niwa"}"#;
+        assert!(matches!(answer(hello, &info()), Answer::Welcome { .. }));
+    }
+
+    #[test]
+    fn rejects_other_protocol() {
+        let hello = br#"{"type":"hello","protocol":2,"vt":null,"client":"niwa"}"#;
+        assert_eq!(reason(answer(hello, &info())), "protocol");
+    }
+
+    #[test]
+    fn rejects_other_vt() {
+        let hello = br#"{"type":"hello","protocol":1,"vt":"1.2.0","client":"gui"}"#;
+        assert_eq!(reason(answer(hello, &info())), "vt");
+    }
+
+    #[test]
+    fn rejects_non_hello() {
+        assert_eq!(reason(answer(b"{", &info())), "handshake");
+        let call = br#"{"type":"call","id":1,"method":"ping"}"#;
+        assert_eq!(reason(answer(call, &info())), "handshake");
+    }
+}

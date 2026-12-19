@@ -1,10 +1,16 @@
 {
-	// packages/core/がBun・Node・DOMのAPIに触れていないことを型で確かめる設定（`bun run lint`が使う）
+	// packages/core/・packages/protocol/・サーバーのJS（apps/server/js/）がBun・Node・DOMのAPIに
+	// 触れていないことを型で確かめる設定（`bun run lint`が使う）。どれもBunの外（nsh・サーバーのQuickJS・スマホ）で動く
 	"extends": "./tsconfig.json",
 	"compilerOptions": {
 		"lib": ["ESNext"],
 		"types": []
 	},
-	"include": ["packages/core/**/*", "tsconfig.core.d.ts"],
-	"exclude": ["packages/core/**/*.test.ts", "packages/core/testing.ts"]
+	"include": [
+		"packages/core/**/*",
+		"packages/protocol/src/**/*",
+		"apps/server/js/**/*",
+		"tsconfig.core.d.ts"
+	],
+	"exclude": ["**/*.test.ts", "packages/core/testing.ts"]
 }

@@ -1,0 +1,25 @@
+[package]
+name = "niwaterm-server"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Rust拡張・packages/termと同じく、workspaceにまとめず単独でビルドする
+[workspace]
+
+[[bin]]
+name = "niwaterm-server"
+path = "src/main.rs"
+
+# packages/term・GUIのRust拡張と同じ版に揃える
+[dependencies]
+# PTY・libghostty-vt・端末セッションの芯
+niwaterm-term = { path = "../../packages/term" }
+serde_json = "1"
+# GUIのRust拡張（設定VM）と同じQuickJS。設定VMをサーバーでも使うため揃えておく
+rquickjs = { package = "quickjs-jit", version = "=0.15.1", default-features = false, features = [
+  "std",
+] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Networking_WinSock"] }
