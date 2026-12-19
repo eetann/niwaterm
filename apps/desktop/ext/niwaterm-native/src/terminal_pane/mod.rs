@@ -176,17 +176,17 @@ impl Dims {
 impl Session {
     /// ビューポート上のセル単位の位置（小数）を、画面内に収めた履歴座標にする
     fn history_pos(&self, (col, row): (f32, f32)) -> Pos {
-        let (cols, rows) = self.term.size();
-        let h = self.term.history();
+        let (cols, rows) = self.core.term.size();
+        let h = self.core.term.history();
         let x = (col.max(0.0) as u16).min(cols.saturating_sub(1));
         let y = (row.max(0.0) as u64).min(u64::from(rows).saturating_sub(1));
         (x, h.offset + y)
     }
 
     fn expand(&mut self, unit: Unit, at: Pos) -> (Pos, Pos) {
-        let offset = self.term.history().offset;
-        let cols = self.term.size().0;
-        let frame = self.term.frame();
+        let offset = self.core.term.history().offset;
+        let cols = self.core.term.size().0;
+        let frame = self.core.term.frame();
         let line =
             at.1.checked_sub(offset)
                 .and_then(|y| frame.lines.get(y as usize));
@@ -195,8 +195,8 @@ impl Session {
 
     fn anchors(&self, (start, end): (Pos, Pos)) -> Option<(vt::Anchor, vt::Anchor)> {
         Some((
-            self.term.anchor(start.0, start.1)?,
-            self.term.anchor(end.0, end.1)?,
+            self.core.term.anchor(start.0, start.1)?,
+            self.core.term.anchor(end.0, end.1)?,
         ))
     }
 
@@ -229,8 +229,8 @@ impl Session {
         };
         let (unit, rectangle) = (drag.unit, drag.rectangle);
         let origin = (
-            self.term.anchor_position(&drag.origin.0),
-            self.term.anchor_position(&drag.origin.1),
+            self.core.term.anchor_position(&drag.origin.0),
+            self.core.term.anchor_position(&drag.origin.1),
         );
         let (Some(o0), Some(o1)) = origin else {
             self.drag = None;
@@ -261,7 +261,7 @@ impl Session {
     /// コピーモードのカーソルのビューポート上の位置。画面の外ならNone
     fn copy_cursor_on_screen(&self) -> Option<(u16, u16)> {
         let (x, y) = self.copy_cursor?;
-        let h = self.term.history();
+        let h = self.core.term.history();
         let row = y.checked_sub(h.offset)?;
         (row < h.len).then_some((x, row as u16))
     }
@@ -271,18 +271,18 @@ impl Session {
             start,
             end,
             rectangle,
-            alternate: self.term.alternate_screen(),
+            alternate: self.core.term.alternate_screen(),
         });
     }
 
     /// 選択範囲の今の位置（履歴座標）と、矩形か。端の行が消えていたら選択も消えたものとする
     fn selection_span(&self) -> Option<((Pos, Pos), bool)> {
         let s = self.selection.as_ref()?;
-        if s.alternate != self.term.alternate_screen() {
+        if s.alternate != self.core.term.alternate_screen() {
             return None;
         }
-        let start = self.term.anchor_position(&s.start)?;
-        let end = self.term.anchor_position(&s.end)?;
+        let start = self.core.term.anchor_position(&s.start)?;
+        let end = self.core.term.anchor_position(&s.end)?;
         Some(((start, end), s.rectangle))
     }
 
@@ -299,24 +299,24 @@ impl Session {
             unwrap: true,
             trim: true,
         };
-        self.term.text_range(start, end, options)
+        self.core.term.text_range(start, end, options)
     }
 
     /// カーソルのビューポート上の位置（桁, 行）。スクロールして画面の外にあるときは負や画面の高さ以上になる
     fn caret(&self) -> (u16, i64) {
-        let (x, y) = self.term.cursor_position();
-        let h = self.term.history();
-        let active_top = h.total.saturating_sub(u64::from(self.term.size().1));
+        let (x, y) = self.core.term.cursor_position();
+        let h = self.core.term.history();
+        let active_top = h.total.saturating_sub(u64::from(self.core.term.size().1));
         (x, active_top as i64 + i64::from(y) - h.offset as i64)
     }
 
     /// ビューポートの行ごとの、選ばれている桁の範囲
     fn selected_columns(&self) -> Vec<Option<(u16, u16)>> {
-        let (cols, rows) = self.term.size();
+        let (cols, rows) = self.core.term.size();
         let Some((span, rectangle)) = self.selection_span() else {
             return Vec::new();
         };
-        let offset = self.term.history().offset;
+        let offset = self.core.term.history().offset;
         (0..u64::from(rows))
             .map(|y| selection::columns_on_row(span, rectangle, offset + y, cols))
             .collect()
@@ -327,8 +327,8 @@ impl Session {
         if self.copy_matches.is_empty() {
             return Vec::new();
         }
-        let (cols, rows) = self.term.size();
-        let offset = self.term.history().offset;
+        let (cols, rows) = self.core.term.size();
+        let offset = self.core.term.history().offset;
         (0..u64::from(rows))
             .map(|y| {
                 self.copy_matches
@@ -342,7 +342,7 @@ impl Session {
     /// ビューポートに掛かるKitty graphicsの配置を読み、新しい画像はdata URIにして持っておく
     fn update_images(&mut self) -> Vec<vt::KittyPlacement> {
         let cache = &self.images;
-        let (placements, new) = self.term.kitty_graphics(&|k| cache.contains_key(&k));
+        let (placements, new) = self.core.term.kitty_graphics(&|k| cache.contains_key(&k));
         for img in new {
             if let Some(uri) = image_uri(&img) {
                 self.images.insert(img.key, uri);
@@ -355,7 +355,7 @@ impl Session {
 
     /// ビューポート上のセルにあるOSC 8のリンク先と、同じリンク先が続く範囲の文字
     fn link_at(&mut self, (col, row): (u16, u16)) -> Option<(String, String)> {
-        let frame = self.term.frame();
+        let frame = self.core.term.frame();
         let line = frame.lines.get(usize::from(row))?;
         let col = usize::from(col);
         let uri = line.cells.get(col)?.hyperlink.clone()?;
@@ -371,7 +371,7 @@ impl Session {
 
     /// ビューポートの行の、桁ごとの文字。平文のリンクをアプリ側で探すのに渡す
     fn line_cells(&mut self, row: u16) -> Vec<String> {
-        let frame = self.term.frame();
+        let frame = self.core.term.frame();
         frame
             .lines
             .get(usize::from(row))
@@ -605,8 +605,8 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                             return;
                         }
                         let scrolled = session.borrow_mut().as_mut().is_some_and(|s| {
-                            let data = bytes.encode(s.term.dec_mode(1));
-                            s.type_in(data.as_bytes())
+                            let data = bytes.encode(s.core.term.dec_mode(1));
+                            s.core.type_in(data.as_bytes())
                         });
                         if scrolled {
                             rev.update(|r| *r += 1);
@@ -642,7 +642,7 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
             let focused = focused.get();
             match session.borrow_mut().as_mut() {
                 Some(s) => {
-                    let scrolled = !s.term.viewport_pinned();
+                    let scrolled = !s.core.term.viewport_pinned();
                     if last_scrolled.replace(Some(scrolled)) != Some(scrolled) {
                         cx.emit(TerminalPaneEvent::ScrollChange(scrolled));
                     }
@@ -692,16 +692,16 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                         link,
                     };
                     let p = paint::draw(
-                        s.term.frame(),
+                        s.core.term.frame(),
                         &marks,
                         &composition,
                         &images,
                         focused,
                         &metrics,
                     );
-                    match scrollbar::thumb(s.term.history(), h) {
+                    match scrollbar::thumb(s.core.term.history(), h) {
                         Some((top, height)) => {
-                            let fg = s.term.frame().foreground;
+                            let fg = s.core.term.frame().foreground;
                             paint::scrollbar(
                                 p,
                                 fg,
@@ -737,7 +737,7 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                        at: Point<Points>,
                        pressed: bool| {
         let (col, row) = cell_at(at);
-        let bytes = s.term.encode_mouse(&vt::MouseInput {
+        let bytes = s.core.term.encode_mouse(&vt::MouseInput {
             action,
             button,
             mods,
@@ -745,7 +745,7 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
             row,
             any_button_pressed: pressed,
         });
-        s.send_bytes(&bytes);
+        s.core.send_bytes(&bytes);
     };
 
     let on_press_down = {
@@ -792,7 +792,7 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
             // スクロールバー。つまみの外を押したら、つまみの中央をそこへ動かしてから掴む
             let (w, h) = view_size.get();
             if e.position.x.0 >= w - scrollbar::WIDTH
-                && let Some((top, height)) = scrollbar::thumb(s.term.history(), h)
+                && let Some((top, height)) = scrollbar::thumb(s.core.term.history(), h)
             {
                 let y = e.position.y.0;
                 let grab = if (top..top + height).contains(&y) {
@@ -801,13 +801,13 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                     height / 2.0
                 };
                 bar_grab.set(Some(grab));
-                let row = scrollbar::row_at(s.term.history(), h, y - grab);
-                s.term.scroll(Scroll::Row(row));
+                let row = scrollbar::row_at(s.core.term.history(), h, y - grab);
+                s.core.term.scroll(Scroll::Row(row));
                 drop(guard);
                 rev.update(|r| *r += 1);
                 return;
             }
-            if !e.modifiers.shift && s.term.mouse_tracking() {
+            if !e.modifiers.shift && s.core.term.mouse_tracking() {
                 let left = vt::MouseButton::Left;
                 dragging.set(Some(left));
                 let mods = mouse::mods(&e.modifiers);
@@ -859,7 +859,7 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                     auto_scroll.set(None);
                     return;
                 }
-                s.term.scroll(Scroll::Delta(lines as isize));
+                s.core.term.scroll(Scroll::Delta(lines as isize));
                 s.extend_selection(cell_at(at));
                 drop(guard);
                 rev.update(|r| *r += 1);
@@ -884,8 +884,8 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
             if let Some(grab) = bar_grab.get() {
                 if e.pressed_button == Some(MouseButton::Left) {
                     let (_, h) = view_size.get();
-                    let row = scrollbar::row_at(s.term.history(), h, e.position.y.0 - grab);
-                    s.term.scroll(Scroll::Row(row));
+                    let row = scrollbar::row_at(s.core.term.history(), h, e.position.y.0 - grab);
+                    s.core.term.scroll(Scroll::Row(row));
                     drop(guard);
                     rev.update(|r| *r += 1);
                     return;
@@ -929,7 +929,7 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                     auto_scroll_lines(e.position.y.0, h, lh).map(|lines| (lines, e.position)),
                 );
                 rev.update(|r| *r += 1);
-            } else if !e.modifiers.shift && s.term.dec_mode(1003) {
+            } else if !e.modifiers.shift && s.core.term.dec_mode(1003) {
                 // ボタンを押していない間の移動を求めるのはDEC 1003だけ
                 report(s, motion, None, mods, e.position, false);
             }
@@ -984,7 +984,7 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                 }
                 return;
             }
-            if e.modifiers.shift || !s.term.mouse_tracking() {
+            if e.modifiers.shift || !s.core.term.mouse_tracking() {
                 return;
             }
             // nshは左以外のボタンの押下を知らせないため、離したときに押下と解放をまとめて送る
@@ -1023,7 +1023,7 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                 return;
             };
             let count = lines.unsigned_abs().min(mouse::MAX_WHEEL_REPORTS as u32);
-            if !e.modifiers.shift && s.term.mouse_tracking() {
+            if !e.modifiers.shift && s.core.term.mouse_tracking() {
                 let button = if lines < 0 {
                     vt::MouseButton::WheelUp
                 } else {
@@ -1044,12 +1044,13 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
             }
             // 代替スクリーン（less・vimなど）にはスクロールバックが無いため、
             // ホイールを矢印キーとして送る（DEC 1007、既定で有効）
-            if s.term.alternate_screen() && s.term.dec_mode(1007) {
+            if s.core.term.alternate_screen() && s.core.term.dec_mode(1007) {
                 let arrow = keys::KeyBytes::Cursor(if lines < 0 { 'A' } else { 'B' });
-                s.send(&arrow.encode(s.term.dec_mode(1)).repeat(count as usize));
+                s.core
+                    .send(&arrow.encode(s.core.term.dec_mode(1)).repeat(count as usize));
                 return;
             }
-            s.term.scroll(Scroll::Delta(lines as isize));
+            s.core.term.scroll(Scroll::Delta(lines as isize));
             drop(guard);
             rev.update(|r| *r += 1);
         }
@@ -1123,7 +1124,7 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
             let scrolled = session
                 .borrow_mut()
                 .as_mut()
-                .is_some_and(|s| s.type_in(fresh.as_bytes()));
+                .is_some_and(|s| s.core.type_in(fresh.as_bytes()));
             if scrolled {
                 rev.update(|r| *r += 1);
             }
@@ -1138,8 +1139,8 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                 return;
             }
             let scrolled = session.borrow_mut().as_mut().is_some_and(|s| {
-                let bytes = s.term.encode_paste(&e.text);
-                s.type_in(&bytes)
+                let bytes = s.core.term.encode_paste(&e.text);
+                s.core.type_in(&bytes)
             });
             if scrolled {
                 rev.update(|r| *r += 1);
@@ -1172,7 +1173,7 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                             return Cursor::Pointer;
                         }
                     }
-                    mouse::cursor(s.term.mouse_shape())
+                    mouse::cursor(s.core.term.mouse_shape())
                 }
             })
             .on_wheel(on_wheel)

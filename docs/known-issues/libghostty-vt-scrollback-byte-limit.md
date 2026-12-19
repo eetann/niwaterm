@@ -32,7 +32,7 @@ libghostty-vtのスクロールバック上限は**行数とバイト数の2本�
 
 ## 対処
 
-行数だけで上限を決めるなら、バイト数上限をNULLポインタで解除する（Rust拡張の`apps/desktop/ext/niwaterm-native/src/vt/mod.rs`が
+行数だけで上限を決めるなら、バイト数上限をNULLポインタで解除する（`packages/term/src/vt/mod.rs`が
 ターミナルを作るときにこれをやっている）。
 
 ```rust

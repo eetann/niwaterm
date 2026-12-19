@@ -132,17 +132,17 @@ WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
 powershell.exe -NoProfile -Command "\$root = \$env:USERPROFILE + '\niwaterm-worktrees\\$WORKTREE_NAME\apps\desktop\\'; \$procs = Get-CimInstance Win32_Process; \$ours = @(\$procs | Where-Object { \$_.ExecutablePath -and \$_.ExecutablePath.StartsWith(\$root, [StringComparison]::OrdinalIgnoreCase) }); \$nsh = @(\$procs | Where-Object { \$_.Name -eq 'nsh.exe' -and \$_.CommandLine -match '--port $PORT(\s|\$)' }); (\$ours + \$nsh) | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue; Write-Output ('stopped ' + \$_.ProcessId + ' ' + \$_.Name) }"
 '''
 
-# ext/のCargo.lockはWindows側のcargoが作り直すが、win:syncはWSL→Windowsの一方向で、
+# ext/・packages/termのCargo.lockはWindows側のcargoが作り直すが、win:syncはWSL→Windowsの一方向で、
 # 次の同期で古いlockに戻してしまう。cargoを走らせるタスクの後で取り戻す
 [tasks."win:pull-lock"]
 hide = true
-description = "Windows側で更新されたapps/desktop/ext/*/Cargo.lockをWSL側へ取り戻す"
+description = "Windows側で更新されたapps/desktop/ext/*/Cargo.lock・packages/term/Cargo.lockをWSL側へ取り戻す"
 run = '''
 WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
-SRC="$NIWATERM_WIN_WORKTREES_ROOT/$WORKTREE_NAME/apps/desktop/ext"
-for lock in "$SRC"/*/Cargo.lock; do
+for manifest in apps/desktop/ext/*/Cargo.toml packages/term/Cargo.toml; do
+  DEST="$(dirname "$manifest")/Cargo.lock"
+  lock="$NIWATERM_WIN_WORKTREES_ROOT/$WORKTREE_NAME/$DEST"
   [ -f "$lock" ] || continue
-  DEST="apps/desktop/ext/$(basename "$(dirname "$lock")")/Cargo.lock"
   if ! cmp -s "$lock" "$DEST"; then
     # DrvFs上のファイルは全て777に見えるため、権限は持ち帰らない
     cp --no-preserve=mode "$lock" "$DEST"
@@ -175,24 +175,26 @@ echo "型定義を取り戻しました: $SRC -> apps/desktop/.nsh/"
 # Windows（macOSならローカル）のcargoで回す。Claudeは.rsを編集した応答の終わりにStop hook
 # （.claude/hooks/stop-rust-lint.sh）からこのタスクを呼ぶ
 [tasks."lint:rust"]
-description = "Rust拡張（apps/desktop/ext/）をcargo fmt --check・cargo clippyで検査する（WSLならWindows実機へ同期してWindowsのcargoでclippy）"
+description = "Rust拡張（apps/desktop/ext/）と端末の芯（packages/term）をcargo fmt --check・cargo clippyで検査する（WSLならWindows実機へ同期してWindowsのcargoでclippy）"
 run = '''
 set -e
-for manifest in apps/desktop/ext/*/Cargo.toml; do
+# Rustのクレート。nshが単独でビルドするのでworkspaceにまとめず、1つずつ検査する
+MANIFESTS="$(ls apps/desktop/ext/*/Cargo.toml) packages/term/Cargo.toml"
+for manifest in $MANIFESTS; do
   cargo fmt --check --manifest-path "$manifest"
 done
 if grep -qi microsoft /proc/version 2>/dev/null; then
   mise run win:sync >/dev/null
   WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
   STATUS=0
-  for manifest in apps/desktop/ext/*/Cargo.toml; do
-    CRATE=$(basename "$(dirname "$manifest")")
-    powershell.exe -NoProfile -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME\apps\desktop\ext\\$CRATE; cmd /c 'cargo clippy --all-targets --color never -- -D warnings 2>&1'; exit \$LASTEXITCODE" || STATUS=$?
+  for manifest in $MANIFESTS; do
+    DIR=$(dirname "$manifest" | tr / '\\')
+    powershell.exe -NoProfile -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME\\$DIR; cmd /c 'cargo clippy --all-targets --color never -- -D warnings 2>&1'; exit \$LASTEXITCODE" || STATUS=$?
   done
   mise run win:pull-lock
   exit "$STATUS"
 else
-  for manifest in apps/desktop/ext/*/Cargo.toml; do
+  for manifest in $MANIFESTS; do
     cargo clippy --all-targets --manifest-path "$manifest" -- -D warnings
   done
 fi
@@ -260,6 +262,7 @@ fi
 '''
 
 # nsh testはapps/desktopのTSXのテスト（ヘッドレス）に加えて、ext/のクレートのcargo testも流す。
+# ext/からパスで参照するpackages/termのcargo testは別に流す。
 # E2Eはビルドしない決まり（docs/build/e2e-testing.md）なので、mise run packageで作ったwipのパッケージを使う
 [tasks.test]
 description = "テストをまとめて流す（bun test・nsh test〈cargo test込み〉・wipのパッケージへのE2E）"
@@ -277,6 +280,7 @@ if grep -qi microsoft /proc/version 2>/dev/null; then
   STATUS=0
   # 標準入力はNULにする。閉じない入力（エージェントのシェルなど）を継ぐと、テストの実行ファイルが入力を待って止まる
   powershell.exe -NoProfile -Command "$PS_PREFIX\apps\desktop; \$env:NIWATERM_APP_NAME='niwaterm-wip'; cmd /c 'nsh test 2>&1 < NUL'; exit \$LASTEXITCODE" || STATUS=$?
+  powershell.exe -NoProfile -Command "$PS_PREFIX\packages\term; cmd /c 'cargo test --color never 2>&1 < NUL'; exit \$LASTEXITCODE" || STATUS=$?
   mise run win:pull-lock
   mise run win:pull-types
   [ "$STATUS" = 0 ] || exit "$STATUS"
@@ -285,6 +289,7 @@ if grep -qi microsoft /proc/version 2>/dev/null; then
   fi
 else
   (cd apps/desktop && NIWATERM_APP_NAME=niwaterm-wip nsh test)
+  cargo test --manifest-path packages/term/Cargo.toml
   if [ "${usage_no_e2e:-false}" != "true" ]; then
     bun e2e/run.ts ${usage_filter:-}
   fi

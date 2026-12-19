@@ -8,13 +8,13 @@ mod foreground;
 mod ipc_server;
 mod keyboard_layout;
 mod paths;
-pub mod pty;
 mod session;
 mod shell_run;
 mod state_file;
 mod terminal_pane;
-pub mod vt;
 
+// 端末の芯は`packages/term`のクレート。`crate::pty`・`crate::vt`で引けるようにしておく
+pub use niwaterm_term::{pty, vt};
 use nsh_core::prelude::*;
 
 #[native_module("niwaterm-native")]

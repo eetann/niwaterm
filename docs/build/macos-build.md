@@ -75,7 +75,7 @@ ghosttyソースの場所解決・ビルド・ビルド後のコード署名ま�
 
 ```
 vendor/libghostty/lib/libghostty-vt.dylib   ← 実行時に必要
-vendor/libghostty/include/                  ← ヘッダ（Rust拡張のvt/ffi.rsと突き合わせる）
+vendor/libghostty/include/                  ← ヘッダ（packages/term/src/vt/ffi.rsと突き合わせる）
 ```
 
 ## 3. 起動する
@@ -90,7 +90,7 @@ wip/dailyの棲み分けとパッケージの作り方は[アプリのビルド�
 
 ## vendorの更新が必要かどうかの見分け方
 
-Rust拡張の`vt/ffi.rs`がlibghostty-vtの新しいAPIに追随するコミットの後、
+`packages/term/src/vt/ffi.rs`がlibghostty-vtの新しいAPIに追随するコミットの後、
 **手元の `vendor/libghostty` を再生成し忘れる**とコードとdylibのAPIがズレる。
 実行時に読み込むので型チェックが効かず、存在しないシンボルを要求すると起動時に落ち、
 構造体・enumの値がズレていると不正な値になって初めて気づく、という事故が起きやすい。

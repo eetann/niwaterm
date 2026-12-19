@@ -17,9 +17,10 @@ apps/desktop/               アプリ（nsh.jsonのあるディレクトリが�
 ├── nsh.json
 ├── App.tsx                 TSXのエントリ（QuickJSで動く）
 ├── App.test.tsx            nsh testのテスト
-└── ext/niwaterm-native/    Rust拡張（nshm）。PTY・libghostty-vt・IPCサーバーなどネイティブの処理はここ
+└── ext/niwaterm-native/    Rust拡張（nshm）。端末の描画・IPCサーバーなどネイティブの処理はここ
 src/core/                   アプリの実装に依存しないロジック（Workspace・Board・Tile・Tabのモデル、設定の解決など）
 packages/                   Bunで動くCLI・設定の型。TSXからもworkspaceのパッケージとしてimportできる
+packages/term/              PTY・libghostty-vt・端末セッションの芯（Rustのクレート、nshに依存しない）。Rust拡張がパスで参照する
 ```
 
 - TSXから共有のロジックを使うときは、workspaceのパッケージ（`@niwaterm/config`など）として名前でimportする。nshのbundlerはimport元から上へ`node_modules`を探すので、ルートの`node_modules`にあるworkspaceのリンクを辿れる
@@ -62,12 +63,12 @@ curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.9.0 sh
 | `mise run start` | 開発モード（`nsh run`）で起動する。TSXの変更はホットリロード、Rustの変更は再ビルドして再起動。WSLからはWindows側でバックグラウンド起動し、ログは`/tmp/niwaterm-nsh-<wip/daily>.log` |
 | `mise run stop` | Windowsで起動中のアプリを止める（このワークツリーのものだけ）。macOSは`start`をCtrl+Cで止める |
 | `mise run package` | リリースパッケージを作る。出力は`apps/desktop/.nsh/out/`（Windowsは`<アプリ名>\<アプリ名>.exe`、macOSは`<アプリ名>.app`）。Windowsでは起動中のまま流してよい（下の「起動中のパッケージを入れ替える」） |
-| `mise run test [ファイル名の一部]` | `bun test`・`nsh test`・wipのパッケージへのE2Eをまとめて流す |
+| `mise run test [ファイル名の一部]` | `bun test`・`nsh test`・`packages/term`の`cargo test`・wipのパッケージへのE2Eをまとめて流す |
 | `mise run test --no-e2e` | E2Eを飛ばす |
-| `mise run lint:rust` | Rust拡張を`cargo fmt --check`・`cargo clippy -D warnings`で検査する。clippyはWSLならWindows側のcargoで回す |
+| `mise run lint:rust` | Rust拡張と`packages/term`を`cargo fmt --check`・`cargo clippy -D warnings`で検査する。clippyはWSLならWindows側のcargoで回す |
 | `mise run win:pull-types` | Windows側のnshが生成したTSXの型定義（`apps/desktop/.nsh/tsconfig.json`・`types/`）をWSL側へ取り戻す。`test`・`package`の最後でも呼ぶ |
 
-- `nsh test`は`App.test.tsx`などのTSXのテスト（ヘッドレス）に加えて、`ext/`のクレートの`cargo test`も流す。Rustだけ回したいときは`apps/desktop/ext/niwaterm-native/`で`cargo test`
+- `nsh test`は`App.test.tsx`などのTSXのテスト（ヘッドレス）に加えて、`ext/`のクレートの`cargo test`も流す。`packages/term`は`ext/`からパスで参照するだけなので、`nsh test`では流れない（`mise run test`が別に流す）。Rustだけ回したいときは`apps/desktop/ext/niwaterm-native/`・`packages/term/`で`cargo test`
 - macOSの`.app`の実行ファイル名は、nshがアプリ名から記号を落としたもの（`niwaterm-wip.app/Contents/MacOS/niwatermwip`）。E2EのハーネスはInfo.plistの`CFBundleExecutable`から引く
 - macOSの`package`は、nshが署名した後の`.app`へlibghostty-vtと`niwaterm-config/`を足すので、最後にアドホック署名を掛け直す（掛け直さないと`codesign --verify`が落ちる）
 - E2Eはビルドしない決まり（[E2Eテスト](./e2e-testing.md)）なので、先に`mise run package`でwipのパッケージを作っておく
@@ -81,7 +82,7 @@ curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.9.0 sh
 
 ## WindowsのConPTY
 
-Windowsでは新しいConPTY（`conpty.dll`＋`OpenConsole.exe`）を同梱して使う（[ADR 0009](../adr/0009-bundle-new-conpty-via-relay-process-on-windows.md)）。Rust拡張（`ext/niwaterm-native/src/pty/`）が`conpty.dll`を直接読み込むので、ADR 0009の中継exeは使わない。
+Windowsでは新しいConPTY（`conpty.dll`＋`OpenConsole.exe`）を同梱して使う（[ADR 0009](../adr/0009-bundle-new-conpty-via-relay-process-on-windows.md)）。PTY（`packages/term/src/pty/`）が`conpty.dll`を直接読み込むので、ADR 0009の中継exeは使わない。
 
 - 探す場所は、実行ファイルと同じフォルダ → （debugビルドのみ）リポジトリの`vendor/libghostty/bin/`の順。`nsh run`と`cargo test`は後者を使うので、先に`mise run fetch:conpty`で取得しておく
 - `mise run package`は、パッケージの実行ファイルの隣へ2つをコピーする。インストーラ（`.iss`）はそのフォルダを丸ごと拾うが、nshが作る`.zip`には入らない
@@ -89,7 +90,7 @@ Windowsでは新しいConPTY（`conpty.dll`＋`OpenConsole.exe`）を同梱し�
 
 ## libghostty-vt
 
-ターミナルエミュレータ（`ext/niwaterm-native/src/vt/`）は、`vendor/libghostty/`のlibghostty-vt（`mise.toml`の`[vars]`の版）を使う。`libghostty-rs`のようなクレートは使わず、使う関数だけをヘッダから`vt/ffi.rs`へ書き写している。vendorを上げたら、`ffi.rs`の構造体・enumの値をヘッダと突き合わせる。
+ターミナルエミュレータ（`packages/term/src/vt/`）は、`vendor/libghostty/`のlibghostty-vt（`mise.toml`の`[vars]`の版）を使う。`libghostty-rs`のようなクレートは使わず、使う関数だけをヘッダから`vt/ffi.rs`へ書き写している。vendorを上げたら、`ffi.rs`の構造体・enumの値をヘッダと突き合わせる。
 
 - リンクはせず、実行時に読み込む。探す場所は、実行ファイルの隣（macOSは`.app`の`Contents/Frameworks/`も） → （debugビルドのみ）リポジトリの`vendor/libghostty/bin/`（Windows）・`lib/`（macOS）の順。`nsh run`と`cargo test`は後者を使うので、先に`mise run build:vendor:win`・`build:vendor:mac`でビルドしておく
 - `mise run package`は、パッケージへ`ghostty-vt.dll`（macOSは`libghostty-vt.dylib`）をコピーする
@@ -179,4 +180,4 @@ Windowsでは起動中のexe・DLLを上書きも削除もできないが、名�
 - **一時ウィンドウ（`window new`）の中身は、OSのウィンドウが出てから描く**。nshは開く途中で中身をメインウィンドウの大きさで一度並べるので、先に描くとターミナルがその大きさでPTYを起動・リサイズしてしまう（macOSで起きる）。`App.tsx`は`WindowRef.state()`が埋まるまで`BoardView`を出さない
 - **Windowsでは起動中のexeがロックされる**。`start`で起動したままRustを直すと（`lint:rust`・`cargo test`の同期でも）、`nsh run`が作り直そうとして書き込めずに失敗し、画面が真っ白になる。`mise run stop` → `start`で戻る。`package`は起動中のまま流してよい（「起動中のパッケージを入れ替える」）
 - **`win:sync`は`target/`・`.nsh/`を同期から外している**。Windows側のビルド成果物なので、`rsync --delete`で消すと毎回nshとRustの全体を再ビルドすることになる（初回は数分かかる）
-- **`ext/`の`Cargo.lock`はWindows側で書き換わる**。`win:sync`はWSL→Windowsの一方向なので、`test`・`package`・`lint:rust`の最後にWindows側のlockをWSL側へ取り戻している（`win:pull-lock`）。`start`だけで依存を変えたときは`mise run win:pull-lock`を手で叩く。なお、このlockが固定するのはクレート単体のビルド（`cargo test`）の依存で、アプリ本体はnshが`.nsh/rust/`に生成するワークスペースのlockで別に解決される
+- **`ext/`・`packages/term/`の`Cargo.lock`はWindows側で書き換わる**。`win:sync`はWSL→Windowsの一方向なので、`test`・`package`・`lint:rust`の最後にWindows側のlockをWSL側へ取り戻している（`win:pull-lock`）。`start`だけで依存を変えたときは`mise run win:pull-lock`を手で叩く。なお、このlockが固定するのはクレート単体のビルド（`cargo test`）の依存で、アプリ本体はnshが`.nsh/rust/`に生成するワークスペースのlockで別に解決される

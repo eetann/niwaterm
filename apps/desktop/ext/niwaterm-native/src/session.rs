@@ -1,5 +1,6 @@
-//! 端末セッション（PTY＋エミュレータ）。タブ1つにつき1つで、表示しているかどうかに関わらず
-//! 出力を読み続ける。
+//! 端末セッションをJS側と描画部品へ渡す層。タブ1つにつき1つで、表示しているかどうかに関わらず
+//! 出力を読み続ける。端末とPTYの芯は`niwaterm_term::Session`で、ここでは選択・コピーモードの
+//! ような描画側の状態を足す。
 //!
 //! JS側は[`TermSession`]で作って操作し（src/core/terminal-session.tsの`TerminalSession`の実体）、
 //! 描画部品の`TerminalPane`は番号（[`TermSession::id`]）で同じセッションを引いて描く。
@@ -8,14 +9,9 @@
 //! PTYの出力は読み取りスレッドからチャネルで届き、JS側が[`TermSession::pump`]で待って
 //! エミュレータへ流し込む。流し込んだら`changes`を進め、描画部品はそれを見て描き直す。
 
-use std::{
-    cell::RefCell,
-    collections::HashMap,
-    path::PathBuf,
-    rc::Rc,
-    sync::{Arc, Mutex},
-};
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
+use niwaterm_term::{SpawnOptions, pty::PtyEvent};
 use nsh_core::{JsonValue, prelude::*};
 use serde_json::json;
 use tokio::sync::{
@@ -23,20 +19,7 @@ use tokio::sync::{
     watch,
 };
 
-use crate::{
-    pty::{self, Pty, PtyCommand, PtyEvent, PtySize},
-    vt::{self, Scroll},
-};
-
-/// スクロールバックの行数の既定値
-const SCROLLBACK: u64 = 10_000;
-
-/// libghostty-vtのコールバックから受け取った出来事を、`write`の後でまとめて処理するための入れ物
-type EventQueue = Arc<Mutex<Vec<vt::Event>>>;
-
-fn take_events(queue: &EventQueue) -> Vec<vt::Event> {
-    std::mem::take(&mut *queue.lock().unwrap_or_else(|e| e.into_inner()))
-}
+use crate::vt::{self, Scroll};
 
 /// 選択範囲。両端は内容に付いて動く印なので、出力でスクロールバックが押し出されても
 /// 同じ文字を指し続ける
@@ -58,9 +41,8 @@ pub struct Drag {
 }
 
 pub struct Session {
-    pub term: vt::Terminal,
-    queue: EventQueue,
-    pty: Option<Pty>,
+    /// 端末とPTY
+    pub core: niwaterm_term::Session,
     pub selection: Option<Selected>,
     pub drag: Option<Drag>,
     /// コピーモードのカーソル（履歴座標の桁, 行）。コピーモードでなければNone
@@ -110,11 +92,11 @@ impl Session {
 
     /// エミュレータへ流し込み、出来事をJS側へ渡す形にして返す
     fn feed(&mut self, data: &[u8]) -> Vec<JsonValue> {
-        self.term.write(data);
         let mut out = Vec::new();
-        for e in take_events(&self.queue) {
+        for e in self.core.feed(data) {
             match e {
-                vt::Event::WritePty(bytes) => self.send_bytes(&bytes),
+                // 芯がPTYへ送り済み
+                vt::Event::WritePty(_) => {}
                 vt::Event::Bell => out.push(json!({ "type": "bell" })),
                 vt::Event::TitleChanged(title) => {
                     out.push(json!({ "type": "title", "title": title }))
@@ -143,117 +125,49 @@ impl Session {
         }
         out
     }
-
-    pub fn send(&self, data: &str) {
-        self.send_bytes(data.as_bytes());
-    }
-
-    pub fn send_bytes(&self, data: &[u8]) {
-        if let Some(p) = &self.pty
-            && !data.is_empty()
-        {
-            p.write(data);
-        }
-    }
-
-    /// 利用者の入力（キー・確定した文字・貼り付け）を送る。遡って見ている間なら最新の行へ戻し、
-    /// 戻したかを返す（呼び出し側が再描画する）
-    pub fn type_in(&mut self, data: &[u8]) -> bool {
-        self.send_bytes(data);
-        if data.is_empty() || self.term.viewport_pinned() {
-            return false;
-        }
-        self.term.scroll(Scroll::Bottom);
-        true
-    }
-
-    /// 桁数・行数が変わっていれば端末とPTYへ伝え、変わったかを返す
-    pub fn fit(&mut self, cols: u16, rows: u16, cell: vt::CellSize) -> bool {
-        let changed = self.term.size() != (cols, rows);
-        // セルの寸法（ピクセル単位の報告に使う）だけが変わることもあるので、端末へは必ず伝える
-        let _ = self.term.resize(cols, rows, cell);
-        if changed && let Some(p) = &self.pty {
-            let _ = p.resize(PtySize { cols, rows });
-        }
-        self.flush_replies();
-        changed
-    }
-
-    /// エミュレータが積んだPTYへの返事を送る。他の出来事は次の`feed`まで残す。
-    ///
-    /// DEC 2048（リサイズの報告）を有効にしたnvim等はSIGWINCHを見ないので、出力が来て`feed`が
-    /// 流すまで待つと、その間ずっと前の大きさのまま描き続ける
-    fn flush_replies(&self) {
-        let events = take_events(&self.queue);
-        let mut rest = Vec::new();
-        for e in events {
-            match e {
-                vt::Event::WritePty(bytes) => self.send_bytes(&bytes),
-                other => rest.push(other),
-            }
-        }
-        self.queue
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .splice(0..0, rest);
-    }
 }
 
-/// `TermSession`の起動オプション（src/core/terminal-session.tsの`PtyOptions`の一部）
-#[derive(Debug, Default)]
-struct Options {
-    shell: Option<String>,
-    /// 起動コマンドそのもの。あればshellより優先する（コマンドのワンショット実行・WSLの`--cd`はアプリ側が組む）
-    argv: Option<Vec<String>>,
-    cols: u16,
-    rows: u16,
-    cwd: Option<String>,
-    env: Vec<(String, String)>,
-    max_scrollback: Option<u64>,
-}
-
-impl Options {
-    fn parse(v: &JsonValue) -> Result<Self, String> {
-        let dim = |key: &str| {
-            v.get(key)
-                .and_then(JsonValue::as_u64)
-                .and_then(|n| u16::try_from(n).ok())
-                .filter(|n| *n > 0)
-                .ok_or_else(|| format!("{key} must be a positive integer"))
-        };
-        let string = |key: &str| {
-            v.get(key)
-                .and_then(JsonValue::as_str)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-        };
-        let env = v
-            .get("env")
-            .and_then(JsonValue::as_object)
-            .map(|m| {
-                m.iter()
-                    .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
-                    .collect()
+/// `TermSession`の起動オプション（src/core/terminal-session.tsの`PtyOptions`の一部）を読む。
+/// 起動コマンド（`argv`）があればshellより優先する（コマンドのワンショット実行・WSLの`--cd`はアプリ側が組む）。
+/// 環境変数は、タブの中から`niwa`がこのアプリへ繋ぐための変数の後ろに`env`を足す
+fn parse_options(v: &JsonValue) -> Result<SpawnOptions, String> {
+    let dim = |key: &str| {
+        v.get(key)
+            .and_then(JsonValue::as_u64)
+            .and_then(|n| u16::try_from(n).ok())
+            .filter(|n| *n > 0)
+            .ok_or_else(|| format!("{key} must be a positive integer"))
+    };
+    let string = |key: &str| {
+        v.get(key)
+            .and_then(JsonValue::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    let mut env = crate::ipc_server::cli_connection_env();
+    if let Some(m) = v.get("env").and_then(JsonValue::as_object) {
+        env.extend(
+            m.iter()
+                .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned()))),
+        );
+    }
+    Ok(SpawnOptions {
+        shell: string("shell"),
+        argv: v
+            .get("argv")
+            .and_then(JsonValue::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|s| s.as_str().map(str::to_owned))
+                    .collect::<Vec<_>>()
             })
-            .unwrap_or_default();
-        Ok(Self {
-            shell: string("shell"),
-            argv: v
-                .get("argv")
-                .and_then(JsonValue::as_array)
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|s| s.as_str().map(str::to_owned))
-                        .collect::<Vec<_>>()
-                })
-                .filter(|a| !a.is_empty()),
-            cols: dim("cols")?,
-            rows: dim("rows")?,
-            cwd: string("cwd"),
-            env,
-            max_scrollback: v.get("maxScrollback").and_then(JsonValue::as_u64),
-        })
-    }
+            .filter(|a| !a.is_empty()),
+        cols: dim("cols")?,
+        rows: dim("rows")?,
+        cwd: string("cwd"),
+        env,
+        max_scrollback: v.get("maxScrollback").and_then(JsonValue::as_u64),
+    })
 }
 
 /// PTYからの知らせ
@@ -287,9 +201,7 @@ impl TermSession {
         if let Some(shared) = removed
             && let Some(s) = shared.borrow_mut().take()
         {
-            if let Some(p) = &s.pty {
-                p.kill();
-            }
+            s.core.kill();
             // 描画部品は送り口が無くなったのを見て、空になったセッションを描き直す
             drop(s);
         }
@@ -306,53 +218,13 @@ impl Drop for TermSession {
 impl TermSession {
     /// `{ shell?, argv?, cols, rows, cwd?, env?, maxScrollback? }`でシェルを起動する。
     pub fn new(options: JsonValue) -> Result<Self, String> {
-        let opts = Options::parse(&options)?;
-        let queue: EventQueue = Arc::default();
-        let sink = queue.clone();
-        let scrollback = opts.max_scrollback.unwrap_or(SCROLLBACK);
-        let mut term = vt::Terminal::new(opts.cols, opts.rows, scrollback, move |e| {
-            sink.lock().unwrap_or_else(|e| e.into_inner()).push(e);
-        })?;
-        let _ = term.resize(
-            opts.cols,
-            opts.rows,
-            vt::CellSize {
-                width: 8,
-                height: 18,
-            },
-        );
-
-        let argv = opts
-            .argv
-            .unwrap_or_else(|| pty::shell_command(opts.shell.as_deref(), cfg!(windows)));
-        let mut extra = crate::ipc_server::cli_connection_env();
-        extra.extend(opts.env);
-        let env = pty::build_env(
-            std::env::vars_os(),
-            &argv,
-            "xterm-256color",
-            &extra,
-            &pty::process_env_context(),
-        );
         let (tx, rx) = unbounded_channel();
-        let pty = Pty::spawn(
-            PtyCommand {
-                argv,
-                cwd: opts.cwd.map(PathBuf::from),
-                env,
-                size: PtySize {
-                    cols: opts.cols,
-                    rows: opts.rows,
-                },
-            },
-            move |event| {
-                let _ = tx.send(match event {
-                    PtyEvent::Output(data) => Incoming::Output(data),
-                    PtyEvent::Exit(code) => Incoming::Exit(code),
-                });
-            },
-        )
-        .map_err(|e| e.to_string())?;
+        let core = niwaterm_term::Session::spawn(parse_options(&options)?, move |event| {
+            let _ = tx.send(match event {
+                PtyEvent::Output(data) => Incoming::Output(data),
+                PtyEvent::Exit(code) => Incoming::Exit(code),
+            });
+        })?;
 
         let id = NEXT_ID.with(|n| {
             let id = n.get() + 1;
@@ -361,9 +233,7 @@ impl TermSession {
         });
         let (changes, _) = watch::channel(0);
         let session = Session {
-            term,
-            queue,
-            pty: Some(pty),
+            core,
             selection: None,
             drag: None,
             copy_cursor: None,
@@ -441,7 +311,7 @@ impl TermSession {
     /// 入力としてPTYへ書く。遡って見ている間なら最新の行へ戻す。
     pub fn write(&mut self, data: String) {
         self.with(|s| {
-            if s.type_in(data.as_bytes()) {
+            if s.core.type_in(data.as_bytes()) {
                 s.touch();
             }
         });
@@ -450,8 +320,8 @@ impl TermSession {
     /// 貼り付け。ブラケットペーストが有効なら囲んで送る。
     pub fn paste(&mut self, text: String) {
         self.with(|s| {
-            let bytes = s.term.encode_paste(&text);
-            if s.type_in(&bytes) {
+            let bytes = s.core.term.encode_paste(&text);
+            if s.core.type_in(&bytes) {
                 s.touch();
             }
         });
@@ -459,7 +329,7 @@ impl TermSession {
 
     /// シェルがブラケットペーストを有効にしているか（入力を受け取れる状態の合図）。
     pub fn bracketed_paste(&self) -> bool {
-        self.with(|s| s.term.dec_mode(2004)).unwrap_or(false)
+        self.with(|s| s.core.term.dec_mode(2004)).unwrap_or(false)
     }
 
     /// 桁数・行数とセルの寸法（ピクセル）を合わせる。桁数・行数が変わったらtrue。
@@ -475,7 +345,7 @@ impl TermSession {
             height: cell_height.max(1.0) as u32,
         };
         self.with(|s| {
-            let changed = s.fit(cols, rows, cell);
+            let changed = s.core.fit(cols, rows, cell);
             if changed {
                 s.touch();
             }
@@ -487,7 +357,7 @@ impl TermSession {
     /// 桁数・行数。
     pub fn size(&self) -> Vec<f64> {
         self.with(|s| {
-            let (c, r) = s.term.size();
+            let (c, r) = s.core.term.size();
             vec![f64::from(c), f64::from(r)]
         })
         .unwrap_or_default()
@@ -495,7 +365,7 @@ impl TermSession {
 
     /// スクロールバックの行数の上限を変える。下げたら超えた分は捨てる。
     pub fn set_max_scrollback(&mut self, lines: f64) {
-        self.with(|s| s.term.set_scrollback_limit(lines.max(0.0) as u64));
+        self.with(|s| s.core.term.set_scrollback_limit(lines.max(0.0) as u64));
     }
 
     /// 既定の色（テーマ）を`{ foreground, background, cursor?, ansiColors?, selection?, searchHit? }`
@@ -514,7 +384,7 @@ impl TermSession {
         let colors = parse_colors(&colors)?;
         self.with(|s| {
             s.highlight = highlight;
-            s.term.set_default_colors(&colors);
+            s.core.term.set_default_colors(&colors);
             s.touch();
         });
         Ok(())
@@ -523,7 +393,7 @@ impl TermSession {
     /// 行数ぶん遡る（負）・進む（正）。
     pub fn scroll(&mut self, delta: f64) {
         self.with(|s| {
-            s.term.scroll(Scroll::Delta(delta as isize));
+            s.core.term.scroll(Scroll::Delta(delta as isize));
             s.touch();
         });
     }
@@ -531,7 +401,7 @@ impl TermSession {
     /// スクロールバックの先頭へ。
     pub fn scroll_to_top(&mut self) {
         self.with(|s| {
-            s.term.scroll(Scroll::Top);
+            s.core.term.scroll(Scroll::Top);
             s.touch();
         });
     }
@@ -539,21 +409,21 @@ impl TermSession {
     /// 最新の行へ。
     pub fn scroll_to_bottom(&mut self) {
         self.with(|s| {
-            s.term.scroll(Scroll::Bottom);
+            s.core.term.scroll(Scroll::Bottom);
             s.touch();
         });
     }
 
     /// 画面の文字。`lines`がnullなら見えている範囲、数なら末尾からその行数、"all"ならスクロールバックの先頭から。
     pub fn dump_text(&mut self, lines: JsonValue) -> String {
-        self.with(|s| dump_text(&mut s.term, &lines))
+        self.with(|s| dump_text(&mut s.core.term, &lines))
             .unwrap_or_default()
     }
 
     /// 履歴の`[総行数, ビューポートの先頭の行, ビューポートの行数]`（コピーモード用）。
     pub fn history(&self) -> Vec<f64> {
         self.with(|s| {
-            let h = s.term.history();
+            let h = s.core.term.history();
             vec![h.total as f64, h.offset as f64, h.len as f64]
         })
         .unwrap_or_else(|| vec![0.0, 0.0, 0.0])
@@ -562,9 +432,9 @@ impl TermSession {
     /// カーソルの`[桁, 履歴座標の行]`。
     pub fn cursor(&self) -> Vec<f64> {
         self.with(|s| {
-            let (x, y) = s.term.cursor_position();
-            let h = s.term.history();
-            let top = h.total.saturating_sub(u64::from(s.term.size().1));
+            let (x, y) = s.core.term.cursor_position();
+            let h = s.core.term.history();
+            let top = h.total.saturating_sub(u64::from(s.core.term.size().1));
             vec![f64::from(x), (top + u64::from(y)) as f64]
         })
         .unwrap_or_else(|| vec![0.0, 0.0])
@@ -573,7 +443,7 @@ impl TermSession {
     /// ビューポートの先頭を履歴座標の行`row`へ。
     pub fn scroll_to_row(&mut self, row: f64) {
         self.with(|s| {
-            s.term.scroll(Scroll::Row(row.max(0.0) as u64));
+            s.core.term.scroll(Scroll::Row(row.max(0.0) as u64));
             s.touch();
         });
     }
@@ -589,7 +459,7 @@ impl TermSession {
         trim: bool,
     ) -> String {
         self.with(|s| {
-            s.term.text_range(
+            s.core.term.text_range(
                 (start_x.max(0.0) as u16, start_y.max(0.0) as u64),
                 (end_x.max(0.0) as u16, end_y.max(0.0) as u64),
                 vt::RangeOptions {
@@ -611,7 +481,7 @@ impl TermSession {
         } else {
             vt::Direction::Down
         };
-        self.with(|s| s.term.find_prompt(from.max(0.0) as u64, direction))
+        self.with(|s| s.core.term.find_prompt(from.max(0.0) as u64, direction))
             .flatten()
             .map_or(
                 JsonValue::Null,
@@ -628,7 +498,7 @@ impl TermSession {
             vt::SearchScope::All
         };
         let found = self
-            .with(|s| s.term.search(&needle, scope))
+            .with(|s| s.core.term.search(&needle, scope))
             .unwrap_or_default();
         JsonValue::Array(
             found

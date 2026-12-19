@@ -72,7 +72,7 @@ fn bundled_dir_candidates() -> Vec<PathBuf> {
         dirs.push(dir);
     }
     #[cfg(debug_assertions)]
-    dirs.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../vendor/libghostty/bin"));
+    dirs.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/libghostty/bin"));
     dirs
 }
 

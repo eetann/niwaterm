@@ -12,7 +12,7 @@ flag=$(git rev-parse --path-format=absolute --git-path niwaterm-rust-dirty)
 rm -f "$flag"
 
 if ! out=$(mise run lint:rust 2>&1); then
-	echo "mise run lint:rust が失敗した（Rust拡張のclippy・rustfmt）:" >&2
+	echo "mise run lint:rust が失敗した（Rustのclippy・rustfmt）:" >&2
 	echo "$out" | tail -n 80 >&2
 	exit 2
 fi

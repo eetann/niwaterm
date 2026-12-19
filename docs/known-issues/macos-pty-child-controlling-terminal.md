@@ -46,7 +46,7 @@ niwatermのpopup（`popup open --capture-stdout`、`fzf-niwa`、`niwa.popup.run`
 
 ## 対応
 
-**PTYの子プロセスで、`exec`する前に`setsid()` + `ioctl(TIOCSCTTY)`で標準入力（＝PTYスレーブ）を制御端末に設定する**（Rust拡張の`apps/desktop/ext/niwaterm-native/src/pty/unix.rs`）。Windows（ConPTY）は仕組みが異なるので何もしない。`cargo test`の`pty_is_the_controlling_terminal`が確かめる。
+**PTYの子プロセスで、`exec`する前に`setsid()` + `ioctl(TIOCSCTTY)`で標準入力（＝PTYスレーブ）を制御端末に設定する**（`packages/term/src/pty/unix.rs`）。Windows（ConPTY）は仕組みが異なるので何もしない。`cargo test`の`pty_is_the_controlling_terminal`が確かめる。
 
 実機（macOS、`python3 -c "import pty; pty.spawn(['mise','run','start'])"`で制御端末を持たせて起動）で確認した結果:
 

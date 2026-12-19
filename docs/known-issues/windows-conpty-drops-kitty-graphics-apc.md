@@ -21,7 +21,7 @@ VTシーケンスとして組み立て直して親（niwaterm）へ流す。conh
 
 Kitty graphics protocolの画像はAPCで送られるので、niwatermのPTY
 （OS標準のConPTYを使う場合）が受け取る時点で消えている。libghostty-vtと
-niwatermの描画処理（Rust拡張の`apps/desktop/ext/niwaterm-native/src/vt/kitty.rs`）までは
+niwatermの描画処理（`packages/term/src/vt/kitty.rs`）までは
 届かないので、niwaterm側の実装では直せない。
 
 ## 確認方法

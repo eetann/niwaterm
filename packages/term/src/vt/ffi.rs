@@ -666,7 +666,7 @@ fn candidates() -> Vec<PathBuf> {
     }
     #[cfg(debug_assertions)]
     {
-        let vendor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../vendor/libghostty");
+        let vendor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/libghostty");
         // zigはWindowsだけDLL本体をbin/へ出す（lib/にはリンク用のインポートライブラリが入る）
         dirs.push(vendor.join(if cfg!(windows) { "bin" } else { "lib" }));
     }

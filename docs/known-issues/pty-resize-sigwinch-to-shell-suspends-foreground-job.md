@@ -42,6 +42,6 @@ macOSで、実物のzsh・nvim 0.12.5を`createPty`と`createGhosttyTerminal`で
 
 ## 対応
 
-PTYを子の制御端末にしておけば、winsizeの変更時にkernelがフォアグラウンドのプロセスグループへSIGWINCHを配る。Rust拡張のPTY（`apps/desktop/ext/niwaterm-native/src/pty/unix.rs`）は子を起動するときに制御端末を設定するので、リサイズではwinsizeを変えるだけで、自前ではSIGWINCHを送らない。
+PTYを子の制御端末にしておけば、winsizeの変更時にkernelがフォアグラウンドのプロセスグループへSIGWINCHを配る。PTY（`packages/term/src/pty/unix.rs`）は子を起動するときに制御端末を設定するので、リサイズではwinsizeを変えるだけで、自前ではSIGWINCHを送らない。
 
 制御端末の詳細は[macOS: 端末から起動するとPTY内のfzf等（/dev/ttyを開くプログラム）が無反応になる](./macos-pty-child-controlling-terminal.md)を参照。

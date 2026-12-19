@@ -28,7 +28,7 @@ Native Shell（nsh、TSX＋Rust拡張）+ libghostty-vt 構成（ADR 0010）。
   - 必要なツール・wip/dailyの棲み分け・dailyのパッケージの作り方・nshの上げ方: docs/build/nsh-build.md。WSLからWindows実機を使う準備: docs/build/windows-build.md
 - `mise run package` — リリースパッケージを作る（`apps/desktop/.nsh/out/`）。E2Eはこのwipのパッケージを起動する
 - `mise run test [ファイル名の一部]` — `bun test`・`nsh test`（`cargo test`込み）・E2Eをまとめて流す。`--no-e2e`でE2Eを飛ばす
-- `mise run lint:rust` — Rust拡張（apps/desktop/ext/）の`cargo fmt --check`・`cargo clippy`。Rustを編集したら流す。WSLで`apps/`の型チェックが通らないときは`mise run win:pull-types`
+- `mise run lint:rust` — Rust拡張（apps/desktop/ext/）と端末の芯（packages/term/）の`cargo fmt --check`・`cargo clippy`。Rustを編集したら流す。WSLで`apps/`の型チェックが通らないときは`mise run win:pull-types`
 - `mise run cli:link` — 現在のワークツリーのniwaterm CLIをリンクする。**`main`（daily側）なら`niwa`、それ以外（devワークツリー＝wip）なら`niwa-dev`**という別名になる
   - **wipの動作確認では必ず`niwa-dev`を使う**。`niwa`はdaily側のソースを指すため、devブランチでCLIを直しても反映されない（`bun link`はパッケージ名が同じで`niwa`を奪い合うので、別名のラッパーで棲み分けている）
   - `niwa-dev`の接続先は常にniwaterm-wip（dailyのタブ内から叩いても、注入されたdaily宛ての変数をラッパーが外す）
@@ -47,13 +47,14 @@ Native Shell（nsh、TSX＋Rust拡張）+ libghostty-vt 構成（ADR 0010）。
 ## アーキテクチャ
 
 ```
-PTY(Rust拡張) → libghostty-vt(Rust拡張・実行時に読み込む) → 画面(Rust拡張のTerminalPane) → nshのウィンドウ
+PTY(packages/term) → libghostty-vt(packages/term・実行時に読み込む) → 画面(Rust拡張のTerminalPane) → nshのウィンドウ
 キー入力: nshのキー割り当て(TSX) → Rust拡張 → PTY
 ```
 
 - src/core/ — アプリの実装（nsh・Rust拡張）・Bun・Node・DOMに依存しないロジック（Workspace・Board・Tile・Tabのモデル、設定の解決、CLIへの応答の組み立てなど）。PTY・ファイル・クリップボード・OSの種別（`platform`）などは引数で受け取る。依存が混ざると`bun run lint`が落ちる（`.oxlintrc.json`の`no-restricted-imports`と`tsconfig.core.json`）。テストは`bun:test`ではなく`src/core/testing.ts`からimportする
 - apps/desktop/ — nshのアプリ。TSX（QuickJSで動く）で画面と状態の配線を書き、src/core/を呼ぶ。テストは`nsh/test`（`nsh test`でしか動かない）
-- apps/desktop/ext/niwaterm-native/ — Rust拡張。PTY（`pty/`、WindowsはConPTY）・libghostty-vt（`vt/`、使う関数だけ`vt/ffi.rs`へ書き写す）・端末の描画（`terminal_pane/`）・設定ファイルを評価するQuickJS（`config_vm/`）・状態ファイルを扱う
+- packages/term/ — 端末の芯のRustクレート（nshに依存しない）。PTY（`pty/`、WindowsはConPTY）・libghostty-vt（`vt/`、使う関数だけ`vt/ffi.rs`へ書き写す）・PTYとエミュレータをつないだ端末セッション（`session.rs`）。選択・コピーモードのような描画側の状態は持たない（ADR 0012）
+- apps/desktop/ext/niwaterm-native/ — Rust拡張。packages/termをJS側へ渡す`TermSession`（`session.rs`）・端末の描画（`terminal_pane/`）・設定ファイルを評価するQuickJS（`config_vm/`）・状態ファイルを扱う
 - apps/desktop/ext/niwaterm-native/src/ipc_server/ — CLI(`niwa`コマンド)からの接続を受け付けるunix socket IPCサーバー（WindowsはWSL向けのTCPブリッジも）。リクエストの処理はapps/desktop/ipc/ipc-server.ts経由でsrc/core/ipc-handler.tsが持つ。ソケットパスはアプリ名(APP_VARIANT、`niwaterm-wip`/`niwaterm-daily`)別に分かれ、macOSが`~/Library/Application Support/<APP_VARIANT>/niwaterm.sock`、Windowsが`%APPDATA%\<APP_VARIANT>\niwaterm.sock`（`paths.rs`で解決）。このパス解決はpackages/cli/src/ipc-client.tsに**意図的に重複**しているので、変更時は両方揃えること
 - packages/cli（`@niwaterm/cli`） — `niwa` CLI本体（Bunで動く）。gunshiのsubCommands構成（詳細: website/src/content/docs/cli.md、CLIからも`niwa docs show cli`で参照可能。AIエージェント向け操作ガイドは.agents/skills/niwaterm-cli/SKILL.md、利用者へ配るスキルはskills/niwaterm/SKILL.md）。コマンドの命名規則は.agents/rules/cli-command-naming.md参照（コマンド追加・変更時は必読）
 - packages/config（`@niwaterm/config`） — 設定ファイル（`niwaterm.config.ts`）の型とヘルパー。設定ファイルはBunではなくRust拡張の設定専用のQuickJSで評価するので、`Bun.spawn`・`node:*`は使えない
@@ -69,5 +70,5 @@ docs/build/windows-build.md・docs/build/nsh-build.md、既知の不具合は do
 
 ## libghostty-vtのハマりどころ
 
-- libghostty-vtのAPIは未安定でシンボルが消えることがある。Rust拡張は実行時に読み込むので、存在しないシンボルを要求すると
-  起動時に落ちる。vendor更新後は`nm -D --defined-only`でエクスポートを確認し、`vt/ffi.rs`の構造体・enumの値をヘッダと突き合わせる
+- libghostty-vtのAPIは未安定でシンボルが消えることがある。packages/termは実行時に読み込むので、存在しないシンボルを要求すると
+  起動時に落ちる。vendor更新後は`nm -D --defined-only`でエクスポートを確認し、`packages/term/src/vt/ffi.rs`の構造体・enumの値をヘッダと突き合わせる

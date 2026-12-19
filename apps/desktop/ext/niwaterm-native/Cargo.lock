@@ -908,6 +908,7 @@ dependencies = [
  "base64",
  "libc",
  "log",
+ "niwaterm-term",
  "nsh-core",
  "oxc",
  "png",
@@ -916,6 +917,16 @@ dependencies = [
  "tokio",
  "unicode-width",
  "windows",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "niwaterm-term"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "libc",
+ "png",
  "windows-sys 0.61.2",
 ]
 
