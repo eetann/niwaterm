@@ -1,11 +1,9 @@
 ---
 id: MILESTONE-0018
 title: Native Shell (nsh) への移行検討
-status: planned
-hidden: false
+status: completed
+hidden: true
 ---
-
-
 Electrobun（Bunメインプロセス＋WebView）から Native Shell（https://github.com/longbridge/nsh ）へ移るかを見極める。
 
 ## 動機
