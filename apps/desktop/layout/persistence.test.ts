@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { loadPersistedState, savePersistedState, type StateFiles } from "./persistence";
+import { createStateSaver, loadPersistedState, type StateFiles } from "./persistence";
 
 function memoryFiles(
   initial: Record<string, string> = {},
@@ -22,7 +22,7 @@ test("保存していなければnone", () => {
 
 test("保存した状態を読み戻せる", () => {
   const files = memoryFiles();
-  savePersistedState(state as never, files);
+  createStateSaver(files)(state as never);
   const result = loadPersistedState(files);
   expect(result.kind).toBe("restored");
 });
@@ -39,4 +39,39 @@ test("本体が壊れていたら控えから読む", () => {
 test("どちらも読めなければunreadable", () => {
   const files = memoryFiles({ "workspaces.json": "{ broken" });
   expect(loadPersistedState(files).kind).toBe("unreadable");
+});
+
+test("同じ内容は書き直さず、変わったら書く", () => {
+  const files = memoryFiles();
+  let writes = 0;
+  const save = createStateSaver({
+    read: files.read,
+    write(name, text) {
+      writes++;
+      files.write(name, text);
+    },
+  });
+  save(state as never);
+  save({ ...state } as never);
+  expect(writes).toBe(1);
+  save({ ...state, activeWorkspaceIndex: 1 } as never);
+  expect(writes).toBe(2);
+  save(state as never);
+  expect(writes).toBe(3);
+});
+
+test("書き込みに失敗した内容は次の保存でもう一度書く", () => {
+  const files = memoryFiles();
+  let failing = true;
+  const save = createStateSaver({
+    read: files.read,
+    write(name, text) {
+      if (failing) throw new Error("disk full");
+      files.write(name, text);
+    },
+  });
+  expect(() => save(state as never)).toThrow();
+  failing = false;
+  save(state as never);
+  expect(loadPersistedState(files).kind).toBe("restored");
 });

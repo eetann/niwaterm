@@ -33,10 +33,10 @@ import { popupCaptureFiles } from "./terminal/popup-capture-files";
 import { detectShellProfiles } from "./terminal/shell-profiles";
 import { setTerminalColors } from "./terminal/session";
 import {
+  createStateSaver,
   loadPersistedState,
   PERSISTED_BACKUP_FILE,
   PERSISTED_FILE,
-  savePersistedState,
 } from "./layout/persistence";
 import { themeFromAppearance } from "./theme/app-theme";
 import { backgroundLayerOf } from "./theme/background";
@@ -192,7 +192,7 @@ function App() {
     focusedWindows.has(windowId === app.manager.mainWindowId ? "main" : windowId);
   const app = createAppState({
     restoreFrom: persisted.kind === "restored" ? persisted.state : null,
-    persist: persisted.kind === "unreadable" ? undefined : (state) => savePersistedState(state),
+    persist: persisted.kind === "unreadable" ? undefined : createStateSaver(),
     isWindowFocused: isFocused,
     popupCaptureFiles,
     configured: {

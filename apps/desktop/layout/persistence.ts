@@ -56,9 +56,19 @@ export function loadPersistedState(files: StateFiles = nativeStateFiles): LoadRe
   return { kind: "none" };
 }
 
-export function savePersistedState(
-  state: PersistedState,
+/**
+ * 状態を保存する関数を作る。直前に書いた内容と同じなら書かない。保存は端末の出力などレイアウトが
+ * 変わらない更新でも呼ばれ、そのたびに書くとディスクへの書き込みが続き、控えも本体と同じ内容になるため
+ */
+export function createStateSaver(
   files: StateFiles = nativeStateFiles,
-): void {
-  files.write(PERSISTED_FILE, JSON.stringify(state, null, 2));
+): (state: PersistedState) => void {
+  let lastWritten: string | null = null;
+  return (state) => {
+    const text = JSON.stringify(state, null, 2);
+    if (text === lastWritten) return;
+    files.write(PERSISTED_FILE, text);
+    // 書けたときだけ覚える。失敗した内容は次の保存でもう一度試す
+    lastWritten = text;
+  };
 }
