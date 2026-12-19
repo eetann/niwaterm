@@ -62,6 +62,8 @@ function board(
     worktreeMissing: options.worktreeMissing ?? false,
     phase: options.phase ?? null,
     resume: null,
+    focusedCwd: null,
+    focusedShell: null,
   };
 }
 

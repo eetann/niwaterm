@@ -19,7 +19,7 @@ function App() {
     onAllWorkspacesClosed() {},
   });
   const baseConfig = createAppConfig({
-    manager: app.manager,
+    manager: app.local,
     platform: hostPlatform(),
     configDir: "",
     packageEntry: null,

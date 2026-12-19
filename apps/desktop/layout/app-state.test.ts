@@ -17,7 +17,7 @@ test("保存した状態から、分割とタブの並びを復元する", () =>
   if (!tileId) throw new Error("タイルがありません");
   before.manager.splitTile(tileId, "vertical");
   before.manager.newTab(tileId);
-  const saved = before.manager.serializeForPersistence();
+  const saved = before.local?.serializeForPersistence();
   before.dispose();
 
   const after = createAppState({
@@ -34,7 +34,7 @@ test("保存した状態から、分割とタブの並びを復元する", () =>
 test("保存した状態を復元しても、タブの数だけ端末セッションを作る", () => {
   let created = 0;
   const before = createAppState({ createSession: fakeSession, onAllWorkspacesClosed() {} });
-  const saved = before.manager.serializeForPersistence();
+  const saved = before.local?.serializeForPersistence();
   before.dispose();
   const after = createAppState({
     createSession: () => {

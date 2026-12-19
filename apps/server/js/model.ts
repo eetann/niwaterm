@@ -14,6 +14,7 @@ import {
   resolveWorkspaceDefaultCwd,
 } from "../../../packages/core/config-resolve";
 import { createDirExistenceCache } from "../../../packages/core/dir-existence";
+import type { ModelSnapshot } from "../../../packages/core/remote-model";
 import type { HostPlatform } from "../../../packages/core/host-platform";
 import { decideResumeCommand, isBoardResumeEnabled } from "../../../packages/core/resume-command";
 import {
@@ -25,7 +26,6 @@ import {
 import type { CreateTerminalSession } from "../../../packages/core/terminal-session";
 import type { TabId } from "../../../packages/core/tile-layout";
 import { createWindowManager, type WindowId } from "../../../packages/core/window-manager";
-import type { AppRenderState } from "../../../packages/core/workspace-manager";
 
 export type WindowManager = ReturnType<typeof createWindowManager>;
 
@@ -47,10 +47,7 @@ export interface ServerModelOptions {
   onBell?(tabId: TabId): void;
 }
 
-export interface ModelSnapshot {
-  focusedWindowId: WindowId;
-  windows: Array<{ windowId: WindowId; state: AppRenderState | null }>;
-}
+export type { ModelSnapshot };
 
 export interface ModelCall {
   /** 対象のウィンドウ。省略時はidで持ち主のウィンドウへ振り分けるWindowManager */
@@ -207,7 +204,10 @@ export function createServerModel(options: ServerModelOptions): ServerModel {
         ? (target as Record<string, unknown>)[method]
         : undefined;
       if (typeof fn !== "function") throw new Error(`unknown model method: ${method}`);
-      return Reflect.apply(fn, target, args);
+      const result: unknown = Reflect.apply(fn, target, args);
+      // ベルの印を消す操作のように、描き直しを呼ばない変化もクライアントへ届ける
+      changed();
+      return result;
     },
     flush: persistNow,
   };

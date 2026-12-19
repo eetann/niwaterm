@@ -284,9 +284,11 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
       console.error(`[worktree] 削除のコマンドを組み立てられません: ${worktreePath}`);
       return;
     }
-    if (app.manager.openPopup({ ...invocation, holdOnExit: true }) === null) {
+    if (app.manager.snapshot().workspace.popup !== null) {
       console.error("[worktree] ポップアップが開いているので削除できません");
+      return;
     }
+    app.manager.openPopup({ ...invocation, holdOnExit: true });
   };
   const openRemoveWorktree = (worktreePath: string) =>
     openConfirm(

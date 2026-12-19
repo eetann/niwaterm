@@ -111,6 +111,10 @@ export interface BoardListEntry {
   phase: string | null;
   /** 実行中だったコマンドの打ち直しの手動の切り替え。nullは設定に従う */
   resume: boolean | null;
+  /** フォーカス中のタイルのアクティブなタブのカレントディレクトリ。分からなければnull */
+  focusedCwd: string | null;
+  /** フォーカス中のタイルのアクティブなタブの起動シェルコマンド。WSLのタブのパス変換の判定に使う */
+  focusedShell: string | null;
 }
 
 /**
@@ -1001,6 +1005,8 @@ export function createWorkspace(opts: WorkspaceOptions) {
         worktreePath: boardWorktreePaths.get(id) ?? null,
         phase: boardPhases.get(id) ?? null,
         resume: boardResumes.get(id) ?? null,
+        focusedCwd: board.getFocusedTabSnapshot()?.cwd ?? null,
+        focusedShell: board.getFocusedTabShell() ?? null,
       };
     });
   }

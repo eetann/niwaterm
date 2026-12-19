@@ -15,6 +15,7 @@ import type {
   WorkspaceManagerOptions,
 } from "../../../packages/core/workspace-manager";
 import { hostPlatform } from "../host-platform";
+import type { GuiWindowManager, GuiWorkspaceManager } from "./gui-manager";
 import { createNshSession, type NshTerminalRenderState } from "../terminal/session";
 
 /** 描画に要る分だけを抜き出したもの。出力のたびには変わらないので、これが変わったときだけ描き直す */
@@ -42,7 +43,14 @@ export interface LayoutView {
   activeWorkspaceId: string;
 }
 
-function toView(state: AppRenderState): LayoutView {
+/**
+ * モデルの状態から描画に要る形を作る。`sessionIdOf`はタブの描画状態から描画部品が引く端末セッションの番号を
+ * 出す（起動を待っている・複製がまだ無いならnull）
+ */
+export function toView(
+  state: AppRenderState,
+  sessionIdOf: (tab: unknown) => number | null = localSessionIdOf,
+): LayoutView {
   const board = state.workspace.board;
   const browserUrls: Record<TabId, string> = {};
   const sessionIds: Record<TabId, number | null> = {};
@@ -51,8 +59,7 @@ function toView(state: AppRenderState): LayoutView {
       browserUrls[tabId] = (tab as { url: string }).url;
       continue;
     }
-    const id = (tab as Partial<NshTerminalRenderState>).sessionId;
-    sessionIds[tabId] = typeof id === "number" ? id : null;
+    sessionIds[tabId] = sessionIdOf(tab);
   }
   return {
     layout: board?.layout ?? null,
@@ -71,6 +78,11 @@ function toView(state: AppRenderState): LayoutView {
   };
 }
 
+function localSessionIdOf(tab: unknown): number | null {
+  const id = (tab as Partial<NshTerminalRenderState>).sessionId;
+  return typeof id === "number" ? id : null;
+}
+
 export type WindowManager = ReturnType<typeof createWindowManager>;
 
 /**
@@ -78,7 +90,9 @@ export type WindowManager = ReturnType<typeof createWindowManager>;
  * idで持ち主のウィンドウへ振り分けるWindowManagerで、viewはフォーカス中のウィンドウのもの
  */
 export interface AppState {
-  manager: WorkspaceManager;
+  manager: GuiWorkspaceManager;
+  /** 手元で動かしているモデルそのもの。GUIがサーバーのクライアントのときはnull */
+  local: WorkspaceManager | null;
   view: () => LayoutView;
   /** 描き直す（ウィンドウにフォーカスが戻ったときなど、モデルの外の変化を拾う） */
   refresh(): void;
@@ -89,7 +103,12 @@ export interface AppState {
 
 /** アプリ全体の状態。ウィンドウの一覧と、ウィンドウごとの状態を持つ */
 export interface AppStates extends AppState {
-  manager: WindowManager;
+  manager: GuiWindowManager;
+  /**
+   * 手元で動かしているモデルそのもの。GUIがサーバーのクライアントのときはnull。CLIの受け口・起動時レイアウト・
+   * 設定のniwa APIのように、操作の答えを同期で受け取る部品が使う
+   */
+  local: WindowManager | null;
   /** 開いているウィンドウ。先頭がメインウィンドウ（状態を保存する方） */
   windows: () => WindowId[];
   /** ウィンドウ1枚の状態。BoardViewへ渡す */
@@ -124,7 +143,7 @@ export interface AppStateOptions {
   isWindowFocused?: (windowId: WindowId) => boolean;
 }
 
-const EMPTY_VIEW: LayoutView = {
+export const EMPTY_VIEW: LayoutView = {
   layout: null,
   focusedTileId: null,
   zoomedTileId: null,
@@ -140,7 +159,7 @@ const EMPTY_VIEW: LayoutView = {
   activeWorkspaceId: "",
 };
 
-const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+export const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 export function createAppState(options: AppStateOptions): AppStates {
   const revision = signal(0);
@@ -236,6 +255,7 @@ export function createAppState(options: AppStateOptions): AppStates {
     if (cached) return cached;
     const state: AppState = {
       manager: manager.managerOf(windowId),
+      local: manager.managerOf(windowId),
       view: () => views.get(windowId)?.() ?? EMPTY_VIEW,
       refresh: () => scheduleRefresh(windowId),
       revision,
@@ -248,6 +268,7 @@ export function createAppState(options: AppStateOptions): AppStates {
 
   return {
     manager,
+    local: manager,
     view: () => views.get(focusedWindow())?.() ?? EMPTY_VIEW,
     windows,
     forWindow,

@@ -56,7 +56,8 @@ export interface CreateNiwaApiDeps {
   runShell: (command: string, opts: ShellRunOptions) => Promise<ShellRunResult>;
   /** 現在時刻（エポックからのミリ秒） */
   now: () => number;
-  workspaceManager: WorkspaceManager;
+  /** 操作・参照するモデル。nullならモデルを触る関数は投げる（GUIがサーバーのクライアントのとき） */
+  workspaceManager: WorkspaceManager | null;
   /** ホットリロードでの変化を反映するため、呼び出し毎に評価する */
   getShellProfiles: () => ShellProfile[];
   /**
@@ -152,7 +153,13 @@ function isCopyModeOptions<T extends { mode?: string }>(
 }
 
 export function createNiwaApi(deps: CreateNiwaApiDeps): NiwaApiHandle {
-  const { workspaceManager } = deps;
+  /** モデルを触るniwa.*の関数が呼ぶ。モデルが無い（GUIがサーバーのクライアントのとき）なら投げる */
+  function workspaceManager(): WorkspaceManager {
+    if (deps.workspaceManager === null) {
+      throw new Error("この操作はGUIがサーバーへ繋いでいる間はまだ使えません");
+    }
+    return deps.workspaceManager;
+  }
 
   let prefixBinding: KeyBindingString | undefined;
   let repeatTimeoutMs: number | undefined;
@@ -191,9 +198,9 @@ export function createNiwaApi(deps: CreateNiwaApiDeps): NiwaApiHandle {
   }
 
   function focusedTileCwd(tileId: string): string | undefined {
-    const activeTabId = workspaceManager.getActiveTabId(tileId);
+    const activeTabId = workspaceManager().getActiveTabId(tileId);
     if (!activeTabId) return undefined;
-    const result = workspaceManager.getTabVar(activeTabId, "cwd");
+    const result = workspaceManager().getTabVar(activeTabId, "cwd");
     return result.found ? result.value : undefined;
   }
 
@@ -250,57 +257,57 @@ export function createNiwaApi(deps: CreateNiwaApiDeps): NiwaApiHandle {
       return deps.reloadConfig();
     },
     list() {
-      return buildListTree(workspaceManager.listWorkspaces());
+      return buildListTree(workspaceManager().listWorkspaces());
     },
     tile: {
       // getFocusedTileIdはアクティブワークスペースがBoard 0個のときnullを返す。
       // その場合タイルを主語にした操作は成立しないため、各APIの「対象なし」の戻り値で返す
       current() {
-        const tileId = workspaceManager.getFocusedTileId();
+        const tileId = workspaceManager().getFocusedTileId();
         if (tileId === null) return null;
         return { id: tileId, cwd: focusedTileCwd(tileId) };
       },
       split(opts) {
-        const tileId = workspaceManager.getFocusedTileId();
+        const tileId = workspaceManager().getFocusedTileId();
         if (tileId === null) return null;
-        return workspaceManager.splitTile(tileId, opts.orientation, opts.ratio, opts.cwd);
+        return workspaceManager().splitTile(tileId, opts.orientation, opts.ratio, opts.cwd);
       },
       focus(direction) {
-        workspaceManager.focusDirection(direction);
+        workspaceManager().focusDirection(direction);
       },
       resize(opts) {
-        const tileId = workspaceManager.getFocusedTileId();
+        const tileId = workspaceManager().getFocusedTileId();
         if (tileId === null) return false;
-        return workspaceManager.resizeTileInDirection(
+        return workspaceManager().resizeTileInDirection(
           tileId,
           opts.direction,
           opts.amount ?? DEFAULT_RESIZE_AMOUNT,
         );
       },
       zoom() {
-        const tileId = workspaceManager.getFocusedTileId();
+        const tileId = workspaceManager().getFocusedTileId();
         if (tileId === null) return false;
-        return workspaceManager.toggleZoomTile(tileId) ?? false;
+        return workspaceManager().toggleZoomTile(tileId) ?? false;
       },
       close() {
-        const tileId = workspaceManager.getFocusedTileId();
+        const tileId = workspaceManager().getFocusedTileId();
         if (tileId === null) return;
-        const activeTabId = workspaceManager.getActiveTabId(tileId);
-        if (activeTabId) workspaceManager.closeTab(tileId, activeTabId);
+        const activeTabId = workspaceManager().getActiveTabId(tileId);
+        if (activeTabId) workspaceManager().closeTab(tileId, activeTabId);
       },
     },
     tab: {
       current() {
-        const tileId = workspaceManager.getFocusedTileId();
+        const tileId = workspaceManager().getFocusedTileId();
         if (tileId === null) return null;
-        const tabId = workspaceManager.getActiveTabId(tileId);
+        const tabId = workspaceManager().getActiveTabId(tileId);
         return tabId ? { tabId } : null;
       },
       create(opts) {
-        const tileId = opts?.tileId ?? workspaceManager.getFocusedTileId();
+        const tileId = opts?.tileId ?? workspaceManager().getFocusedTileId();
         if (tileId === null) return null;
         if (opts?.url !== undefined) {
-          const tabId = workspaceManager.newBrowserTab(tileId, opts.url);
+          const tabId = workspaceManager().newBrowserTab(tileId, opts.url);
           return tabId ? { tabId } : null;
         }
         const resolved = resolveShellProfileCommand(deps.getShellProfiles(), opts?.shellProfile);
@@ -308,7 +315,7 @@ export function createNiwaApi(deps: CreateNiwaApiDeps): NiwaApiHandle {
           console.log(`[bun] niwa.tab.create: ${resolved.error}`);
           return null;
         }
-        const tabId = workspaceManager.newTab(tileId, resolved.command, opts?.cwd);
+        const tabId = workspaceManager().newTab(tileId, resolved.command, opts?.cwd);
         return tabId ? { tabId } : null;
       },
       respawn(tabId, opts) {
@@ -317,72 +324,74 @@ export function createNiwaApi(deps: CreateNiwaApiDeps): NiwaApiHandle {
           console.log(`[bun] niwa.tab.respawn: ${resolved.error}`);
           return false;
         }
-        return workspaceManager.respawnTab(tabId, resolved.command, opts?.cwd, opts?.command);
+        return workspaceManager().respawnTab(tabId, resolved.command, opts?.cwd, opts?.command);
       },
       sendKeys(tabId, ...keys) {
-        workspaceManager.handleInput(tabId, tmuxKeysToBytes(keys));
+        workspaceManager().handleInput(tabId, tmuxKeysToBytes(keys));
       },
       show(tabId) {
-        return workspaceManager.showTab(tabId);
+        return workspaceManager().showTab(tabId);
       },
       var: {
         get(tabId, key) {
-          const result = workspaceManager.getTabVar(tabId, key);
+          const result = workspaceManager().getTabVar(tabId, key);
           return result.found ? result.value : undefined;
         },
         set(tabId, key, value) {
-          workspaceManager.setTabVar(tabId, key, value);
+          workspaceManager().setTabVar(tabId, key, value);
         },
         find(key, value) {
-          return workspaceManager.findTabsByVar(key, value);
+          return workspaceManager().findTabsByVar(key, value);
         },
       },
     },
     popup: {
       open(opts) {
-        const tabId = workspaceManager.openPopup(opts);
+        const tabId = workspaceManager().openPopup(opts);
         return tabId ? { tabId } : null;
       },
       run(command, opts) {
-        const tabId = workspaceManager.openPopup({ ...opts, command, captureStdout: true });
+        const tabId = workspaceManager().openPopup({ ...opts, command, captureStdout: true });
         if (!tabId) return Promise.resolve(null);
         // openPopupと同期的に（間にawaitを挟まず）waitForPopupCloseを呼ぶ必要があるため、
         // このメソッドはasyncにしない。待機中にアクティブワークスペースが切り替わっても
         // 開いた時点のポップアップを見続けるための約束（詳細: workspace-manager.ts）
-        return workspaceManager.waitForPopupClose().then((output) => output ?? "");
+        return workspaceManager()
+          .waitForPopupClose()
+          .then((output) => output ?? "");
       },
     },
     board: {
       create(cwd) {
-        return workspaceManager.newBoard(workspaceManager.getActiveWorkspaceId(), cwd);
+        return workspaceManager().newBoard(workspaceManager().getActiveWorkspaceId(), cwd);
       },
       move(boardId, index) {
-        return workspaceManager.moveBoard(boardId, index);
+        return workspaceManager().moveBoard(boardId, index);
       },
       moveToWorkspace(boardId, workspaceId, index) {
-        return workspaceManager.moveBoardToWorkspace(boardId, workspaceId, index).ok;
+        return workspaceManager().moveBoardToWorkspace(boardId, workspaceId, index).ok;
       },
     },
     workspace: {
       create(cwd) {
-        return workspaceManager.newWorkspace(cwd);
+        return workspaceManager().newWorkspace(cwd);
       },
       switch(workspaceId) {
-        return workspaceManager.switchWorkspace(workspaceId);
+        return workspaceManager().switchWorkspace(workspaceId);
       },
       move(workspaceId, index) {
-        return workspaceManager.moveWorkspace(workspaceId, index);
+        return workspaceManager().moveWorkspace(workspaceId, index);
       },
       swap(workspaceIdA, workspaceIdB) {
-        return workspaceManager.swapWorkspaces(workspaceIdA, workspaceIdB);
+        return workspaceManager().swapWorkspaces(workspaceIdA, workspaceIdB);
       },
       list() {
-        return workspaceManager
+        return workspaceManager()
           .listWorkspaces()
           .map((entry) => ({ id: entry.workspaceId, name: entry.name, active: entry.active }));
       },
       current() {
-        return workspaceManager.getActiveWorkspaceId();
+        return workspaceManager().getActiveWorkspaceId();
       },
     },
     clipboard: {
@@ -401,7 +410,7 @@ export function createNiwaApi(deps: CreateNiwaApiDeps): NiwaApiHandle {
         markBell(tabId);
       },
       clear(tabId) {
-        workspaceManager.clearBell(tabId);
+        workspaceManager().clearBell(tabId);
       },
     },
     link: {
@@ -435,7 +444,7 @@ export function createNiwaApi(deps: CreateNiwaApiDeps): NiwaApiHandle {
   };
 
   function markBell(tabId: string): void {
-    workspaceManager.setTabVar(tabId, BELL_TAB_VAR, "1");
+    workspaceManager().setTabVar(tabId, BELL_TAB_VAR, "1");
   }
 
   /**
@@ -470,7 +479,7 @@ export function createNiwaApi(deps: CreateNiwaApiDeps): NiwaApiHandle {
    */
   function defaultOpenLink(event: NiwaLinkEvent): void {
     if (deps.getLinkOpen() === "browser-tab" && isBrowserTabUrl(event.url)) {
-      if (workspaceManager.newBrowserTab(event.tileId, event.url) !== null) return;
+      if (workspaceManager().newBrowserTab(event.tileId, event.url) !== null) return;
       // タイルが見つからない場合（閉じた直後等）は開けないままにせず外部で開く
     }
     deps.openLinkExternal(event.url);

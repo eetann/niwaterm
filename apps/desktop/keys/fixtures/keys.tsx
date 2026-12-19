@@ -21,7 +21,7 @@ function popupGeometryLabel(popup: PopupRenderState | null): string {
 function App() {
   const app = createAppState({ createSession: fakeSession, onAllWorkspacesClosed() {} });
   const config = createAppConfig({
-    manager: app.manager,
+    manager: app.local,
     platform: hostPlatform(),
     configDir: "",
     packageEntry: null,

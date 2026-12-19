@@ -736,7 +736,15 @@ export function BoardView(props: BoardViewProps) {
       `レイアウト「${entry.name}」を適用しますか？`,
       description,
       () => {
-        const m = props.app.manager;
+        const m = props.app.local;
+        if (m === null) {
+          showLayoutError(
+            entry.name,
+            entry.projectRoot,
+            "サーバーへ繋いでいる間はレイアウトを適用できません",
+          );
+          return;
+        }
         const cwd = m.getBoardFocusedCwd(boardId);
         // trustは同意を取ったときだけ付ける。一覧ではグローバル由来だったのに適用時にプロジェクト
         // ローカルと解決された食い違いを、コア側のゲートで弾かせるため

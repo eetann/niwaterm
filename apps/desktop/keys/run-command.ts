@@ -7,10 +7,10 @@ import type { StatusBarOps } from "../../../packages/core/ipc-handler";
 import type { UiRequest } from "../layout/BoardDialogs";
 import type { SidebarState } from "../ui/sidebar-state";
 import type { TileCommand } from "../../../packages/core/tile-keybindings";
-import type { WorkspaceManager } from "../../../packages/core/workspace-manager";
+import type { GuiWorkspaceManager } from "../layout/gui-manager";
 
 export interface CommandTarget {
-  manager: WorkspaceManager;
+  manager: GuiWorkspaceManager;
   increaseFontSize(): void;
   decreaseFontSize(): void;
   resetFontSize(): void;

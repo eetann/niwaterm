@@ -35,7 +35,8 @@ function clampFontSize(size: number): number {
 }
 
 export interface AppConfigOptions {
-  manager: WorkspaceManager;
+  /** 手元で動かしているモデル。GUIがサーバーのクライアントのときはnull（設定の反映はサーバーのモデルが行う） */
+  manager: WorkspaceManager | null;
   platform: HostPlatform;
   configDir: string;
   packageEntry: string | null;
@@ -144,9 +145,9 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
     vmHost.niwa = next.niwa;
     resolved.set(next);
     // 起動済みのタブはスクロールバックの上限を読み直さないため、ここで配って回る
-    options.manager.applyMaxScrollback(next.terminal.scrollback);
+    options.manager?.applyMaxScrollback(next.terminal.scrollback);
     // 自動名は付いた時点の方式で固定されるので、方式を変えた分をここで付け直す
-    options.manager.refreshBoardAutoNames();
+    options.manager?.refreshBoardAutoNames();
   }
 
   options.detectShellProfiles?.().then(

@@ -20,7 +20,11 @@ import { createAppIpcHandler } from "./ipc/app-ipc";
 import { createNotifier } from "./ui/notifier";
 import { setCopiedWindowSource } from "./terminal/clipboard";
 import { serveIpc } from "./ipc/ipc-server";
-import { connectServer } from "./server/server-client";
+import {
+  connectRemoteModel,
+  createRemoteAppState,
+  type RemoteModelConnection,
+} from "./server/remote-app-state";
 import { cancelUiRequest, type UiRequest } from "./layout/BoardDialogs";
 import type { NiwaUiHost } from "../../packages/core/niwa-ui";
 import { createToaster } from "./ui/toaster";
@@ -111,6 +115,9 @@ function useIpcServer(
   sendNotification: (options: NiwaNotifyOptions) => void,
   activateWindow: (windowId?: string | null) => void,
 ): void {
+  // サーバーへ繋いでいるときは、CLIの受け口を開かない（CLIはサーバーが受ける）
+  if (app.local === null) return;
+  const windowManager = app.local;
   const log = (message: string) => console.log(`[ipc] ${message}`);
   try {
     const serving = serveIpc({
@@ -119,7 +126,7 @@ function useIpcServer(
       handler: createAppIpcHandler({
         appVariant: variant,
         pid: AppInfo.pid(),
-        windowManager: app.manager,
+        windowManager,
         config,
         statusBarOps,
         sidebar,
@@ -136,36 +143,6 @@ function useIpcServer(
 }
 
 /**
- * 環境変数`NIWATERM_SERVER_SOCKET`でサーバーを指定されたら繋ぐ。指定が無ければGUIだけで動く。
- * 繋げなくてもGUIだけで動き続けられるので、ログへ残すだけにする
- */
-function useServerConnection(): void {
-  const socketPath = AppInfo.serverSocket();
-  if (socketPath === null) return;
-  const log = (message: string) => console.log(`[server] ${message}`);
-  let disposed = false;
-  let close = () => {};
-  cleanup(() => {
-    disposed = true;
-    close();
-  });
-  connectServer(socketPath, { log }).then(
-    (client) => {
-      if (disposed) {
-        client.close();
-        return;
-      }
-      close = () => client.close();
-      log(`${socketPath}のniwaterm-server ${client.welcome.server}へ繋ぎました`);
-      void client.closed.then(() => {
-        if (!disposed) log("サーバーとの接続が切れました");
-      });
-    },
-    (err: unknown) => console.error(`[server] ${socketPath}へ繋げません: ${String(err)}`),
-  );
-}
-
-/**
  * 起動時レイアウト（restoreMode: "layout"）のBoardをプリセットで組み直す。返り値は済んだか。
  * 済むまでBoardを描かない。描くとタブの大きさが分かってPTYが起動し、プリセットのcommandを取りこぼすため
  */
@@ -174,10 +151,12 @@ function useStartupLayouts(
   config: AppConfig,
   notify: (options: NiwaNotifyOptions) => void,
 ): () => boolean {
+  // サーバーへ繋いでいるときは、起動時レイアウトを適用しない（サーバーのモデルへはまだ組めない）
+  if (app.local === null) return () => true;
   const ready = signal(false);
   const resolved = config.resolved();
   applyStartupLayouts(
-    app.manager,
+    app.local,
     resolved.shellProfiles,
     createLayoutSource(resolved.layouts),
     resolved.resume.allow,
@@ -210,8 +189,10 @@ function syncConfigTypes(): void {
 // 設定の記号のキー（`:`など）を、US配列ではなく実際のキーボード配列のキーへ割り当てる
 setLayoutKeystroke((symbol) => AppInfo.keystrokeForChar(symbol));
 
-function App() {
-  const persisted = loadPersistedState();
+/** `remote`はサーバーへの接続。あればモデルはサーバーのものを描き、状態の保存・復元はサーバーが行う（ADR 0011） */
+function App(props: { remote: RemoteModelConnection | null }) {
+  const persisted: ReturnType<typeof loadPersistedState> =
+    props.remote === null ? loadPersistedState() : { kind: "none" };
   // WorkspaceManagerと設定はお互いを引くので、設定は後から作ってここで受け取る
   let config: AppConfig | null = null;
   const resolved = () => config?.resolved() ?? null;
@@ -223,51 +204,68 @@ function App() {
   cleanup(() => worktreeExistence.dispose());
   const isFocused = (windowId: string) =>
     focusedWindows.has(windowId === app.manager.mainWindowId ? "main" : windowId);
-  const app = createAppState({
-    restoreFrom: persisted.kind === "restored" ? persisted.state : null,
-    persist: persisted.kind === "unreadable" ? undefined : createStateSaver(),
-    isWindowFocused: isFocused,
-    popupCaptureFiles,
-    configured: {
-      getDefaultShell: () => resolved()?.defaultShell,
-      getDefaultCwd: () => resolved()?.workspaceDefaultCwd,
-      getNewTabCwd: (worktreePath) => {
-        const mode = resolved()?.board.newTabCwd;
-        if (mode === undefined) return undefined;
-        return resolveBoardNewTabCwd(mode, worktreePath, (p) => AppInfo.dirExists(p));
-      },
-      getBoardNaming: () => (resolved()?.board ?? resolveBoard(null)).naming,
-      getMaxScrollback: () => (resolved()?.terminal ?? resolveTerminal(null)).scrollback,
-      resolveResumeCommand: (command, override) => {
-        const resume = resolved()?.resume;
-        if (!resume || !isBoardResumeEnabled(override, resume.enabled)) return null;
-        const decision = decideResumeCommand(command, resume.allow);
-        return decision.ok ? decision.command : null;
-      },
-      isWorktreeMissing: (worktreePath) => worktreeExistence.isMissing(worktreePath),
-      onBell: (tabId) => {
-        const current = resolved();
-        if (!current) return;
-        const windowId = app.manager.windowIdOfTab(tabId);
-        const event = bellEventOf(app.manager, tabId, windowId !== null && isFocused(windowId));
-        if (!event) return;
-        if (!current.bellHandler) {
-          current.runDefaultBell(event);
-          return;
-        }
-        Promise.resolve(current.bellHandler(event)).catch((err: unknown) => {
-          console.error(`[config] bell handler failed: ${String(err)}`);
+  const app: AppStates =
+    props.remote !== null
+      ? createRemoteAppState({
+          connection: props.remote,
+          getMaxScrollback: () => (resolved()?.terminal ?? resolveTerminal(null)).scrollback,
+          isWindowFocused: isFocused,
+          onDisconnected: (error) => {
+            // モデルも端末もサーバーにあるので、繋がっていないGUIでは何もできない
+            console.error(`[server] ${error}`);
+            exit(1);
+          },
+          log: (message) => console.log(`[server] ${message}`),
+        })
+      : createAppState({
+          restoreFrom: persisted.kind === "restored" ? persisted.state : null,
+          persist: persisted.kind === "unreadable" ? undefined : createStateSaver(),
+          isWindowFocused: isFocused,
+          popupCaptureFiles,
+          configured: {
+            getDefaultShell: () => resolved()?.defaultShell,
+            getDefaultCwd: () => resolved()?.workspaceDefaultCwd,
+            getNewTabCwd: (worktreePath) => {
+              const mode = resolved()?.board.newTabCwd;
+              if (mode === undefined) return undefined;
+              return resolveBoardNewTabCwd(mode, worktreePath, (p) => AppInfo.dirExists(p));
+            },
+            getBoardNaming: () => (resolved()?.board ?? resolveBoard(null)).naming,
+            getMaxScrollback: () => (resolved()?.terminal ?? resolveTerminal(null)).scrollback,
+            resolveResumeCommand: (command, override) => {
+              const resume = resolved()?.resume;
+              if (!resume || !isBoardResumeEnabled(override, resume.enabled)) return null;
+              const decision = decideResumeCommand(command, resume.allow);
+              return decision.ok ? decision.command : null;
+            },
+            isWorktreeMissing: (worktreePath) => worktreeExistence.isMissing(worktreePath),
+            onBell: (tabId) => {
+              const current = resolved();
+              if (!current) return;
+              const windowId = app.manager.windowIdOfTab(tabId);
+              const event = bellEventOf(
+                app.manager,
+                tabId,
+                windowId !== null && isFocused(windowId),
+              );
+              if (!event) return;
+              if (!current.bellHandler) {
+                current.runDefaultBell(event);
+                return;
+              }
+              Promise.resolve(current.bellHandler(event)).catch((err: unknown) => {
+                console.error(`[config] bell handler failed: ${String(err)}`);
+              });
+            },
+          },
+          onAllWorkspacesClosed: () => {
+            try {
+              exit(0);
+            } catch (err) {
+              console.error(`[app] 終了できませんでした: ${String(err)}`);
+            }
+          },
         });
-      },
-    },
-    onAllWorkspacesClosed: () => {
-      try {
-        exit(0);
-      } catch (err) {
-        console.error(`[app] 終了できませんでした: ${String(err)}`);
-      }
-    },
-  });
   cleanup(() => app.dispose());
   setCopiedWindowSource(() => app.manager.getFocusedWindowId());
   // キーバインド・設定に頼まれたダイアログと、それを開くウィンドウ（頼まれた時点でフォーカスしていたもの）
@@ -333,7 +331,7 @@ function App() {
     });
   }
   const appConfig = createAppConfig({
-    manager: app.manager,
+    manager: app.local,
     sendNotification: (n) => notifier.send(n),
     platform: hostPlatform(),
     configDir: AppInfo.configDir(),
@@ -374,7 +372,6 @@ function App() {
   const refocusRequest = signal(0);
   const refocusTerminal = () => refocusRequest.set(untracked(refocusRequest) + 1);
   useIpcServer(app, appConfig, statusBar.ops, sidebar, (n) => notifier.send(n), activateWindow);
-  useServerConnection();
   const quit = () => {
     app.dispose();
     exit(0);
@@ -385,7 +382,7 @@ function App() {
     {
       quit: () => quit(),
       openUi,
-      newWindow: () => void app.manager.newWindow(),
+      newWindow: () => app.manager.newWindow(),
       closeWindow: () => {
         const windowId = app.manager.getFocusedWindowId();
         if (windowId === app.manager.mainWindowId) quit();
@@ -539,4 +536,17 @@ function App() {
   );
 }
 
-mount(() => <App />);
+// 環境変数`NIWATERM_SERVER_SOCKET`でサーバーを指定されたら、繋いでモデルの今の状態を受け取ってから描き始める
+const serverSocket = AppInfo.serverSocket();
+if (serverSocket === null) {
+  mount(() => <App remote={null} />);
+} else {
+  connectRemoteModel(serverSocket, (message) => console.log(`[server] ${message}`)).then(
+    (remote) => mount(() => <App remote={remote} />),
+    (err: unknown) => {
+      // モデルも端末もサーバーにあるので、繋げなければ何も描けない
+      console.error(`[server] ${serverSocket}へ繋げません: ${String(err)}`);
+      exit(1);
+    },
+  );
+}

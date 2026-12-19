@@ -18,7 +18,7 @@ const packageEntry = toPath(new URL("../../../packages/config/src/index.ts", imp
 test("OSで見つけたシェルが、後から届いてもプロファイルに並ぶ", async () => {
   const app = createAppState({ createSession: fakeSession, onAllWorkspacesClosed() {} });
   const config = createAppConfig({
-    manager: app.manager,
+    manager: app.local,
     platform: "win32",
     configDir: "",
     packageEntry: null,
@@ -37,7 +37,7 @@ test("キーバインドのハンドラからniwa.reloadConfigを待つと、読
   const app = createAppState({ createSession: fakeSession, onAllWorkspacesClosed() {} });
   const notified: (string | undefined)[] = [];
   const config = createAppConfig({
-    manager: app.manager,
+    manager: app.local,
     platform: "linux",
     configDir: fixtureDir("reload"),
     packageEntry,

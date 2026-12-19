@@ -31,6 +31,8 @@ function boardEntry(overrides: Partial<BoardStatusEntry> = {}): BoardStatusEntry
     worktreePath: null,
     phase: null,
     resume: null,
+    focusedCwd: null,
+    focusedShell: null,
     worktreeMissing: false,
     ...overrides,
   };
