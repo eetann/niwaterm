@@ -6,13 +6,16 @@ use niwaterm_server::{
     server::{self, Options},
 };
 
-const USAGE: &str =
-    "usage: niwaterm-server --socket <path> [--config <niwaterm.config.ts>] [--state-dir <dir>]";
+const USAGE: &str = "usage: niwaterm-server --socket <path> [--config <niwaterm.config.ts>] [--state-dir <dir>] [--app-variant <name>]";
+
+/// `--app-variant`を渡されなかったときに名乗るアプリ名
+const DEFAULT_APP_VARIANT: &str = "niwaterm";
 
 struct Args {
     socket: PathBuf,
     config: Option<PathBuf>,
     state_dir: Option<PathBuf>,
+    app_variant: String,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -20,11 +23,13 @@ fn parse_args() -> Result<Args, String> {
     let mut socket = None;
     let mut config = None;
     let mut state_dir = None;
+    let mut app_variant = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--socket" => socket = args.next().map(PathBuf::from),
             "--config" => config = args.next().map(PathBuf::from),
             "--state-dir" => state_dir = args.next().map(PathBuf::from),
+            "--app-variant" => app_variant = args.next(),
             "--version" => {
                 println!("niwaterm-server {}", env!("CARGO_PKG_VERSION"));
                 std::process::exit(0);
@@ -42,6 +47,7 @@ fn parse_args() -> Result<Args, String> {
         socket,
         config,
         state_dir,
+        app_variant: app_variant.unwrap_or_else(|| DEFAULT_APP_VARIANT.into()),
     })
 }
 
@@ -65,6 +71,7 @@ fn main() -> ExitCode {
         socket: args.socket,
         config: args.config,
         state_dir: args.state_dir,
+        app_variant: args.app_variant,
         info: ServerInfo {
             vt,
             server: env!("CARGO_PKG_VERSION").into(),

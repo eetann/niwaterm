@@ -1,16 +1,19 @@
 import { describe, expect, test } from "./testing";
 import type { LayoutsConfig } from "@niwaterm/config";
 import { BUILTIN_LAYOUT_DESCRIPTIONS } from "./builtin-layouts";
+import type { KeybindingsConfig } from "@niwaterm/config";
 import type { BrowserBridge } from "./browser-bridge";
 import {
   type CaptureScreenshot,
   createIpcHandler,
   type IpcHandler,
+  GuiUnavailableError,
   type IpcHandlerDeps,
   parseCaptureLines,
   type StatusBarOps,
 } from "./ipc-handler";
 import type { TerminalSession, TerminalSessionOptions } from "./terminal-session";
+import { buildKeybindList } from "./keybind-list";
 import { listLeaves, type TileLeaf, type TileSplit } from "./tile-layout";
 import { createWindowManager } from "./window-manager";
 import { createWorkspaceManager, type WorkspaceManager } from "./workspace-manager";
@@ -40,11 +43,11 @@ function serve(
   captureScreenshot: CaptureScreenshot | null = createFakeCaptureScreenshot(),
   getShellProfiles: IpcHandlerDeps["getShellProfiles"] = () => [],
   getLayouts: () => LayoutsConfig = () => ({}),
-  increaseFontSize: () => number = () => 0,
+  increaseFontSize: IpcHandlerDeps["increaseFontSize"] = () => 0,
   decreaseFontSize: () => number = () => 0,
   resetFontSize: () => number = () => 0,
   sendNotification: IpcHandlerDeps["sendNotification"] = () => {},
-  getKeybindings: IpcHandlerDeps["getKeybindings"] = () => ({}),
+  getKeybindings: () => KeybindingsConfig = () => ({}),
   getConfigSummary: IpcHandlerDeps["getConfigSummary"] = () => ({
     configFile: "",
     configFileLoaded: false,
@@ -85,7 +88,7 @@ function serve(
     decreaseFontSize,
     resetFontSize,
     sendNotification,
-    getKeybindings,
+    listKeybindings: () => buildKeybindList(getKeybindings()),
     getConfigSummary,
     windowOps,
     setSidebarView,
@@ -2426,7 +2429,7 @@ describe("POST /notify", () => {
       undefined,
       undefined,
       undefined,
-      (opts) => notified.push(opts),
+      (opts) => void notified.push(opts),
     );
 
     const res = await request("/notify", {
@@ -2454,7 +2457,7 @@ describe("POST /notify", () => {
       undefined,
       undefined,
       undefined,
-      (opts) => notified.push(opts),
+      (opts) => void notified.push(opts),
     );
 
     const res = await request("/notify", {
@@ -2517,7 +2520,7 @@ describe("POST /sidebar-view", () => {
       undefined,
       undefined,
       undefined,
-      (viewId) => requested.push(viewId),
+      (viewId) => void requested.push(viewId),
     );
   }
 
@@ -4236,6 +4239,20 @@ describe("経路の振り分け", () => {
     expect(unknown.status).toBe(404);
     expect(unknown.headers.get("x-niwaterm-app-variant")).toBe(APP_VARIANT);
     expect((await request("/new-workspace")).status).toBe(404);
+  });
+
+  test("GUIの機能を頼めるGUIが居なければ503を返す", async () => {
+    const { mgr } = createTestWorkspaceManager();
+    const unavailable = async () => {
+      throw new GuiUnavailableError();
+    };
+    serve(mgr, undefined, undefined, undefined, undefined, undefined, undefined, unavailable);
+    const res = await request("/font-size", {
+      method: "POST",
+      body: JSON.stringify({ action: "increase" }),
+    });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ ok: false, error: "no GUI is attached" });
   });
 
   test("処理の途中で例外が出ても、応答は500として返る", async () => {

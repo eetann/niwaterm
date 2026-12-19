@@ -48,7 +48,18 @@ function stripControlChars(line: string): string {
 
 /** `wsl.exe --list --quiet`の出力からディストロ名を抽出し、シェルプロファイルへ変換する */
 export function parseWslListOutput(bytes: Uint8Array): ShellProfile[] {
-  const text = decodeWslOutput(bytes);
+  return wslProfilesFromLines(decodeWslOutput(bytes));
+}
+
+/**
+ * 文字列として受け取った`wsl.exe --list --quiet`の出力からプロファイルを作る。子プロセスの出力を
+ * UTF-8として読む呼び出し元向けで、UTF-16LEで出たとき（古いWSL）の0x00と、読めなかったBOM（U+FFFD）を落として解く
+ */
+export function wslProfilesFromText(stdout: string): ShellProfile[] {
+  return wslProfilesFromLines(stdout.replace(/[\0�]/gu, ""));
+}
+
+function wslProfilesFromLines(text: string): ShellProfile[] {
   const names = text
     .split(/\r?\n/)
     .map((line) => stripControlChars(line).trim())

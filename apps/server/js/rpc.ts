@@ -1,4 +1,5 @@
-// 制御チャネルの呼び出し（call）を、名前ごとのハンドラーへ振り分けてresult/errorで答える
+// 制御チャネルの呼び出し。クライアントからの呼び出し（call）を名前ごとのハンドラーへ振り分けてresult/errorで
+// 答え、サーバーからクライアントへの呼び出し（GUIにしか無い機能を頼むとき）の答えを待つ
 
 import {
   type CallError,
@@ -20,15 +21,46 @@ export interface RpcOptions {
   log(message: string): void;
 }
 
+/** 答えを待っている間に、呼んだ接続が切れた */
+export class ConnectionClosedError extends Error {
+  constructor(conn: number) {
+    super(`connection ${conn} closed before answering`);
+    this.name = "ConnectionClosedError";
+  }
+}
+
+/** 呼んだ相手が`error`で答えた */
+export class RemoteCallError extends Error {
+  constructor(method: string, message: string) {
+    super(`${method}: ${message}`);
+    this.name = "RemoteCallError";
+  }
+}
+
 export interface Rpc {
   message(conn: number, text: string): void;
+  /** 接続`conn`の`method`を呼び、答えを待つ */
+  call(conn: number, method: string, params: unknown): Promise<unknown>;
+  /** 接続が切れた。その接続の答えを待っている呼び出しを失敗させる */
+  disconnected(conn: number): void;
 }
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+interface Pending {
+  conn: number;
+  method: string;
+  resolve(value: unknown): void;
+  reject(err: Error): void;
+}
+
 export function createRpc(options: RpcOptions): Rpc {
+  /** サーバーから呼んで、答えを待っているもの。番号はサーバーが振る */
+  const pending = new Map<number, Pending>();
+  let nextId = 0;
+
   async function answer(conn: number, id: number, handler: Handler, params: unknown) {
     try {
       const result = await handler(params, { conn });
@@ -41,11 +73,27 @@ export function createRpc(options: RpcOptions): Rpc {
     }
   }
 
+  function settle(conn: number, message: Result | CallError): void {
+    const waiting = pending.get(message.id);
+    // 別の接続が同じ番号で答えても、呼んだ相手の答えとしては受け取らない
+    if (waiting === undefined || waiting.conn !== conn) {
+      options.log(`connection ${conn}: ${message.type} for unknown call ${message.id}`);
+      return;
+    }
+    pending.delete(message.id);
+    if (message.type === "result") waiting.resolve(message.result);
+    else waiting.reject(new RemoteCallError(waiting.method, message.error.message));
+  }
+
   return {
     message(conn, text) {
       const message = parseControlMessage(text);
       if (message === null) {
         options.log(`connection ${conn}: malformed control message`);
+        return;
+      }
+      if (message.type === "result" || message.type === "error") {
+        settle(conn, message);
         return;
       }
       if (message.type !== "call") {
@@ -64,6 +112,21 @@ export function createRpc(options: RpcOptions): Rpc {
         return;
       }
       void answer(conn, message.id, handler, message.params);
+    },
+    call(conn, method, params) {
+      nextId += 1;
+      const id = nextId;
+      return new Promise((resolve, reject) => {
+        pending.set(id, { conn, method, resolve, reject });
+        options.send(conn, { type: "call", id, method, params: params ?? null });
+      });
+    },
+    disconnected(conn) {
+      for (const [id, waiting] of pending) {
+        if (waiting.conn !== conn) continue;
+        pending.delete(id);
+        waiting.reject(new ConnectionClosedError(conn));
+      }
     },
   };
 }

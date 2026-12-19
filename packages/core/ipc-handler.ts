@@ -2,7 +2,6 @@
 
 import type {
   HoverButtonPosition,
-  KeybindingsConfig,
   NiwaNotifyOptions,
   ResolvedCustomViewConfig,
   ShellProfile,
@@ -11,7 +10,7 @@ import { isHoverButtonPosition, WORKSPACES_VIEW_ID } from "@niwaterm/config";
 import { changeBoardStartup, checkLayoutTrust, startupCwdFields } from "./board-startup";
 import type { BrowserBridge } from "./browser-bridge";
 import type { ConfigSummary } from "./config-summary";
-import { buildKeybindList } from "./keybind-list";
+import type { KeybindListInfo } from "./keybind-list";
 import {
   applyBuiltinLayout,
   applyLayoutPreset,
@@ -749,6 +748,25 @@ export interface StatusBarOps {
   toggle(visible: boolean | undefined): StatusBarToggleResult;
 }
 
+/** CLIへの応答が使う`StatusBarOps`。サーバーはGUIへ回して答えを待つ */
+export interface IpcStatusBarOps {
+  refresh(itemId: string | undefined): MaybePromise<StatusBarRefreshResult>;
+  toggle(visible: boolean | undefined): MaybePromise<StatusBarToggleResult>;
+}
+
+type MaybePromise<T> = T | Promise<T>;
+
+/**
+ * GUIにしか無い機能（フォント・通知・サイドバーなど）を頼まれたのに、頼めるGUIが居ないときに投げる。
+ * サーバーはこれらをattach中のGUIへ回すので、GUIが繋がっていなければ答えられない。応答は503にする
+ */
+export class GuiUnavailableError extends Error {
+  constructor(message = "no GUI is attached") {
+    super(message);
+    this.name = "GuiUnavailableError";
+  }
+}
+
 /** 1リクエスト。経路（unix socket・TCP）を問わず、HTTPの要素だけを抜き出して渡す */
 export interface IpcRequest {
   method: string;
@@ -772,8 +790,8 @@ export interface IpcHandlerDeps {
   appVariant: string;
   pid: number;
   workspaceManager: WorkspaceManager;
-  getCustomViews: () => ResolvedCustomViewConfig[];
-  activateWindow: (windowId?: WindowId | null) => void;
+  getCustomViews: () => MaybePromise<ResolvedCustomViewConfig[]>;
+  activateWindow: (windowId?: WindowId | null) => MaybePromise<void>;
   browserBridge: BrowserBridge;
   /**
    * URLのページを開き直してPNGにする。nullなら撮らずに、撮るURLをCLIへ返す（`captureUrl`）。
@@ -782,17 +800,18 @@ export interface IpcHandlerDeps {
   captureScreenshot: CaptureScreenshot | null;
   getShellProfiles: () => ShellProfile[];
   getLayoutSource: () => LayoutSource;
-  increaseFontSize: () => number;
-  decreaseFontSize: () => number;
-  resetFontSize: () => number;
-  sendNotification: (opts: NiwaNotifyOptions) => void;
-  getKeybindings: () => KeybindingsConfig;
-  getConfigSummary: () => ConfigSummary;
+  increaseFontSize: () => MaybePromise<number>;
+  decreaseFontSize: () => MaybePromise<number>;
+  resetFontSize: () => MaybePromise<number>;
+  sendNotification: (opts: NiwaNotifyOptions) => MaybePromise<void>;
+  /** キーバインドの一覧（`buildKeybindList`で均したもの） */
+  listKeybindings: () => MaybePromise<KeybindListInfo>;
+  getConfigSummary: () => MaybePromise<ConfigSummary>;
   windowOps: WindowOps;
-  setSidebarView: (viewId: string, windowId: WindowId | null) => void;
+  setSidebarView: (viewId: string, windowId: WindowId | null) => MaybePromise<void>;
   listHoverButtons: (tabId: TabId) => Promise<HoverButtonListEntry[]>;
-  revealHoverButton: (tabId: TabId, position: HoverButtonPosition | null) => void;
-  statusBarOps: StatusBarOps;
+  revealHoverButton: (tabId: TabId, position: HoverButtonPosition | null) => MaybePromise<void>;
+  statusBarOps: IpcStatusBarOps;
 }
 
 /** 経路ごとの処理が受け取る、リクエストの読み取りと応答の組み立ての口 */
@@ -828,7 +847,7 @@ export function createIpcHandler(deps: IpcHandlerDeps): IpcHandler {
     decreaseFontSize,
     resetFontSize,
     sendNotification,
-    getKeybindings,
+    listKeybindings,
     getConfigSummary,
     windowOps,
     setSidebarView,
@@ -1108,11 +1127,11 @@ export function createIpcHandler(deps: IpcHandlerDeps): IpcHandler {
 
   app.get("/shell-profiles", (c) => c.json({ ok: true, profiles: getShellProfiles() }));
 
-  app.get("/keybindings", (c) => c.json({ ok: true, ...buildKeybindList(getKeybindings()) }));
+  app.get("/keybindings", async (c) => c.json({ ok: true, ...(await listKeybindings()) }));
 
   // 現在有効な設定値の一覧（`niwa config show`）。キーバインドの個々の割り当ては
   // /keybindingsの担当で、ここには件数だけが載る
-  app.get("/config", (c) => c.json({ ok: true, ...getConfigSummary() }));
+  app.get("/config", async (c) => c.json({ ok: true, ...(await getConfigSummary()) }));
 
   // cwdを渡すと、そこから解決できるプロジェクトローカルのプリセット（<projectRoot>/.niwaterm/config.ts）も
   // 併せて一覧する。同名はプロジェクト側だけを返し、実際にapplyされる方に揃える
@@ -1369,7 +1388,7 @@ export function createIpcHandler(deps: IpcHandlerDeps): IpcHandler {
         );
       }
     }
-    revealHoverButton(parsed.tabId, parsed.position);
+    await revealHoverButton(parsed.tabId, parsed.position);
     return c.json({ ok: true });
   });
 
@@ -1410,7 +1429,7 @@ export function createIpcHandler(deps: IpcHandlerDeps): IpcHandler {
     return c.json({ ok: true, tileId: result.tileId, tabId: result.tabId });
   });
 
-  app.post("/new-tab", (c) => {
+  app.post("/new-tab", async (c) => {
     const body = readJsonBody(c);
     if (body === undefined) return c.json({ ok: false, error: "invalid JSON body" }, 400);
     const parsed = parseNewTabBody(body);
@@ -1425,7 +1444,7 @@ export function createIpcHandler(deps: IpcHandlerDeps): IpcHandler {
       );
     }
     if (parsed.customView) {
-      const customViews = getCustomViews();
+      const customViews = await getCustomViews();
       const customView =
         parsed.customViewId === undefined
           ? customViews[0]
@@ -1826,56 +1845,59 @@ export function createIpcHandler(deps: IpcHandlerDeps): IpcHandler {
 
   // ポップアップの中身をフォーカス中タイルへ通常タブとして編入する（タブへ昇格。ADR 0005）。
   // PTYセッションは作り直さないため、workspaceManager.promotePopup()はセッション生成を伴わない
-  app.post("/promote-popup", (c) => {
+  app.post("/promote-popup", async (c) => {
     const result = scoped(c).promotePopup();
     if (!result) return c.json({ ok: false, error: "no popup is open" }, 409);
-    activateWindow(scopeWindowId(c));
+    await activateWindow(scopeWindowId(c));
     return c.json({ ok: true, tileId: result.tileId, tabId: result.tabId });
   });
 
   // サイドバーに出すビューを切り替える（ワークスペース一覧・各customView）。表示状態はwebview側が
   // 持つため、ここでは存在するidかだけを確かめて呼び出し元のウィンドウへ流す
-  app.post("/sidebar-view", (c) => {
+  app.post("/sidebar-view", async (c) => {
     const body = readJsonBody(c);
     if (body === undefined) return c.json({ ok: false, error: "invalid JSON body" }, 400);
     const viewId = (body as { viewId?: unknown }).viewId;
     if (typeof viewId !== "string" || viewId.length === 0) {
       return c.json({ ok: false, error: "expected { viewId: string }" }, 400);
     }
-    if (viewId !== WORKSPACES_VIEW_ID && !getCustomViews().some((view) => view.id === viewId)) {
+    if (
+      viewId !== WORKSPACES_VIEW_ID &&
+      !(await getCustomViews()).some((view) => view.id === viewId)
+    ) {
       return c.json({ ok: false, error: customViewNotFoundError(viewId) }, 404);
     }
-    setSidebarView(viewId, scopeWindowId(c));
+    await setSidebarView(viewId, scopeWindowId(c));
     return c.json({ ok: true, viewId });
   });
 
   // ステータスバーの部品のrenderを、状況が変わっていなくても呼び直す。renderが外部の状態
   // （gitの状態・ファイル等）を読む場合に、外から変化を知らせる口
-  app.post("/status-bar/refresh", (c) => {
+  app.post("/status-bar/refresh", async (c) => {
     const body = readJsonBody(c);
     if (body === undefined) return c.json({ ok: false, error: "invalid JSON body" }, 400);
     const itemId = (body as { itemId?: unknown }).itemId;
     if (itemId !== undefined && (typeof itemId !== "string" || itemId.length === 0)) {
       return c.json({ ok: false, error: "expected { itemId?: string }" }, 400);
     }
-    const result = statusBarOps.refresh(itemId);
+    const result = await statusBarOps.refresh(itemId);
     return c.json(result, result.ok ? 200 : 404);
   });
 
-  app.post("/status-bar/toggle", (c) => {
+  app.post("/status-bar/toggle", async (c) => {
     const body = readJsonBody(c);
     if (body === undefined) return c.json({ ok: false, error: "invalid JSON body" }, 400);
     const visible = (body as { visible?: unknown }).visible;
     if (visible !== undefined && typeof visible !== "boolean") {
       return c.json({ ok: false, error: "expected { visible?: boolean }" }, 400);
     }
-    const result = statusBarOps.toggle(visible);
+    const result = await statusBarOps.toggle(visible);
     return c.json(result, result.ok ? 200 : 409);
   });
 
   // フォントサイズをキーバインド1回分だけ拡大・縮小、またはconfig値へリセットする
   // （現在の実効フォントサイズをpxで返す。configファイルのappearance.fontSize自体は変更しない）
-  app.post("/font-size", (c) => {
+  app.post("/font-size", async (c) => {
     const body = readJsonBody(c);
     if (body === undefined) return c.json({ ok: false, error: "invalid JSON body" }, 400);
     const action = parseFontSizeAction(body);
@@ -1885,18 +1907,17 @@ export function createIpcHandler(deps: IpcHandlerDeps): IpcHandler {
         400,
       );
     }
-    const fontSize =
-      action === "increase"
-        ? increaseFontSize()
-        : action === "decrease"
-          ? decreaseFontSize()
-          : resetFontSize();
+    const fontSize = await (action === "increase"
+      ? increaseFontSize()
+      : action === "decrease"
+        ? decreaseFontSize()
+        : resetFontSize());
     return c.json({ ok: true, fontSize });
   });
 
   // OSのデスクトップ通知を出す（config内のniwa.notifyと同じ実体）。クリックしてもniwatermへの
   // フォーカス移動は行わない（通知のクリックを検知する仕組みが無いための制約）
-  app.post("/notify", (c) => {
+  app.post("/notify", async (c) => {
     const body = readJsonBody(c);
     if (body === undefined) return c.json({ ok: false, error: "invalid JSON body" }, 400);
     const parsed = parseNotifyBody(body);
@@ -1910,7 +1931,7 @@ export function createIpcHandler(deps: IpcHandlerDeps): IpcHandler {
         400,
       );
     }
-    sendNotification(parsed);
+    await sendNotification(parsed);
     return c.json({ ok: true });
   });
 
@@ -1918,7 +1939,7 @@ export function createIpcHandler(deps: IpcHandlerDeps): IpcHandler {
   // まとめて行う。人間がAIの操作結果を任意に目視確認するための高レベルコマンド
   // （switch-tab/focus-tileと違いワークスペース跨ぎ・ウィンドウ前面化まで面倒を見る）。
   // 対象ワークスペースが非アクティブであること自体はこのコマンドの通常の対象ケースなので409にはしない
-  app.post("/show-tab", (c) => {
+  app.post("/show-tab", async (c) => {
     const body = readJsonBody(c);
     if (body === undefined) return c.json({ ok: false, error: "invalid JSON body" }, 400);
     const parsed = parseTabIdBody(body);
@@ -1927,7 +1948,7 @@ export function createIpcHandler(deps: IpcHandlerDeps): IpcHandler {
     if (!location) return c.json({ ok: false, error: `tab not found: ${parsed.tabId}` }, 404);
     workspaceManager.showTab(parsed.tabId);
     // そのタブが載っているウィンドウを前面に出す（別ウィンドウのタブを指されることもある）
-    activateWindow(windowOps.windowIdOfTab(parsed.tabId));
+    await activateWindow(windowOps.windowIdOfTab(parsed.tabId));
     return c.json({ ok: true, workspaceId: location.workspaceId, tileId: location.tileId });
   });
 
@@ -1941,6 +1962,9 @@ export function createIpcHandler(deps: IpcHandlerDeps): IpcHandler {
     try {
       return await route({ req, json: jsonResponse });
     } catch (err) {
+      if (err instanceof GuiUnavailableError) {
+        return jsonResponse({ ok: false, error: err.message }, 503);
+      }
       console.error(err);
       return textResponse("Internal Server Error", 500);
     }

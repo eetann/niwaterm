@@ -39,6 +39,10 @@ interface ServerOptions {
   /** `--state-dir`。無ければワークスペースの状態を保存も復元もしない */
   stateDir: string | null;
   platform: "win32" | "darwin" | "linux";
+  /** `--app-variant`。CLIへの応答で名乗るアプリ名 */
+  appVariant: string;
+  /** サーバーのプロセスID */
+  pid: number;
 }
 
 interface NiwaServerHost {
@@ -81,6 +85,13 @@ interface NiwaServerHost {
   writeStateFile(name: string, text: string): void;
   /** ディレクトリがあるか */
   dirExists(path: string): boolean;
+  /** ファイルがあるか */
+  fileExists(path: string): boolean;
+  /**
+   * PTYを使わずに子プロセスを動かす。`options`はpackages/core/process-run.tsの`RunProcessOptions`のJSON。
+   * 終わると`__niwaServer.process(id, …)`へ`{ exitCode, stdout, stderr }`か`{ error }`が届く
+   */
+  runProcess(id: number, options: string): void;
   /** イベントループを終えてサーバーを止める */
   exit(): void;
   /** 接続`conn`のチャネル`channel`へ、端末のスナップショットとそれ以降の出力を流す */
@@ -112,6 +123,8 @@ interface NiwaServerEntry {
   timer(id: number): void;
   /** 端末の出来事。`text`は`TerminalEvent`のJSON */
   terminal(id: string, text: string): void;
+  /** `runProcess`で動かした子プロセスが終わった。`text`は結果のJSON */
+  process(id: number, text: string): void;
 }
 
 declare const __host: NiwaServerHost;

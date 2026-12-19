@@ -84,6 +84,12 @@ pub enum Command {
         conn: u64,
         channel: u32,
     },
+    /// PTYを使わずに子プロセスを動かす。`options`はJSON（js/host.d.tsの`runProcess`）。
+    /// 終わったら`__niwaServer.process(id, 結果)`を呼ぶ
+    RunProcess {
+        id: u64,
+        options: String,
+    },
 }
 
 pub struct JsHost {
@@ -292,6 +298,22 @@ fn install_host<'js>(
             std::path::Path::new(&path).is_dir()
         })?,
     )?;
+    host.set(
+        "fileExists",
+        Function::new(ctx.clone(), |path: String| {
+            std::path::Path::new(&path).is_file()
+        })?,
+    )?;
+    let c = commands.clone();
+    host.set(
+        "runProcess",
+        Function::new(ctx.clone(), move |id: f64, options: String| {
+            c.borrow_mut().push(Command::RunProcess {
+                id: to_id(id),
+                options,
+            });
+        })?,
+    )?;
     let c = commands.clone();
     host.set(
         "exit",
@@ -428,6 +450,11 @@ impl JsHost {
     /// 端末の出来事。`event`はJSON（js/host.d.tsの`TerminalEvent`）
     pub fn terminal(&self, id: &str, event: &str) {
         self.call("terminal", (id.to_owned(), event.to_owned()));
+    }
+
+    /// `runProcess`で動かした子プロセスが終わった。`result`はJSON
+    pub fn process(&self, id: u64, result: &str) {
+        self.call("process", (id as f64, result.to_owned()));
     }
 
     /// 溜まった頼みごとを受け取る

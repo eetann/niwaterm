@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ControlMessage } from "../../../packages/protocol/src/control";
-import { createRpc, type Handler } from "./rpc";
+import { ConnectionClosedError, createRpc, type Handler, RemoteCallError } from "./rpc";
 
 function setup(handlers: Record<string, Handler>) {
   const sent: Array<[number, ControlMessage]> = [];
@@ -58,5 +58,43 @@ describe("createRpc", () => {
     rpc.message(1, JSON.stringify({ type: "notify", method: "x" }));
     expect(sent).toEqual([]);
     expect(logs).toHaveLength(2);
+  });
+});
+
+describe("サーバーからの呼び出し", () => {
+  test("callを送り、同じ番号のresultで決着する", async () => {
+    const { rpc, sent } = setup({});
+    const answered = rpc.call(7, "gui.fontSize", { action: "increase" });
+    expect(sent).toEqual([
+      [7, { type: "call", id: 1, method: "gui.fontSize", params: { action: "increase" } }],
+    ]);
+    rpc.message(7, JSON.stringify({ type: "result", id: 1, result: 15 }));
+    expect(await answered).toBe(15);
+  });
+
+  test("errorで答えたら失敗する", async () => {
+    const { rpc } = setup({});
+    const answered = rpc.call(7, "gui.notify", null);
+    rpc.message(7, JSON.stringify({ type: "error", id: 1, error: { message: "denied" } }));
+    await expect(answered).rejects.toBeInstanceOf(RemoteCallError);
+  });
+
+  test("別の接続からの同じ番号の答えは受け取らない", async () => {
+    const { rpc, logs } = setup({});
+    const answered = rpc.call(7, "gui.fontSize", null);
+    rpc.message(8, JSON.stringify({ type: "result", id: 1, result: 99 }));
+    expect(logs).toHaveLength(1);
+    rpc.message(7, JSON.stringify({ type: "result", id: 1, result: 15 }));
+    expect(await answered).toBe(15);
+  });
+
+  test("答える前に接続が切れたら、その接続への呼び出しだけ失敗する", async () => {
+    const { rpc } = setup({});
+    const lost = rpc.call(7, "gui.fontSize", null);
+    const kept = rpc.call(8, "gui.fontSize", null);
+    rpc.disconnected(7);
+    await expect(lost).rejects.toBeInstanceOf(ConnectionClosedError);
+    rpc.message(8, JSON.stringify({ type: "result", id: 2, result: 3 }));
+    expect(await kept).toBe(3);
   });
 });

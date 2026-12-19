@@ -3,17 +3,46 @@
 
 import { timers } from "./globals";
 
-import type { NiwatermConfig } from "@niwaterm/config";
+import type { NiwatermConfig, ShellProfile } from "@niwaterm/config";
+import { resolveLayouts, resolveShellProfiles } from "../../../packages/core/config-resolve";
+import { createShellRunner, detectShellProfiles } from "../../../packages/core/process-run";
+import { createLayoutSource, type ProjectConfigHost } from "../../../packages/core/project-config";
 import { watchUserConfig } from "../../../packages/core/user-config";
 import type { Notify } from "../../../packages/protocol/src/control";
-import { loadServerConfig } from "./config";
+import { loadServerConfig, openConfigVm } from "./config";
+import { createGuiClients } from "./gui";
+import { createServerIpc } from "./ipc";
 import { createServerModel } from "./model";
+import { createProcesses } from "./processes";
 import { createRpc, type Handler } from "./rpc";
 import { createServerSessions } from "./session";
 import { createTerminals } from "./terminals";
 
 const options = JSON.parse(__host.options) as ServerOptions;
 const terminals = createTerminals(__host);
+const processes = createProcesses(__host);
+
+/** 最後に読めた設定（設定ファイルが無ければnull） */
+let userConfig: NiwatermConfig | null = null;
+/** Windowsで見つけたPowerShell・WSLのディストロ。設定のshell.profilesと合わせて並べる */
+let detectedShellProfiles: ShellProfile[] = [];
+if (options.platform === "win32") {
+  void detectShellProfiles(processes.run, (message) => __host.log("log", message)).then(
+    (profiles) => {
+      detectedShellProfiles = profiles;
+    },
+  );
+}
+
+const projectConfigHost: ProjectConfigHost = {
+  platform: options.platform,
+  dirExists: (path) => __host.dirExists(path),
+  fileExists: (path) => __host.fileExists(path),
+  packageEntry: options.packageEntry,
+  openConfigVm: (entry, packageEntry) => openConfigVm(__host, entry, packageEntry),
+  runShell: createShellRunner(processes.run, options.platform),
+  log: __host.log,
+};
 
 /** モデルの変化を知らせる接続（`model.subscribe`した接続） */
 const subscribers = new Set<number>();
@@ -46,14 +75,30 @@ const configStatus = loadServerConfig(
     entry: options.config,
     packageEntry: options.packageEntry,
     log: __host.log,
-    onLoad: (config) => model.setConfig(config as NiwatermConfig | null),
+    onLoad(config) {
+      userConfig = config as NiwatermConfig | null;
+      model.setConfig(userConfig);
+    },
   },
   watchUserConfig,
 );
 
+const gui = createGuiClients((conn, method, params) => rpc.call(conn, method, params));
+
+const ipc = createServerIpc({
+  appVariant: options.appVariant,
+  pid: options.pid,
+  manager: model.manager,
+  gui: gui.call,
+  getShellProfiles: () => resolveShellProfiles(userConfig, detectedShellProfiles),
+  getLayoutSource: () => createLayoutSource(resolveLayouts(userConfig), projectConfigHost),
+});
+
 const handlers: Record<string, Handler> = {
   ping: () => ({ pong: true }),
   ...terminals.handlers,
+  ...gui.handlers,
+  ...ipc.handlers,
   "config.status": () => configStatus(),
   "model.snapshot": () => model.snapshot(),
   "model.call": (params) => model.call(params),
@@ -79,7 +124,10 @@ globalThis.__niwaServer = {
   message: rpc.message,
   disconnected(conn) {
     subscribers.delete(conn);
+    gui.disconnected(conn);
+    rpc.disconnected(conn);
   },
   timer: timers.fire,
   terminal: terminals.event,
+  process: processes.done,
 };

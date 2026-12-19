@@ -9,6 +9,7 @@ pub mod conn;
 pub mod frame;
 pub mod handshake;
 pub mod js;
+pub mod process;
 pub mod server;
 pub mod socket;
 pub mod state_file;

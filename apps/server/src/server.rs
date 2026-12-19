@@ -21,6 +21,7 @@ use crate::{
     frame::{self, CONTROL_CHANNEL},
     handshake::{self, Answer, ServerInfo},
     js::{Command, JsHost, TerminalOp},
+    process,
     socket::{Listener, Stream},
     stream::{ClientMessage, ServerMessage},
     terminal::{Notice, Terminal, Terminals},
@@ -44,6 +45,8 @@ pub struct Options {
     pub config: Option<PathBuf>,
     /// ワークスペースの状態（workspaces.json）を置くディレクトリ。無ければ保存も復元もしない
     pub state_dir: Option<PathBuf>,
+    /// CLIへの応答で名乗るアプリ名（`niwaterm-wip`など）。CLIは狙ったインスタンスか確かめる
+    pub app_variant: String,
     pub info: ServerInfo,
     /// サーバーのJS（バンドル済み）
     pub script: String,
@@ -69,6 +72,11 @@ enum Event {
         id: String,
         notice: Notice,
     },
+    /// `runProcess`で動かした子プロセスが終わった
+    Process {
+        id: u64,
+        result: String,
+    },
 }
 
 struct Connection {
@@ -84,6 +92,8 @@ pub fn run(options: Options, ready: impl FnOnce()) -> Result<(), String> {
         "packageEntry": niwaterm_config_vm::package_entry().map(|p| p.to_string_lossy().into_owned()),
         "stateDir": options.state_dir.as_ref().map(|p| p.to_string_lossy()),
         "platform": PLATFORM,
+        "appVariant": options.app_variant,
+        "pid": std::process::id(),
     });
     let terminals = Terminals::default();
     let host = JsHost::new(&options.script, &js_options, &terminals)?;
@@ -291,6 +301,10 @@ impl Loop {
                 self.host.terminal(&id, &notice.to_json().to_string());
                 self.apply_commands();
             }
+            Event::Process { id, result } => {
+                self.host.process(id, &result);
+                self.apply_commands();
+            }
         }
     }
 
@@ -420,6 +434,12 @@ impl Loop {
                     }
                 }
                 Command::AttachTerminal { conn, id, channel } => self.attach(conn, id, channel),
+                Command::RunProcess { id, options } => {
+                    let events = self.events.clone();
+                    process::spawn(&options, move |result| {
+                        let _ = events.send(Event::Process { id, result });
+                    });
+                }
                 Command::DetachTerminal { conn, channel } => {
                     if let Some(id) = self.channels.remove(&(conn, channel))
                         && let Some(t) = self.terminals.borrow().get(&id)

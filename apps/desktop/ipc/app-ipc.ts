@@ -5,6 +5,7 @@ import type { NiwaNotifyOptions } from "@niwaterm/config";
 import { createIpcHandler, type IpcHandler } from "../../../packages/core/ipc-handler";
 import type { WindowOps } from "../../../packages/core/window-manager";
 import type { WorkspaceManager } from "../../../packages/core/workspace-manager";
+import { buildKeybindList } from "../../../packages/core/keybind-list";
 import { hoverButtonContextOf } from "../../../packages/core/tab-context";
 import { revealedHover } from "../ui/hover-buttons";
 import type { StatusBarOps } from "../../../packages/core/ipc-handler";
@@ -53,7 +54,7 @@ export function createAppIpcHandler(options: AppIpcOptions): IpcHandler {
     decreaseFontSize: () => config.decreaseFontSize(),
     resetFontSize: () => config.resetFontSize(),
     sendNotification: options.sendNotification,
-    getKeybindings: () => config.resolved().keybindings,
+    listKeybindings: () => buildKeybindList(config.resolved().keybindings),
     getConfigSummary: () => config.summary(),
     windowOps,
     setSidebarView: (viewId) => options.sidebar.show(viewId),
