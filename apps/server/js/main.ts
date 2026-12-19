@@ -3,8 +3,8 @@
 
 import { timers } from "./globals";
 
-import type { NiwatermConfig, ShellProfile } from "@niwaterm/config";
-import { resolveLayouts, resolveShellProfiles } from "../../../packages/core/config-resolve";
+import type { NiwatermConfig } from "@niwaterm/config";
+import { remoteGuiNiwa } from "../../../packages/core/gui-niwa";
 import { createShellRunner, detectShellProfiles } from "../../../packages/core/process-run";
 import { createLayoutSource, type ProjectConfigHost } from "../../../packages/core/project-config";
 import { watchUserConfig } from "../../../packages/core/user-config";
@@ -13,6 +13,7 @@ import { loadServerConfig, openConfigVm } from "./config";
 import { createGuiClients } from "./gui";
 import { createServerIpc } from "./ipc";
 import { createServerModel } from "./model";
+import { createServerNiwa } from "./niwa";
 import { createProcesses } from "./processes";
 import { createRpc, type Handler } from "./rpc";
 import { createServerSessions } from "./session";
@@ -21,18 +22,7 @@ import { createTerminals } from "./terminals";
 const options = JSON.parse(__host.options) as ServerOptions;
 const terminals = createTerminals(__host);
 const processes = createProcesses(__host);
-
-/** 最後に読めた設定（設定ファイルが無ければnull） */
-let userConfig: NiwatermConfig | null = null;
-/** Windowsで見つけたPowerShell・WSLのディストロ。設定のshell.profilesと合わせて並べる */
-let detectedShellProfiles: ShellProfile[] = [];
-if (options.platform === "win32") {
-  void detectShellProfiles(processes.run, (message) => __host.log("log", message)).then(
-    (profiles) => {
-      detectedShellProfiles = profiles;
-    },
-  );
-}
+const runShell = createShellRunner(processes.run, options.platform);
 
 const projectConfigHost: ProjectConfigHost = {
   platform: options.platform,
@@ -40,7 +30,7 @@ const projectConfigHost: ProjectConfigHost = {
   fileExists: (path) => __host.fileExists(path),
   packageEntry: options.packageEntry,
   openConfigVm: (entry, packageEntry) => openConfigVm(__host, entry, packageEntry),
-  runShell: createShellRunner(processes.run, options.platform),
+  runShell,
   log: __host.log,
 };
 
@@ -67,31 +57,51 @@ const model = createServerModel({
   },
   // GUIだけのときと同じく、最後のタブを閉じたら終わる（常駐の仕方はサーバーの起動・停止の作りで決める）
   onAllClosed: () => __host.exit(),
+  onBell: (tabId) => void niwa.bell(tabId),
 });
 
-const configStatus = loadServerConfig(
+const gui = createGuiClients((conn, method, params) => rpc.call(conn, method, params));
+const guiNiwa = remoteGuiNiwa(gui.call, (message) => __host.log("error", `[config] ${message}`));
+
+const niwa = createServerNiwa({
+  platform: options.platform,
+  configEntry: options.config,
+  manager: model.manager,
+  runShell,
+  gui: guiNiwa,
+  fileExists: (path) => __host.fileExists(path),
+  reload: () => config.reload(),
+  log: __host.log,
+});
+
+const config = loadServerConfig(
   __host,
   {
     entry: options.config,
     packageEntry: options.packageEntry,
     log: __host.log,
-    onLoad(config) {
-      userConfig = config as NiwatermConfig | null;
-      model.setConfig(userConfig);
+    niwa: niwa.vmHost,
+    onLoad(loaded) {
+      model.setConfig(niwa.apply(loaded as NiwatermConfig | null));
     },
   },
   watchUserConfig,
 );
 
-const gui = createGuiClients((conn, method, params) => rpc.call(conn, method, params));
+// Windowsで見つけたPowerShell・WSLのディストロを、設定のshell.profilesと合わせて並べる
+if (options.platform === "win32") {
+  void detectShellProfiles(processes.run, (message) => __host.log("log", message)).then(
+    (profiles) => model.setConfig(niwa.setDetectedShellProfiles(profiles)),
+  );
+}
 
 const ipc = createServerIpc({
   appVariant: options.appVariant,
   pid: options.pid,
   manager: model.manager,
   gui: gui.call,
-  getShellProfiles: () => resolveShellProfiles(userConfig, detectedShellProfiles),
-  getLayoutSource: () => createLayoutSource(resolveLayouts(userConfig), projectConfigHost),
+  getShellProfiles: () => niwa.resolved().shellProfiles,
+  getLayoutSource: () => createLayoutSource(niwa.resolved().layouts, projectConfigHost),
 });
 
 const handlers: Record<string, Handler> = {
@@ -99,7 +109,8 @@ const handlers: Record<string, Handler> = {
   ...terminals.handlers,
   ...gui.handlers,
   ...ipc.handlers,
-  "config.status": () => configStatus(),
+  ...guiNiwa.handlers,
+  "config.status": () => config.status(),
   "model.snapshot": () => model.snapshot(),
   "model.call": (params) => model.call(params),
   // 以降の変化を`model.changed`で受け取る。今の状態を返す

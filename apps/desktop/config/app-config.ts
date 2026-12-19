@@ -18,6 +18,7 @@ import {
   resolveConfig,
 } from "../../../packages/core/config-resolve";
 import { buildConfigSummary, type ConfigSummary } from "../../../packages/core/config-summary";
+import { isNiwa } from "../../../packages/core/niwa-api";
 import type { HostPlatform } from "../../../packages/core/host-platform";
 import type { NiwaUiHost } from "../../../packages/core/niwa-ui";
 import type { WorkspaceManager } from "../../../packages/core/workspace-manager";
@@ -31,17 +32,6 @@ const FONT_SIZE_STEP = 1;
 
 function clampFontSize(size: number): number {
   return Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, size));
-}
-
-/** `niwa`のオブジェクトか（設定VMへ渡すときに`{ $niwa: true }`の目印にする） */
-function isNiwa(value: unknown): boolean {
-  if (typeof value !== "object" || value === null) return false;
-  const v = value as Record<string, unknown>;
-  return (
-    typeof v["keybind"] === "function" &&
-    typeof v["prefix"] === "function" &&
-    typeof v["tab"] === "object"
-  );
 }
 
 export interface AppConfigOptions {

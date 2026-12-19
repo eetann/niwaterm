@@ -134,6 +134,17 @@ export interface NiwaApiHandle {
   runDefaultOpenLink(event: NiwaLinkEvent): void;
 }
 
+/** `niwa`のオブジェクトか（設定VMへ渡すときに`{ $niwa: true }`の目印にする） */
+export function isNiwa(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v["keybind"] === "function" &&
+    typeof v["prefix"] === "function" &&
+    typeof v["tab"] === "object"
+  );
+}
+
 function isCopyModeOptions<T extends { mode?: string }>(
   opts: T | undefined,
 ): opts is T & Pick<CopyModeKeybindOptions, "mode"> {

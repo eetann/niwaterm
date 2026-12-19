@@ -1,7 +1,7 @@
 // 設定ファイルを評価する設定VM（Rust側のapps/server/src/config.rs）を、GUIのRust拡張の`ConfigVm`・
 // `ConfigWatcher`と同じ形に包む。packages/core/config-vm.ts・user-config.tsをGUIと共有するため
 
-import type { NativeConfigVm, OpenConfigVm } from "../../../packages/core/config-vm";
+import type { ConfigVmHost, NativeConfigVm, OpenConfigVm } from "../../../packages/core/config-vm";
 import type { ConfigWatcher, watchUserConfig } from "../../../packages/core/user-config";
 
 export interface ConfigHost {
@@ -98,31 +98,43 @@ export interface ServerConfigOptions {
   /** `@niwaterm/config`として読ませるファイル。見つからなければnull */
   packageEntry: string | null;
   log(level: "log" | "error", message: string): void;
+  /** 設定の関数へ渡す`niwa`。読み直すたびに作り直すので、呼ばれた時点の値を引く */
+  niwa?: Pick<ConfigVmHost, "niwa" | "isNiwa">;
   /** 読めたとき。設定ファイルが無ければnull */
   onLoad?(config: unknown): void;
 }
 
-/** 設定ファイルを読み、変わるたびに読み直す。今の状態を返す */
+export interface ServerConfig {
+  status(): ConfigStatus;
+  /** 変化を待たずに今すぐ読み直す（設定ファイルが無ければ何もしない） */
+  reload(): void;
+}
+
+/** 設定ファイルを読み、変わるたびに読み直す */
 export function loadServerConfig(
   host: ConfigHost,
   options: ServerConfigOptions,
   watch: typeof watchUserConfig,
-): () => ConfigStatus {
+): ServerConfig {
   const status: ConfigStatus = { entry: options.entry, loaded: false, error: null };
+  const idle: ServerConfig = { status: () => ({ ...status }), reload: () => {} };
   const { entry, packageEntry } = options;
-  if (entry === null) return () => ({ ...status });
+  if (entry === null) return idle;
   if (packageEntry === null) {
     status.error = "@niwaterm/configのソースが見つかりません";
     options.log("error", `[config] ${status.error}`);
-    return () => ({ ...status });
+    return idle;
   }
-  watch({
+  const niwa = options.niwa;
+  const watching = watch({
     entry,
     open: openConfigVm(host, entry, packageEntry),
     watch: (paths) => watchFiles(host, paths),
-    // サーバーの`niwa.*`はまだ無い。設定の関数から呼ぶと「niwa.…はありません」で失敗する
     host: {
-      niwa: {},
+      get niwa() {
+        return niwa?.niwa ?? {};
+      },
+      isNiwa: (value) => niwa?.isNiwa?.(value) ?? false,
       log: (level, message) =>
         options.log(level === "error" || level === "warn" ? "error" : "log", `[config] ${message}`),
     },
@@ -136,5 +148,5 @@ export function loadServerConfig(
       options.log("error", `[config] ${message}`);
     },
   });
-  return () => ({ ...status });
+  return { status: () => ({ ...status }), reload: watching.reload };
 }

@@ -754,7 +754,7 @@ export interface IpcStatusBarOps {
   toggle(visible: boolean | undefined): MaybePromise<StatusBarToggleResult>;
 }
 
-type MaybePromise<T> = T | Promise<T>;
+export type MaybePromise<T> = T | Promise<T>;
 
 /**
  * GUIにしか無い機能（フォント・通知・サイドバーなど）を頼まれたのに、頼めるGUIが居ないときに投げる。

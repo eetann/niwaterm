@@ -1,4 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import {
+  resolveBoard,
+  resolveResume,
+  resolveTerminal,
+} from "../../../packages/core/config-resolve";
 import type { StateFiles } from "../../../packages/core/state-files";
 import { createServerModel, type ServerModelOptions } from "./model";
 import { createServerSessions, type SessionHost } from "./session";
@@ -70,7 +75,13 @@ function firstTab(model: ReturnType<typeof setup>["model"]) {
 describe("createServerModel", () => {
   test("大きさが届くまでタブのシェルを起動しない。起動には設定のシェルを使う", () => {
     const s = setup();
-    s.model.setConfig({ shell: { default: "fish" } });
+    s.model.setConfig({
+      defaultShell: "fish",
+      workspaceDefaultCwd: undefined,
+      board: resolveBoard(null),
+      terminal: resolveTerminal(null),
+      resume: resolveResume(null),
+    });
     expect(s.spawned).toEqual([]);
     const { tabId } = firstTab(s.model);
     s.model.call({ method: "handleResize", args: [tabId, 100, 30, 8, 18] });

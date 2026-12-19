@@ -86,26 +86,26 @@ describe("loadServerConfig", () => {
 
   test("設定ファイルを渡されなければ読まない", () => {
     let watched = false;
-    const status = loadServerConfig(fakeHost(), { entry: null, packageEntry: "/p", log }, () => {
+    const config = loadServerConfig(fakeHost(), { entry: null, packageEntry: "/p", log }, () => {
       watched = true;
       return { stop() {}, reload() {} };
     });
-    expect(status()).toEqual({ entry: null, loaded: false, error: null });
+    expect(config.status()).toEqual({ entry: null, loaded: false, error: null });
     expect(watched).toBe(false);
   });
 
   test("@niwaterm/configが見つからなければ誤りにする", () => {
-    const status = loadServerConfig(
+    const config = loadServerConfig(
       fakeHost(),
       { entry: "/c.ts", packageEntry: null, log },
       () => ({ stop() {}, reload() {} }),
     );
-    expect(status().error).toContain("@niwaterm/config");
+    expect(config.status().error).toContain("@niwaterm/config");
   });
 
   test("読めた・読めなかったを覚える", () => {
     let options: UserConfigOptions | undefined;
-    const status = loadServerConfig(
+    const config = loadServerConfig(
       fakeHost(),
       { entry: "/c.ts", packageEntry: "/p", log },
       (o) => {
@@ -114,10 +114,30 @@ describe("loadServerConfig", () => {
       },
     );
     options?.onLoad({ shell: "zsh" });
-    expect(status()).toEqual({ entry: "/c.ts", loaded: true, error: null });
+    expect(config.status()).toEqual({ entry: "/c.ts", loaded: true, error: null });
     options?.onError("SyntaxError");
-    expect(status()).toEqual({ entry: "/c.ts", loaded: true, error: "SyntaxError" });
+    expect(config.status()).toEqual({ entry: "/c.ts", loaded: true, error: "SyntaxError" });
     options?.onLoad(null);
-    expect(status()).toEqual({ entry: "/c.ts", loaded: false, error: null });
+    expect(config.status()).toEqual({ entry: "/c.ts", loaded: false, error: null });
+  });
+
+  test("設定の関数へ渡すniwaは呼ばれた時点のものを引き、読み直しを頼める", () => {
+    let options: UserConfigOptions | undefined;
+    let reloaded = 0;
+    const holder = { niwa: { first: true } as object, isNiwa: (v: unknown) => v === holder.niwa };
+    const config = loadServerConfig(
+      fakeHost(),
+      { entry: "/c.ts", packageEntry: "/p", log, niwa: holder },
+      (o) => {
+        options = o;
+        return { stop() {}, reload: () => void (reloaded += 1) };
+      },
+    );
+    const next = { second: true };
+    holder.niwa = next;
+    expect(options?.host.niwa).toBe(next);
+    expect(options?.host.isNiwa?.(next)).toBe(true);
+    config.reload();
+    expect(reloaded).toBe(1);
   });
 });

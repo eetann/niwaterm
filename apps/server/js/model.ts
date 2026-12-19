@@ -4,9 +4,9 @@
 // クライアントへは、変化をまとめて`onChanged`で知らせ、`snapshot`で今の状態を渡す。描画のための計算
 // （サイドバー・ステータスバーの組み立てなど）はクライアントが行う。
 
-import type { NiwatermConfig } from "@niwaterm/config";
 import { resolveBoardNewTabCwd } from "../../../packages/core/board-worktree";
 import {
+  type ResolvedConfig,
   resolveBoard,
   resolveResume,
   resolveShell,
@@ -23,6 +23,7 @@ import {
   type StateFiles,
 } from "../../../packages/core/state-files";
 import type { CreateTerminalSession } from "../../../packages/core/terminal-session";
+import type { TabId } from "../../../packages/core/tile-layout";
 import { createWindowManager, type WindowId } from "../../../packages/core/window-manager";
 import type { AppRenderState } from "../../../packages/core/workspace-manager";
 
@@ -42,6 +43,8 @@ export interface ServerModelOptions {
   onChanged(): void;
   /** 最後のウィンドウが閉じた */
   onAllClosed(): void;
+  /** タブの端末がベルを鳴らした */
+  onBell?(tabId: TabId): void;
 }
 
 export interface ModelSnapshot {
@@ -59,8 +62,8 @@ export interface ModelCall {
 
 export interface ServerModel {
   manager: WindowManager;
-  /** 設定ファイルを読めた（nullは設定ファイルが無い） */
-  setConfig(config: NiwatermConfig | null): void;
+  /** 設定を解き直した */
+  setConfig(config: ConfiguredValues): void;
   snapshot(): ModelSnapshot;
   /** クライアントからのモデルの操作 */
   call(params: unknown): unknown;
@@ -69,23 +72,18 @@ export interface ServerModel {
 }
 
 /** 設定のうち、モデルが使う値 */
-interface ConfiguredValues {
-  defaultShell: string | undefined;
-  workspaceDefaultCwd: string | undefined;
-  board: ReturnType<typeof resolveBoard>;
-  terminal: ReturnType<typeof resolveTerminal>;
-  resume: ReturnType<typeof resolveResume>;
-}
+export type ConfiguredValues = Pick<
+  ResolvedConfig,
+  "defaultShell" | "workspaceDefaultCwd" | "board" | "terminal" | "resume"
+>;
 
-function configuredValues(config: NiwatermConfig | null): ConfiguredValues {
-  return {
-    defaultShell: resolveShell(config),
-    workspaceDefaultCwd: resolveWorkspaceDefaultCwd(config),
-    board: resolveBoard(config),
-    terminal: resolveTerminal(config),
-    resume: resolveResume(config),
-  };
-}
+const DEFAULT_CONFIGURED: ConfiguredValues = {
+  defaultShell: resolveShell(null),
+  workspaceDefaultCwd: resolveWorkspaceDefaultCwd(null),
+  board: resolveBoard(null),
+  terminal: resolveTerminal(null),
+  resume: resolveResume(null),
+};
 
 function parseCall(params: unknown): ModelCall {
   if (typeof params !== "object" || params === null || Array.isArray(params)) {
@@ -106,7 +104,7 @@ function parseCall(params: unknown): ModelCall {
 }
 
 export function createServerModel(options: ServerModelOptions): ServerModel {
-  let configured = configuredValues(null);
+  let configured = DEFAULT_CONFIGURED;
 
   const loaded: LoadResult = options.stateFiles
     ? loadPersistedState(options.stateFiles)
@@ -180,12 +178,17 @@ export function createServerModel(options: ServerModelOptions): ServerModel {
       return decision.ok ? decision.command : null;
     },
     isWorktreeMissing: (worktreePath) => worktreeExistence.isMissing(worktreePath),
+    ...(options.onBell !== undefined ? { onBell: options.onBell } : {}),
   });
 
   return {
     manager,
     setConfig(config) {
-      configured = configuredValues(config);
+      configured = config;
+      // 起動済みのタブはスクロールバックの上限を読み直さないため、ここで配って回る
+      manager.applyMaxScrollback(config.terminal.scrollback);
+      // 自動名は付いた時点の方式で固定されるので、方式を変えた分をここで付け直す
+      manager.refreshBoardAutoNames();
       changed();
     },
     snapshot() {
