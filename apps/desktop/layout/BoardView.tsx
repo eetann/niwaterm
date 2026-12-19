@@ -717,7 +717,17 @@ export function BoardView(props: BoardViewProps) {
   // プロジェクトローカルのプリセットは、起動時レイアウトへ紐づけると以後の起動のたびにそのリポジトリの
   // .niwaterm/config.tsが評価され、commandが実行される。CLIはtrustと破壊的操作を2回に分けて聞くが、
   // GUIでモーダルを2枚続けるより1枚へまとめた方が読み飛ばされにくい
+  const showLayoutError = (name: string, projectRoot: string | null, error: string) =>
+    void dialogs.confirm({
+      title: `レイアウト「${name}」を開けません`,
+      description: `${projectRoot ? `${projectRoot}/.niwaterm/config.ts` : "niwaterm.config.ts"}のプリセットに誤りがあります: ${error}`,
+      alert: true,
+    });
   const confirmApplyLayout = async (boardId: string, label: string, entry: LayoutListEntry) => {
+    if (entry.error !== undefined) {
+      showLayoutError(entry.name, entry.projectRoot, entry.error);
+      return;
+    }
     const destructive = `${label}の既存タブ・プロセスはすべて閉じられます。次回の起動時もこのプリセットで組み直します。`;
     const description = entry.projectRoot
       ? `${destructive}このプリセットは ${entry.projectRoot}/.niwaterm/config.ts で定義されているため、起動のたびにこのファイルが評価され、プリセットのcommandが実行されます。信頼できるリポジトリでのみ許可してください。`
@@ -742,9 +752,9 @@ export function BoardView(props: BoardViewProps) {
           },
         ).then(
           (result) => {
-            if (!result.ok) console.error(`[layout] レイアウトを適用できません: ${result.error}`);
+            if (!result.ok) showLayoutError(entry.name, entry.projectRoot, result.error);
           },
-          (err: unknown) => console.error(`[layout] レイアウトを適用できません: ${String(err)}`),
+          (err: unknown) => showLayoutError(entry.name, entry.projectRoot, String(err)),
         );
       },
       entry.projectRoot ? "信頼して適用" : "適用",

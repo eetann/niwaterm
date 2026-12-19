@@ -51,6 +51,28 @@ test("Boardの右クリックの起動時レイアウトから、確かめてプ
   expect(app.shows("text:startup:empty")).toBe(true);
 });
 
+test("誤りのあるプリセットは起動時レイアウトのメニューで印が付き、選ぶと適用せず誤りを見せる", async () => {
+  const app = await open("./fixtures/sidebar.tsx", {
+    width: 900,
+    height: 600,
+    platform: "windows",
+  });
+  await app.wait(50);
+  await app.rightClick("id:sidebar-board >> nth=0");
+  await app.press("text:起動時レイアウト");
+  await app.wait(100);
+  expect(app.count("id:sidebar-layout-error")).toBe(1);
+  await app.press("text:broken");
+  await app.wait(100);
+  expect(app.shows("text:レイアウト「broken」を開けません")).toBe(true);
+  expect(app.texts().some((t) => t.includes("at most 1 tab may set focus:true"))).toBe(true);
+  expect(app.count("id:confirm-cancel")).toBe(0);
+  await app.press("id:confirm-ok");
+  await app.wait(50);
+  expect(app.shows("text:レイアウト「broken」を開けません")).toBe(false);
+  expect(app.shows("text:startup:none")).toBe(true);
+});
+
 test("Boardの右クリックから起動時にコマンドを再実行するかを切り替える", async () => {
   const app = await open("./fixtures/sidebar.tsx", {
     width: 900,

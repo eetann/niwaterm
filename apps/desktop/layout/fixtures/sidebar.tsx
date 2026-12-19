@@ -18,13 +18,30 @@ function App() {
     },
     onAllWorkspacesClosed() {},
   });
-  const config = createAppConfig({
+  const baseConfig = createAppConfig({
     manager: app.manager,
     platform: hostPlatform(),
     configDir: "",
     packageEntry: null,
     getShellRunEnv: () => ({}),
   });
+  // 起動時レイアウトのメニューに、開けない誤りのあるプリセットを並べる
+  const config = {
+    ...baseConfig,
+    resolved: () => ({
+      ...baseConfig.resolved(),
+      layouts: {
+        broken: {
+          layout: {
+            kind: "split",
+            orientation: "vertical",
+            first: { kind: "tile", tabs: [{ focus: true }] },
+            second: { kind: "tile", tabs: [{ focus: true }] },
+          },
+        },
+      },
+    }),
+  } satisfies typeof baseConfig;
   app.manager.newBoard(app.manager.getActiveWorkspaceId());
   const toolbar = useSidebarToolbar(app, config, () => "");
   // ツールバーのボタンが頼んだアクション

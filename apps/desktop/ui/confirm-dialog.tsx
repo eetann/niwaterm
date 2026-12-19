@@ -25,7 +25,12 @@ export interface ConfirmRequest {
   description?: string;
   /** 取り返しのつかない操作。見出しへ警告のアイコンを出す */
   danger?: boolean;
-  /** 実行のボタンの文言。省略時は「実行」 */
+  /**
+   * 知らせるだけの警告。キャンセルのボタンを出さず、見出しへ警告のアイコンを出す。
+   * 閉じ方（ボタン・y・n・Esc）を問わず、答えはキャンセルと同じnullになる
+   */
+  alert?: boolean;
+  /** 実行のボタンの文言。省略時は「実行」（alertなら「閉じる」） */
   okLabel?: string;
   options?: ConfirmOption[];
 }
@@ -64,9 +69,13 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
   );
   const toggle = (id: string) => checked.update((c) => ({ ...c, [id]: !c[id] }));
   const cancelButton = signal<ViewRef | null>(null);
+  const okButton = signal<ViewRef | null>(null);
+  const okLabel = () => props.okLabel ?? (props.alert ? "閉じる" : "実行");
+  // alertは閉じるだけなので、y（実行）で閉じてもキャンセル扱いにする
+  const confirm = () => (props.alert ? props.onCancel() : props.onConfirm(checked()));
   // ボタンにフォーカスがあってもダイアログのキーとして取る
   const keyOptions = { when: "always", overFocused: true } as const;
-  cleanup(keymap.bind("y", () => props.onConfirm(checked()), keyOptions));
+  cleanup(keymap.bind("y", confirm, keyOptions));
   cleanup(keymap.bind("n", () => props.onCancel(), keyOptions));
   cleanup(keymap.bind("escape", () => props.onCancel(), keyOptions));
   for (const option of props.options ?? []) {
@@ -82,10 +91,11 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
         if (!e.open) props.onCancel();
       }}
       // Enter・Spaceの誤爆が実行ではなくキャンセルに落ちるよう、キャンセルのボタンへフォーカスを置く
-      onOpen={() => cancelButton()?.focus()}
+      // alertにはキャンセルが無いので、閉じるボタンへ置く
+      onOpen={() => (props.alert ? okButton() : cancelButton())?.focus()}
     >
       <View class="flex-row items-center gap-2">
-        <If when={props.danger}>
+        <If when={props.danger || props.alert}>
           {() => <Icon icon={lucideIcon("triangle-alert") ?? CircleQuestionMark} color="warning" />}
         </If>
         <Text class="flex-1 text-base text-popover-foreground">{props.title}</Text>
@@ -129,29 +139,34 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
         )}
       </If>
       <View class="flex-row justify-end gap-2 pt-1">
+        <If when={!props.alert}>
+          {() => (
+            <View
+              ref={(ref) => cancelButton.set(ref)}
+              testID="confirm-cancel"
+              class={`${BUTTON_CLASS} border-input hover:bg-accent`}
+              accessibilityLabel="キャンセル"
+              onPress={() => props.onCancel()}
+            >
+              <Kbd label="n" />
+              <Text class="text-sm text-popover-foreground">キャンセル</Text>
+            </View>
+          )}
+        </If>
         <View
-          ref={(ref) => cancelButton.set(ref)}
-          testID="confirm-cancel"
-          class={`${BUTTON_CLASS} border-input hover:bg-accent`}
-          accessibilityLabel="キャンセル"
-          onPress={() => props.onCancel()}
-        >
-          <Kbd label="n" />
-          <Text class="text-sm text-popover-foreground">キャンセル</Text>
-        </View>
-        <View
+          ref={(ref) => okButton.set(ref)}
           testID="confirm-ok"
           class={
             props.danger
               ? `${BUTTON_CLASS} border-destructive bg-destructive/10 hover:bg-destructive/20`
               : `${BUTTON_CLASS} border-primary bg-primary hover:bg-primary/90`
           }
-          accessibilityLabel={props.okLabel ?? "実行"}
-          onPress={() => props.onConfirm(checked())}
+          accessibilityLabel={okLabel()}
+          onPress={confirm}
         >
           <Kbd label="y" tone={props.danger ? "destructive" : "primary"} />
           <Text class={`text-sm ${props.danger ? "text-destructive" : "text-primary-foreground"}`}>
-            {props.okLabel ?? "実行"}
+            {okLabel()}
           </Text>
         </View>
       </View>

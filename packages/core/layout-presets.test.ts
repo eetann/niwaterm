@@ -1,4 +1,4 @@
-import type { LayoutsConfig } from "@niwaterm/config";
+import type { LayoutPreset, LayoutsConfig } from "@niwaterm/config";
 import { describe, expect, test } from "./testing";
 import { BUILTIN_LAYOUT_DESCRIPTIONS } from "./builtin-layouts";
 import {
@@ -115,6 +115,16 @@ describe("listResolvedLayouts", () => {
     };
     expect(await listResolvedLayouts(root, globalSource(shadowed))).toEqual([
       { name: "empty", description: "user empty", projectRoot: null },
+    ]);
+  });
+
+  test("validateを渡すと、誤りのあるプリセットにだけerrorが付く", async () => {
+    const validate = (preset: LayoutPreset) =>
+      preset.description === "global dev" ? "broken" : null;
+    expect(await listResolvedLayouts(root, globalSource(GLOBAL), validate)).toEqual([
+      { name: "dev", description: "global dev", projectRoot: null, error: "broken" },
+      { name: "zzz", projectRoot: null },
+      BUILTIN_EMPTY,
     ]);
   });
 });

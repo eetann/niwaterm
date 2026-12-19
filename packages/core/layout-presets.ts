@@ -62,6 +62,8 @@ export interface LayoutListEntry {
   projectRoot: string | null;
   /** 設定ファイルではなくビルトイン（builtin-layouts.ts）由来 */
   builtin?: boolean;
+  /** 開くと失敗する誤り。listResolvedLayoutsにvalidateを渡したときだけ調べる */
+  error?: string;
 }
 
 /**
@@ -71,12 +73,19 @@ export interface LayoutListEntry {
 export async function listResolvedLayouts(
   cwd: string | undefined,
   source: LayoutSource,
+  /**
+   * プリセットの誤りを調べる。layout-apply.tsのvalidateLayoutPresetを渡す。
+   * layout-apply.tsがこのファイルへ依存しているので、こちらからはimportしない
+   */
+  validate?: (preset: LayoutPreset) => string | null,
 ): Promise<LayoutListEntry[]> {
   const projectRoot = await source.resolveProjectRoot(cwd);
   const projectLayouts = projectRoot ? await source.loadProjectLayouts(projectRoot) : {};
   const toEntry = (name: string, preset: LayoutPreset, root: string | null): LayoutListEntry => {
     const entry: LayoutListEntry = { name, projectRoot: root };
     if (preset.description !== undefined) entry.description = preset.description;
+    const error = validate?.(preset);
+    if (error) entry.error = error;
     return entry;
   };
   const projectEntries = Object.entries(projectLayouts)

@@ -14,6 +14,7 @@ import {
 } from "nsh";
 import { ContextMenu, MenuItem, MenuSeparator, Submenu, Tooltip } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
+import { validateLayoutPreset } from "../../../packages/core/layout-apply";
 import { type LayoutListEntry, listResolvedLayouts } from "../../../packages/core/layout-presets";
 import {
   agentStatusBadgeLabel,
@@ -65,7 +66,10 @@ export interface SidebarActions {
   setBoardWorktree(boardId: string): void;
   /** 紐づくワークツリーを消す（確認と実行は呼ぶ側が行う） */
   removeBoardWorktree(boardId: string, worktreePath: string): void;
-  /** 選んだプリセットを今すぐ適用し、起動時レイアウトにも紐づける（確認は呼ぶ側が取る） */
+  /**
+   * 選んだプリセットを今すぐ適用し、起動時レイアウトにも紐づける（確認は呼ぶ側が取る）。
+   * entry.errorがあるプリセットは適用せず、誤りの内容を見せる
+   */
   applyBoardLayout(boardId: string, label: string, entry: LayoutListEntry): void;
 }
 
@@ -507,6 +511,8 @@ function BoardRow(
     listResolvedLayouts(
       app.manager.getBoardFocusedCwd(boardId),
       createLayoutSource(props.config.resolved().layouts),
+      // 開いてから失敗するのでは理由が分からないので、選ぶ前に誤りを見せる
+      (preset) => validateLayoutPreset(preset, props.config.resolved().shellProfiles),
     ).then(
       (entries) => layouts.set(entries),
       (err: unknown) => {
@@ -622,10 +628,22 @@ function BoardRow(
                 <View class="flex-1">
                   <View class="flex-row items-center gap-2">
                     <Text class="flex-1 text-xs text-popover-foreground">{entry().name}</Text>
+                    <If when={entry().error !== undefined}>
+                      {() => (
+                        <View testID="sidebar-layout-error">
+                          <Icon icon={TRIANGLE_ALERT} color="warning" size={12} />
+                        </View>
+                      )}
+                    </If>
                     <If when={entry().projectRoot !== null}>
                       {() => <Text class="text-xs text-muted-foreground">project</Text>}
                     </If>
                   </View>
+                  <If when={entry().error !== undefined}>
+                    {() => (
+                      <Text class="text-xs text-warning">設定に誤りがあります（選ぶと詳細）</Text>
+                    )}
+                  </If>
                   <If when={entry().description}>
                     {(description) => (
                       <Text class="text-xs text-muted-foreground">{description()}</Text>
