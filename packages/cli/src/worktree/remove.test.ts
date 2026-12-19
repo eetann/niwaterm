@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { realpathSync } from "node:fs";
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, exists, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import {
@@ -11,6 +11,7 @@ import {
   hasRemotes,
   listWorktrees,
   removeWorktree,
+  removeWorktreeLeftovers,
   type WorktreeEntry,
 } from "./git";
 import {
@@ -388,6 +389,79 @@ describe("removeWorktree", () => {
     await withRepo(async ({ repo }) => {
       const result = await removeWorktree({ repoRoot: repo, path: repo, force: true });
       expect(result.ok).toBe(false);
+    });
+  });
+});
+
+// 権限でディレクトリの削除を失敗させるため、権限を無視するrootとWindowsでは成り立たない
+const canDenyByMode = process.platform !== "win32" && process.getuid?.() !== 0;
+
+describe.skipIf(!canDenyByMode)("removeWorktree（gitがディレクトリを消しきれないとき）", () => {
+  test("残りが.DS_Storeだけなら片付けて成功にする", async () => {
+    await withRepo(async ({ dir, repo }) => {
+      const parent = join(dir, "locked");
+      const worktree = join(parent, "wt");
+      await mkdir(parent);
+      await git(repo, "worktree", "add", "-b", "other", worktree);
+      await chmod(parent, 0o555);
+      try {
+        const removing = removeWorktree({ repoRoot: repo, path: worktree, force: false });
+        // gitが登録を外すのはディレクトリの削除に失敗した後なので、ここから先は後始末だけが動く
+        const admin = join(repo, ".git", "worktrees", "wt");
+        while (await exists(admin)) await Bun.sleep(1);
+        await writeFile(join(worktree, ".DS_Store"), "");
+        await chmod(parent, 0o755);
+        expect(await removing).toEqual({ ok: true });
+        expect(await exists(worktree)).toBe(false);
+      } finally {
+        await chmod(parent, 0o755);
+      }
+    });
+  });
+
+  test("他のファイルが残っていれば消さずにパスを伝える", async () => {
+    await withRepo(async ({ repo, worktree }) => {
+      const locked = join(worktree, "locked");
+      const file = join(locked, "keep.txt");
+      await mkdir(locked);
+      await writeFile(file, "a");
+      await chmod(locked, 0o555);
+      try {
+        const result = await removeWorktree({ repoRoot: repo, path: worktree, force: true });
+        expect(result.ok).toBe(false);
+        if (result.ok) return;
+        expect(result.error).toContain(file);
+        expect(await exists(file)).toBe(true);
+      } finally {
+        await chmod(locked, 0o755);
+      }
+    });
+  });
+});
+
+describe("removeWorktreeLeftovers", () => {
+  test("入れ子の.DS_Storeと空ディレクトリを消す", async () => {
+    await withRepo(async ({ dir }) => {
+      const root = join(dir, "left");
+      await mkdir(join(root, "a", "b"), { recursive: true });
+      await writeFile(join(root, ".DS_Store"), "");
+      await writeFile(join(root, "a", "b", ".DS_Store"), "");
+      expect(await removeWorktreeLeftovers(root)).toEqual({ removed: true, kept: [] });
+      expect(await exists(root)).toBe(false);
+    });
+  });
+
+  test("他のファイルがあれば残す", async () => {
+    await withRepo(async ({ dir }) => {
+      const root = join(dir, "left");
+      await mkdir(root);
+      await writeFile(join(root, ".DS_Store"), "");
+      await writeFile(join(root, "server.log"), "a");
+      expect(await removeWorktreeLeftovers(root)).toEqual({
+        removed: false,
+        kept: [join(root, "server.log")],
+      });
+      expect(await exists(join(root, "server.log"))).toBe(true);
     });
   });
 });

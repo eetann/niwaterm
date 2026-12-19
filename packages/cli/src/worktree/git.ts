@@ -7,8 +7,8 @@
 // 読み取りは`--porcelain -z`を第一候補にする。行区切りのporcelainは、パスやlockの理由に
 // 改行が含まれると壊れるため。-zはgit 2.36以降なので、失敗したら行区切りへ落とす。
 
-import { stat } from "node:fs/promises";
-import { basename, resolve } from "node:path";
+import { readdir, rmdir, stat, unlink } from "node:fs/promises";
+import { basename, join, resolve } from "node:path";
 
 const WORKTREE_FIELD_PREFIX = "worktree ";
 const HEAD_FIELD_PREFIX = "HEAD ";
@@ -562,6 +562,63 @@ export interface RemoveWorktreeOptions {
 
 export type RemoveWorktreeResult = { ok: true } | { ok: false; error: string };
 
+/** Finderが表示中のフォルダへ書くファイル */
+const FINDER_METADATA_FILE = ".DS_Store";
+const LEFTOVER_REMOVE_ATTEMPTS = 10;
+const LEFTOVER_REMOVE_INTERVAL_MS = 100;
+
+/**
+ * Finderのファイルと空ディレクトリだけを消し、消さずに残したファイルのパスを返す。
+ * 再帰削除を使わないのは、確認してから消すまでの間に他のプロセスが書いたファイルを巻き込まないため
+ */
+async function pruneFinderLeftovers(dir: string): Promise<string[]> {
+  const kept: string[] = [];
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      kept.push(...(await pruneFinderLeftovers(path)));
+    } else if (entry.isFile() && entry.name === FINDER_METADATA_FILE) {
+      await unlink(path).catch(() => {});
+    } else {
+      kept.push(path);
+    }
+  }
+  // 消せたかどうかは呼び出し側がディレクトリの有無で判定する
+  if (kept.length === 0) await rmdir(dir).catch(() => {});
+  return kept;
+}
+
+/**
+ * gitが消しきれなかったワークツリーのディレクトリを片付ける。
+ * Finderのファイル以外が残っていればそのパスを返し、ディレクトリは残す
+ */
+export async function removeWorktreeLeftovers(
+  path: string,
+): Promise<{ removed: boolean; kept: string[] }> {
+  // Finderは消した直後にも書き戻すことがあるため、間を空けて繰り返す
+  for (let attempt = 0; attempt < LEFTOVER_REMOVE_ATTEMPTS; attempt++) {
+    if (attempt > 0) await Bun.sleep(LEFTOVER_REMOVE_INTERVAL_MS);
+    const kept = await pruneFinderLeftovers(path).catch((): string[] => []);
+    if (kept.length > 0) return { removed: false, kept };
+    if (!(await isDirectory(path))) return { removed: true, kept: [] };
+  }
+  return { removed: false, kept: [] };
+}
+
+const MAX_LISTED_LEFTOVERS = 5;
+
+/** 登録だけが外れてディレクトリが残ったときのエラー文言 */
+function leftoverError(gitError: string, path: string, kept: string[]): string {
+  const listed = kept.slice(0, MAX_LISTED_LEFTOVERS).map((file) => `\n  ${file}`);
+  const rest = kept.length - listed.length;
+  return [
+    gitError,
+    `\nワークツリーの登録は外れましたが、ディレクトリが残っています。中身を確かめて手で削除してください: ${path}`,
+    ...listed,
+    ...(rest > 0 ? [`\n  ほか${rest}件`] : []),
+  ].join("");
+}
+
 /**
  * ワークツリーを削除する（ディレクトリごと消える）。
  * `--force`を2つ渡すのは、ロック済みワークツリーにgitが2つ要求するため。
@@ -571,10 +628,19 @@ export async function removeWorktree(opts: RemoveWorktreeOptions): Promise<Remov
   const force = opts.force ? ["--force", "--force"] : [];
   const result = await runGit(["worktree", "remove", ...force, opts.path], opts.repoRoot);
   if (result === null) return { ok: false, error: GIT_NOT_FOUND.error };
-  if (result.exitCode !== 0) {
-    return { ok: false, error: result.stderr.trim() || "git worktree removeが失敗しました" };
+  if (result.exitCode === 0) return { ok: true };
+
+  const error = result.stderr.trim() || "git worktree removeが失敗しました";
+  // gitはディレクトリを消しきれなくてもワークツリーの登録を外すので、やり直しても
+  // gitでは消せない。登録が残っている失敗（未コミットの変更など）では何も消さない
+  const list = await listWorktrees(opts.repoRoot);
+  if (!list.ok || list.worktrees.some((entry) => entry.path === opts.path)) {
+    return { ok: false, error };
   }
-  return { ok: true };
+  if (!(await isDirectory(opts.path))) return { ok: false, error };
+  const leftovers = await removeWorktreeLeftovers(opts.path);
+  if (leftovers.removed) return { ok: true };
+  return { ok: false, error: leftoverError(error, opts.path, leftovers.kept) };
 }
 
 export interface DeleteBranchOptions {
