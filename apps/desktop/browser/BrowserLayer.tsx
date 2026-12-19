@@ -119,10 +119,9 @@ export function BrowserLayer(props: {
   keys?: BrowserKeySink | undefined;
 }) {
   const { app, config, layer } = props;
-  const kept = signal<Record<TabId, string>>({});
-  effect(() => {
+  const kept = computed<Record<TabId, string>>((previous) => {
     const urls = app.view().browserUrls;
-    const current = untracked(kept);
+    const current = previous ?? {};
     const next: Record<TabId, string> = {};
     let changed = false;
     for (const [tabId, url] of Object.entries(current)) {
@@ -135,7 +134,8 @@ export function BrowserLayer(props: {
         changed = true;
       }
     }
-    if (changed) kept.set(next);
+    // 変わらなければ前の値を返し、読む側を回し直さない
+    return changed ? next : current;
   });
   const tabIds = computed(() => Object.keys(kept()), { equals: (a, b) => a.join() === b.join() });
   const origin = signal({ x: 0, y: 0 });

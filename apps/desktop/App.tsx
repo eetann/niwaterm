@@ -73,7 +73,9 @@ function useAppTheme(config: AppConfig): void {
   });
   effect(() => {
     try {
-      setTheme(themeFromAppearance(config.resolved().appearance));
+      const theme = themeFromAppearance(config.resolved().appearance);
+      // setThemeはnshのテーマのsignalへ書く。設定を外の状態へ渡す一手なので追跡から外す
+      untracked(() => setTheme(theme));
       // 自分が増やした値を読んで、この効果を回し直さないため
       untracked(() => themeRevision.update((n) => n + 1));
     } catch (err) {

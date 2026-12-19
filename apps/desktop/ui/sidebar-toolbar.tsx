@@ -11,9 +11,10 @@ import type {
   StatusBarContext,
   StatusBarValue,
 } from "@niwaterm/config";
-import { cleanup, effect, signal, Text, untracked, View } from "nsh";
+import { cleanup, computed, effect, signal, Text, untracked, View } from "nsh";
 import {
   createSidebarToolbar,
+  resolvedSidebarToolbarConfigOf,
   type SidebarToolbarHandle,
 } from "../../../packages/core/sidebar-toolbar";
 import { statusBarContextOf } from "../../../packages/core/tab-context";
@@ -47,11 +48,7 @@ export function useSidebarToolbar(
   homeDirOf: (ctx: StatusBarContext) => string,
 ): SidebarToolbarState {
   const values = signal<Record<string, StatusBarValue>>({});
-  const resolved = signal<ResolvedSidebarToolbarConfig>({
-    visible: false,
-    css: "",
-    sections: { left: [], right: [] },
-  });
+  const resolved = computed(() => resolvedSidebarToolbarConfigOf(config.resolved().sidebarToolbar));
   let handle: SidebarToolbarHandle | null = null;
 
   effect(() => {
@@ -61,8 +58,10 @@ export function useSidebarToolbar(
       homeDirOf,
     });
     handle = created;
-    resolved.set(created.resolved());
-    created.update(WINDOW_ID, statusBarContextOf(WINDOW_ID, app.manager.snapshot()));
+    // 評価はsendでvaluesへ書く。設定の変化に応じて評価を始めるのはこの効果の役目なので、追跡の外で書く
+    untracked(() =>
+      created.update(WINDOW_ID, statusBarContextOf(WINDOW_ID, app.manager.snapshot())),
+    );
     return () => {
       created.dispose();
       if (handle === created) handle = null;

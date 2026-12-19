@@ -335,11 +335,10 @@ export function createComponentEvaluator(
 
 export type CreateStatusBarOptions = Omit<CreateComponentEvaluatorOptions, "label" | "enabled">;
 
-export function createStatusBar(
+/** webviewへ配る定義（関数を除いたもの）。評価を始めずに定義だけから決まる */
+export function resolvedStatusBarConfigOf(
   definition: StatusBarDefinition,
-  niwa: Niwa,
-  opts: CreateStatusBarOptions,
-): StatusBarHandle {
+): ResolvedStatusBarConfig {
   const resolvedConfig: ResolvedStatusBarConfig = {
     visible: definition.visible,
     css: definition.css,
@@ -353,6 +352,15 @@ export function createStatusBar(
     };
     resolvedConfig.sections[entry.section].push(item);
   }
+  return resolvedConfig;
+}
+
+export function createStatusBar(
+  definition: StatusBarDefinition,
+  niwa: Niwa,
+  opts: CreateStatusBarOptions,
+): StatusBarHandle {
+  const resolvedConfig = resolvedStatusBarConfigOf(definition);
   const evaluator = createComponentEvaluator(definition.components, niwa, {
     ...opts,
     label: "statusBar",

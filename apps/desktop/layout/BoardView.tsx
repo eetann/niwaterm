@@ -190,20 +190,20 @@ function TileView(props: TileProps & { tile: TileLeaf }) {
   };
   // 境目のドラッグ中はフレームごとに大きさが変わる。そのたびにPTYへ送るとシェルがプロンプトを描き直し続けるので、
   // 離したときの大きさだけを送る
-  const heldSize = signal<[number, number, number, number] | null>(null);
+  const held: { size: [number, number, number, number] | null } = { size: null };
   const resize = (cols: number, rows: number, cellWidth: number, cellHeight: number) => {
     if (untracked(props.layoutDragging)) {
-      heldSize.set([cols, rows, cellWidth, cellHeight]);
+      held.size = [cols, rows, cellWidth, cellHeight];
       return;
     }
     applySize(cols, rows, cellWidth, cellHeight);
   };
   effect(() => {
     if (props.layoutDragging()) return;
-    const held = untracked(heldSize);
-    if (!held) return;
-    heldSize.set(null);
-    applySize(...held);
+    const size = held.size;
+    if (!size) return;
+    held.size = null;
+    applySize(...size);
   });
   const overlaid = () => isTabBarOverlaid(props.look(), tile.tabIds.length, browserActive());
   // 呼び出しの帯とバーのどちらかにマウスがあれば出す（帯だけだと、バーへ手を伸ばした瞬間に引っ込む）

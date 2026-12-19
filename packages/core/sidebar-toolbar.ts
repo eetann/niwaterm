@@ -44,11 +44,10 @@ export interface SidebarToolbarHandle extends ComponentEvaluator {
   resolved(): ResolvedSidebarToolbarConfig;
 }
 
-export function createSidebarToolbar(
+/** webviewへ配る定義（関数を除いたもの）。評価を始めずに定義だけから決まる */
+export function resolvedSidebarToolbarConfigOf(
   definition: SidebarToolbarDefinition,
-  niwa: Niwa,
-  opts: Omit<CreateStatusBarOptions, "hidden">,
-): SidebarToolbarHandle {
+): ResolvedSidebarToolbarConfig {
   const resolvedConfig: ResolvedSidebarToolbarConfig = {
     visible: definition.visible,
     css: definition.css,
@@ -69,6 +68,15 @@ export function createSidebarToolbar(
       action: entry.action,
     });
   }
+  return resolvedConfig;
+}
+
+export function createSidebarToolbar(
+  definition: SidebarToolbarDefinition,
+  niwa: Niwa,
+  opts: Omit<CreateStatusBarOptions, "hidden">,
+): SidebarToolbarHandle {
+  const resolvedConfig = resolvedSidebarToolbarConfigOf(definition);
   const evaluator = createComponentEvaluator(definition.components, niwa, {
     ...opts,
     label: "sidebar.toolbar",

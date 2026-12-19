@@ -3,7 +3,7 @@
 // Ctrl+Shift+Cでコピーする。素のEnterでは送らない（選択肢を選ぶ途中で誤送信しやすいため）。
 // 選択肢のある欄は、候補が多くても探せるよう絞り込み付きのComboboxにする。
 
-import { cleanup, effect, keymap, signal, Text, View } from "nsh";
+import { cleanup, keymap, linkedSignal, signal, Text, View } from "nsh";
 import { Combobox, Dialog, Input } from "nsh/base";
 import {
   type CommandTemplateAction,
@@ -136,12 +136,11 @@ function Preview(props: {
 }
 
 export function CommandTemplateDialog(props: CommandTemplateDialogProps) {
-  const values = signal<Record<string, string>>(initialValues(props.template()));
+  // 選択肢が届いたら、欄の初期値を入れ直す
+  const values = linkedSignal(() => initialValues(props.template()));
   const focused = signal<string | null>(null);
   // 空のまま送ろうとするまでは空欄を責めない（開いた直後から赤くすると入力の邪魔になる）
   const attempted = signal(false);
-  // 選択肢が届いたら、欄の初期値を入れ直す
-  effect(() => values.set(initialValues(props.template())));
 
   const submit = (action: CommandTemplateAction) => {
     const template = props.template();

@@ -9,9 +9,13 @@ import type {
   StatusBarSection,
   StatusBarValue,
 } from "@niwaterm/config";
-import { cleanup, effect, signal, Text, untracked, View } from "nsh";
+import { cleanup, computed, effect, signal, Text, untracked, View } from "nsh";
 import type { StatusBarOps } from "../../../packages/core/ipc-handler";
-import { createStatusBar, type StatusBarHandle } from "../../../packages/core/status-bar";
+import {
+  createStatusBar,
+  resolvedStatusBarConfigOf,
+  type StatusBarHandle,
+} from "../../../packages/core/status-bar";
 import { statusBarContextOf } from "../../../packages/core/tab-context";
 import type { AppConfig } from "../config/app-config";
 import type { AppState } from "../layout/app-state";
@@ -57,11 +61,7 @@ export function useStatusBar(
 ): StatusBarState {
   const values = signal<Record<string, StatusBarValue>>({});
   const hidden = signal(loadHidden());
-  const resolved = signal<ResolvedStatusBarConfig>({
-    visible: false,
-    css: "",
-    sections: { left: [], center: [], right: [] },
-  });
+  const resolved = computed(() => resolvedStatusBarConfigOf(config.resolved().statusBar));
   let handle: StatusBarHandle | null = null;
 
   // 設定を読み直したら作り直す
@@ -73,8 +73,10 @@ export function useStatusBar(
       hidden: untracked(hidden),
     });
     handle = created;
-    resolved.set(created.resolved());
-    created.update(WINDOW_ID, statusBarContextOf(WINDOW_ID, app.manager.snapshot()));
+    // 評価はsendでvaluesへ書く。設定の変化に応じて評価を始めるのはこの効果の役目なので、追跡の外で書く
+    untracked(() =>
+      created.update(WINDOW_ID, statusBarContextOf(WINDOW_ID, app.manager.snapshot())),
+    );
     return () => {
       created.dispose();
       if (handle === created) handle = null;
