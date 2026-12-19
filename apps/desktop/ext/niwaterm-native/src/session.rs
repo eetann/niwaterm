@@ -416,7 +416,7 @@ impl TermSession {
 
     /// 画面の文字。`lines`がnullなら見えている範囲、数なら末尾からその行数、"all"ならスクロールバックの先頭から。
     pub fn dump_text(&mut self, lines: JsonValue) -> String {
-        self.with(|s| dump_text(&mut s.core.term, &lines))
+        self.with(|s| s.core.term.capture(capture_range(&lines)))
             .unwrap_or_default()
     }
 
@@ -583,8 +583,6 @@ impl TermSession {
     }
 }
 
-/// `tab capture`の範囲で画面の文字を取り出す。末尾から遡るので、遡って見ている間でも
-/// 「最新の出力から何行」の意味になる
 fn parse_colors(v: &JsonValue) -> Result<vt::DefaultColors, String> {
     let color = |key: &str| {
         v.get(key)
@@ -610,21 +608,11 @@ fn parse_colors(v: &JsonValue) -> Result<vt::DefaultColors, String> {
     ))
 }
 
-fn dump_text(term: &mut vt::Terminal, lines: &JsonValue) -> String {
-    let start = match lines {
-        JsonValue::String(s) if s == "all" => 0,
-        JsonValue::Number(n) => match n.as_u64() {
-            Some(n) => term.history().total.max(1).saturating_sub(n),
-            None => return term.text(),
-        },
-        _ => return term.text(),
-    };
-    let total = term.history().total.max(1);
-    let (cols, _) = term.size();
-    term.text_range(
-        (0, start),
-        (cols.saturating_sub(1), total - 1),
-        vt::RangeOptions::default(),
-    )
-    .unwrap_or_default()
+/// `tab capture`の範囲（`"all"`・行数・それ以外は画面だけ）
+fn capture_range(lines: &JsonValue) -> vt::Capture {
+    match lines {
+        JsonValue::String(s) if s == "all" => vt::Capture::All,
+        JsonValue::Number(n) => n.as_u64().map_or(vt::Capture::Screen, vt::Capture::Last),
+        _ => vt::Capture::Screen,
+    }
 }

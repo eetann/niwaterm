@@ -10,6 +10,8 @@ interface SpawnTerminalOptions {
   env?: Record<string, string>;
   cols: number;
   rows: number;
+  /** スクロールバックの行数の上限 */
+  scrollback?: number;
 }
 
 /** 端末の出来事（apps/server/src/terminal.rsの`Notice::to_json`と、起動の結果） */
@@ -34,6 +36,9 @@ interface ServerOptions {
   config: string | null;
   /** `@niwaterm/config`として読ませるファイル */
   packageEntry: string | null;
+  /** `--state-dir`。無ければワークスペースの状態を保存も復元もしない */
+  stateDir: string | null;
+  platform: "win32" | "darwin" | "linux";
 }
 
 interface NiwaServerHost {
@@ -53,7 +58,31 @@ interface NiwaServerHost {
   spawnTerminal(id: string, options: string): void;
   /** シェルを止める。止まったら`exit`が届く */
   killTerminal(id: string): void;
-  resizeTerminal(id: string, cols: number, rows: number): void;
+  resizeTerminal(
+    id: string,
+    cols: number,
+    rows: number,
+    cellWidth: number,
+    cellHeight: number,
+  ): void;
+  // 端末への操作（apps/server/js/session.tsの`SessionHost`）。起動を頼んだ直後に呼んでも届く
+  writeTerminal(id: string, text: string): void;
+  writeTerminalBytes(id: string, bytes: number[]): void;
+  pasteTerminal(id: string, text: string): void;
+  /** シェルが入力を受け取れるようになってから流す。`timeoutMs`を過ぎたら待たずに流す */
+  runTerminalCommand(id: string, command: string, timeoutMs: number): void;
+  /** PTYを経由せず画面へ直接書く */
+  noticeTerminal(id: string, text: string): void;
+  setTerminalScrollback(id: string, lines: number): void;
+  /** 正本から文字を取り出す。`lines`は"all"・行数・nullのJSON。まだ起動していない端末は空 */
+  captureTerminal(id: string, lines: string): string;
+  /** 状態ディレクトリのファイル。無い（`--state-dir`が無いときも）ならundefined。`--state-dir`が無ければ書くと投げる */
+  readStateFile(name: string): string | undefined;
+  writeStateFile(name: string, text: string): void;
+  /** ディレクトリがあるか */
+  dirExists(path: string): boolean;
+  /** イベントループを終えてサーバーを止める */
+  exit(): void;
   /** 接続`conn`のチャネル`channel`へ、端末のスナップショットとそれ以降の出力を流す */
   attachTerminal(conn: number, id: string, channel: number): void;
   detachTerminal(conn: number, channel: number): void;

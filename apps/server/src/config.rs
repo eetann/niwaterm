@@ -278,7 +278,7 @@ mod tests {
             entry = dir.entry(),
             pkg = package.to_string_lossy(),
         );
-        let host = JsHost::new(&script, &serde_json::json!({})).unwrap();
+        let host = JsHost::new(&script, &serde_json::json!({}), &Default::default()).unwrap();
         host.drain()
             .into_iter()
             .filter_map(|c| match c {

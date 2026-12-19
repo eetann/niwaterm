@@ -11,6 +11,7 @@ pub mod handshake;
 pub mod js;
 pub mod server;
 pub mod socket;
+pub mod state_file;
 pub mod stream;
 pub mod terminal;
 

@@ -20,16 +20,30 @@ use crate::{
     conn::ConnWriter,
     frame::{self, CONTROL_CHANNEL},
     handshake::{self, Answer, ServerInfo},
-    js::{Command, JsHost},
+    js::{Command, JsHost, TerminalOp},
     socket::{Listener, Stream},
     stream::{ClientMessage, ServerMessage},
-    terminal::{Notice, Terminal},
+    terminal::{Notice, Terminal, Terminals},
 };
+
+/// JSの`HostPlatform`（packages/core/host-platform.ts）
+const PLATFORM: &str = if cfg!(windows) {
+    "win32"
+} else if cfg!(target_os = "macos") {
+    "darwin"
+} else {
+    "linux"
+};
+
+/// 終わる前に、接続へ積んだものを書き切るのを待つ上限。読まないクライアントに終了を止めさせない
+const EXIT_FLUSH: Duration = Duration::from_secs(1);
 
 pub struct Options {
     pub socket: PathBuf,
     /// 設定ファイル（niwaterm.config.ts）。無ければ設定を読まない
     pub config: Option<PathBuf>,
+    /// ワークスペースの状態（workspaces.json）を置くディレクトリ。無ければ保存も復元もしない
+    pub state_dir: Option<PathBuf>,
     pub info: ServerInfo,
     /// サーバーのJS（バンドル済み）
     pub script: String,
@@ -68,8 +82,11 @@ pub fn run(options: Options, ready: impl FnOnce()) -> Result<(), String> {
     let js_options = serde_json::json!({
         "config": options.config.as_ref().map(|p| p.to_string_lossy()),
         "packageEntry": niwaterm_config_vm::package_entry().map(|p| p.to_string_lossy().into_owned()),
+        "stateDir": options.state_dir.as_ref().map(|p| p.to_string_lossy()),
+        "platform": PLATFORM,
     });
-    let host = JsHost::new(&options.script, &js_options)?;
+    let terminals = Terminals::default();
+    let host = JsHost::new(&options.script, &js_options, &terminals)?;
     let listener = Listener::bind(&options.socket)
         .map_err(|e| format!("cannot listen on {}: {e}", options.socket.display()))?;
     let _socket_file = SocketFile(options.socket.clone());
@@ -85,9 +102,10 @@ pub fn run(options: Options, ready: impl FnOnce()) -> Result<(), String> {
         info: options.info,
         events,
         connections: HashMap::new(),
-        terminals: HashMap::new(),
+        terminals,
         channels: HashMap::new(),
         timers: Timers::default(),
+        exiting: false,
     }
     .run(&rx);
     Ok(())
@@ -199,10 +217,12 @@ struct Loop {
     /// 端末のスレッドがメインループへ知らせるための口
     events: Sender<Event>,
     connections: HashMap<u64, Connection>,
-    terminals: HashMap<String, Terminal>,
+    terminals: Terminals,
     /// 接続とチャネル番号から、そのチャネルに流している端末
     channels: HashMap<(u64, u32), String>,
     timers: Timers,
+    /// JSが終わりを頼んだ。今の出来事を処理し終えたらループを抜ける
+    exiting: bool,
 }
 
 impl Loop {
@@ -227,6 +247,10 @@ impl Loop {
                 self.host.timer(id);
                 self.apply_commands();
             }
+            if self.exiting {
+                self.close_all();
+                return;
+            }
         }
     }
 
@@ -244,7 +268,7 @@ impl Loop {
             Event::Frame { conn, frame } => self.frame(conn, frame),
             Event::Disconnected { conn } => {
                 self.channels.retain(|(c, _), _| *c != conn);
-                for t in self.terminals.values() {
+                for t in self.terminals.borrow().values() {
                     t.detach_conn(conn);
                 }
                 if let Some(c) = self.connections.remove(&conn)
@@ -255,13 +279,13 @@ impl Loop {
                 }
             }
             Event::Drained { conn } => {
-                for t in self.terminals.values() {
+                for t in self.terminals.borrow().values() {
                     t.drained(conn);
                 }
             }
             Event::Terminal { id, notice } => {
                 if matches!(notice, Notice::Exit(_)) {
-                    self.terminals.remove(&id);
+                    self.terminals.borrow_mut().remove(&id);
                     self.channels.retain(|_, t| *t != id);
                 }
                 self.host.terminal(&id, &notice.to_json().to_string());
@@ -313,10 +337,11 @@ impl Loop {
 
     /// 端末のストリームのチャネルに届いたもの（入力・送り直しの依頼）
     fn stream(&mut self, conn: u64, frame: frame::Frame) {
+        let terminals = self.terminals.borrow();
         let Some(terminal) = self
             .channels
             .get(&(conn, frame.channel))
-            .and_then(|id| self.terminals.get(id))
+            .and_then(|id| terminals.get(id))
         else {
             // detachやシェルの終了と行き違いに届いたもの
             return;
@@ -331,9 +356,22 @@ impl Loop {
         }
     }
 
+    /// 終わる前に、どの接続にも積んだものを書いてから切らせる。待つのは[`EXIT_FLUSH`]まで
+    fn close_all(&self) {
+        for c in self.connections.values() {
+            c.writer.close();
+        }
+        let deadline = Instant::now() + EXIT_FLUSH;
+        while Instant::now() < deadline && self.connections.values().any(|c| c.writer.queued() > 0)
+        {
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     fn apply_commands(&mut self) {
         for command in self.host.drain() {
             match command {
+                Command::Exit => self.exiting = true,
                 Command::Send { conn, text } => {
                     if let Some(c) = self.connections.get(&conn) {
                         c.writer.send(CONTROL_CHANNEL, text.as_bytes());
@@ -348,19 +386,43 @@ impl Loop {
                 Command::ClearTimer { id } => self.timers.clear(id),
                 Command::SpawnTerminal { id, options } => self.spawn_terminal(id, &options),
                 Command::KillTerminal { id } => {
-                    if let Some(t) = self.terminals.get(&id) {
+                    if let Some(t) = self.terminals.borrow().get(&id) {
                         t.kill();
                     }
                 }
-                Command::ResizeTerminal { id, cols, rows } => {
-                    if let Some(t) = self.terminals.get(&id) {
-                        t.resize(cols, rows);
+                Command::Terminal { id, op } => {
+                    if let Some(t) = self.terminals.borrow().get(&id) {
+                        match op {
+                            TerminalOp::Write(data) => t.input(data),
+                            TerminalOp::Paste(text) => t.paste(text),
+                            TerminalOp::RunWhenReady {
+                                command,
+                                timeout_ms,
+                            } => {
+                                t.run_when_ready(command, Duration::from_millis(timeout_ms));
+                            }
+                            TerminalOp::Notice(text) => t.notice(text.into_bytes()),
+                            TerminalOp::SetScrollback(lines) => t.set_scrollback(lines),
+                            TerminalOp::Resize {
+                                cols,
+                                rows,
+                                cell_width,
+                                cell_height,
+                            } => t.resize(
+                                cols,
+                                rows,
+                                niwaterm_term::vt::CellSize {
+                                    width: cell_width,
+                                    height: cell_height,
+                                },
+                            ),
+                        }
                     }
                 }
                 Command::AttachTerminal { conn, id, channel } => self.attach(conn, id, channel),
                 Command::DetachTerminal { conn, channel } => {
                     if let Some(id) = self.channels.remove(&(conn, channel))
-                        && let Some(t) = self.terminals.get(&id)
+                        && let Some(t) = self.terminals.borrow().get(&id)
                     {
                         t.detach(conn, channel);
                     }
@@ -370,7 +432,7 @@ impl Loop {
     }
 
     fn spawn_terminal(&mut self, id: String, options: &str) {
-        let result = if self.terminals.contains_key(&id) {
+        let result = if self.terminals.borrow().contains_key(&id) {
             Err(format!("terminal {id} already exists"))
         } else {
             spawn_options(options).and_then(|options| {
@@ -386,7 +448,7 @@ impl Loop {
         };
         let event = match result {
             Ok(terminal) => {
-                self.terminals.insert(id.clone(), terminal);
+                self.terminals.borrow_mut().insert(id.clone(), terminal);
                 serde_json::json!({ "type": "spawned" })
             }
             Err(message) => serde_json::json!({ "type": "spawnFailed", "message": message }),
@@ -404,11 +466,11 @@ impl Loop {
             return;
         }
         if let Some(old) = self.channels.remove(&(conn, channel))
-            && let Some(t) = self.terminals.get(&old)
+            && let Some(t) = self.terminals.borrow().get(&old)
         {
             t.detach(conn, channel);
         }
-        match self.terminals.get(&id) {
+        match self.terminals.borrow().get(&id) {
             Some(t) => {
                 t.attach(channel, c.writer.clone());
                 self.channels.insert((conn, channel), id);

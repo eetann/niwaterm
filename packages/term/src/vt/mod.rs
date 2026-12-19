@@ -90,6 +90,17 @@ pub struct History {
     pub len: u64,
 }
 
+/// [`Terminal::capture`]で取り出す範囲
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Capture {
+    /// 画面に見えている範囲（アクティブエリア）だけ
+    Screen,
+    /// 末尾からこの行数（スクロールバックへ遡る）
+    Last(u64),
+    /// スクロールバックの先頭から
+    All,
+}
+
 /// OSC 133でマークされたプロンプトの位置。行は履歴座標。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PromptLocation {
@@ -774,6 +785,24 @@ impl Terminal {
             ffi::POINT_ACTIVE,
             (0, 0),
             (cols - 1, u64::from(rows) - 1),
+            RangeOptions::default(),
+        )
+        .unwrap_or_default()
+    }
+
+    /// `tab capture`の範囲で文字を取り出す。末尾から遡るので、遡って見ている間でも
+    /// 「最新の出力から何行」の意味になる
+    pub fn capture(&mut self, lines: Capture) -> String {
+        let start = match lines {
+            Capture::Screen => return self.text(),
+            Capture::All => 0,
+            Capture::Last(n) => self.history().total.max(1).saturating_sub(n),
+        };
+        let total = self.history().total.max(1);
+        let (cols, _) = self.size();
+        self.text_range(
+            (0, start),
+            (cols.saturating_sub(1), total - 1),
             RangeOptions::default(),
         )
         .unwrap_or_default()

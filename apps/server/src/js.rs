@@ -7,10 +7,36 @@
 use std::{cell::RefCell, rc::Rc};
 
 use crate::config::{self, ConfigVms};
+use crate::state_file;
+use crate::terminal::Terminals;
+use niwaterm_term::vt::Capture;
 
 use rquickjs::{
-    CatchResultExt, Context, Ctx, Function, Object, Runtime, Value, function::IntoArgs,
+    CatchResultExt, Context, Ctx, Exception, Function, Object, Runtime, Value, function::IntoArgs,
 };
+
+/// 端末への操作（[`Command::Terminal`]）
+#[derive(Debug, Clone, PartialEq)]
+pub enum TerminalOp {
+    /// PTYへそのまま書く
+    Write(Vec<u8>),
+    /// 貼り付け（bracketed pasteが有効なら囲む）
+    Paste(String),
+    /// シェルが入力を受け取れるようになってから流す。`timeout_ms`を過ぎたら待たずに流す
+    RunWhenReady {
+        command: String,
+        timeout_ms: u64,
+    },
+    /// PTYを経由せず画面へ直接書く
+    Notice(String),
+    SetScrollback(u64),
+    Resize {
+        cols: u16,
+        rows: u16,
+        cell_width: u32,
+        cell_height: u32,
+    },
+}
 
 /// JSからイベントループへの頼みごと
 #[derive(Debug, Clone, PartialEq)]
@@ -41,10 +67,12 @@ pub enum Command {
     KillTerminal {
         id: String,
     },
-    ResizeTerminal {
+    /// イベントループを終える
+    Exit,
+    /// 端末`id`への操作。起動（`SpawnTerminal`）と同じ順に積むので、起動の直後に頼んでも届く
+    Terminal {
         id: String,
-        cols: u16,
-        rows: u16,
+        op: TerminalOp,
     },
     /// 接続`conn`のチャネル`channel`へ端末のストリームを流す。同じチャネルに別の端末があれば外す
     AttachTerminal {
@@ -84,6 +112,15 @@ fn to_size(value: f64) -> u16 {
     }
 }
 
+/// セルの寸法（ピクセル）。範囲外は1へ寄せる
+fn to_pixels(value: f64) -> u32 {
+    if value.is_finite() && value >= 1.0 {
+        value.min(f64::from(u32::MAX)) as u32
+    } else {
+        1
+    }
+}
+
 /// 端末のストリームのチャネル番号。範囲外は0（制御チャネル）にし、イベントループが捨てる
 fn to_channel(value: f64) -> u32 {
     if value.is_finite() && value >= 1.0 && value <= f64::from(u32::MAX) {
@@ -97,10 +134,37 @@ fn install_host<'js>(
     ctx: &Ctx<'js>,
     commands: &Rc<RefCell<Vec<Command>>>,
     configs: &ConfigVms,
+    terminals: &Terminals,
     options: &serde_json::Value,
 ) -> rquickjs::Result<()> {
     let host = Object::new(ctx.clone())?;
     host.set("options", options.to_string())?;
+    let state_dir = options["stateDir"].as_str().map(std::path::PathBuf::from);
+    let dir = state_dir.clone();
+    host.set(
+        "readStateFile",
+        Function::new(ctx.clone(), move |ctx: Ctx<'js>, name: String| {
+            let Some(dir) = &dir else {
+                return Ok(None);
+            };
+            state_file::read(dir, &name).map_err(|e| Exception::throw_message(&ctx, &e))
+        })?,
+    )?;
+    host.set(
+        "writeStateFile",
+        Function::new(
+            ctx.clone(),
+            move |ctx: Ctx<'js>, name: String, text: String| {
+                let Some(dir) = &state_dir else {
+                    return Err(Exception::throw_message(
+                        &ctx,
+                        "the server has no state directory",
+                    ));
+                };
+                state_file::write(dir, &name, &text).map_err(|e| Exception::throw_message(&ctx, &e))
+            },
+        )?,
+    )?;
     config::install(ctx, &host, configs)?;
     let c = commands.clone();
     host.set(
@@ -155,12 +219,99 @@ fn install_host<'js>(
     let c = commands.clone();
     host.set(
         "resizeTerminal",
-        Function::new(ctx.clone(), move |id: String, cols: f64, rows: f64| {
-            c.borrow_mut().push(Command::ResizeTerminal {
-                id,
-                cols: to_size(cols),
-                rows: to_size(rows),
-            });
+        Function::new(
+            ctx.clone(),
+            move |id: String, cols: f64, rows: f64, cell_width: f64, cell_height: f64| {
+                let op = TerminalOp::Resize {
+                    cols: to_size(cols),
+                    rows: to_size(rows),
+                    cell_width: to_pixels(cell_width),
+                    cell_height: to_pixels(cell_height),
+                };
+                c.borrow_mut().push(Command::Terminal { id, op });
+            },
+        )?,
+    )?;
+    let c = commands.clone();
+    host.set(
+        "writeTerminal",
+        Function::new(ctx.clone(), move |id: String, text: String| {
+            let op = TerminalOp::Write(text.into_bytes());
+            c.borrow_mut().push(Command::Terminal { id, op });
+        })?,
+    )?;
+    let c = commands.clone();
+    host.set(
+        "writeTerminalBytes",
+        Function::new(ctx.clone(), move |id: String, bytes: Vec<u8>| {
+            let op = TerminalOp::Write(bytes);
+            c.borrow_mut().push(Command::Terminal { id, op });
+        })?,
+    )?;
+    let c = commands.clone();
+    host.set(
+        "pasteTerminal",
+        Function::new(ctx.clone(), move |id: String, text: String| {
+            let op = TerminalOp::Paste(text);
+            c.borrow_mut().push(Command::Terminal { id, op });
+        })?,
+    )?;
+    let c = commands.clone();
+    host.set(
+        "runTerminalCommand",
+        Function::new(
+            ctx.clone(),
+            move |id: String, command: String, timeout_ms: f64| {
+                let op = TerminalOp::RunWhenReady {
+                    command,
+                    timeout_ms: to_id(timeout_ms),
+                };
+                c.borrow_mut().push(Command::Terminal { id, op });
+            },
+        )?,
+    )?;
+    let c = commands.clone();
+    host.set(
+        "noticeTerminal",
+        Function::new(ctx.clone(), move |id: String, text: String| {
+            let op = TerminalOp::Notice(text);
+            c.borrow_mut().push(Command::Terminal { id, op });
+        })?,
+    )?;
+    let c = commands.clone();
+    host.set(
+        "setTerminalScrollback",
+        Function::new(ctx.clone(), move |id: String, lines: f64| {
+            let op = TerminalOp::SetScrollback(to_id(lines));
+            c.borrow_mut().push(Command::Terminal { id, op });
+        })?,
+    )?;
+    host.set(
+        "dirExists",
+        Function::new(ctx.clone(), |path: String| {
+            std::path::Path::new(&path).is_dir()
+        })?,
+    )?;
+    let c = commands.clone();
+    host.set(
+        "exit",
+        Function::new(ctx.clone(), move || c.borrow_mut().push(Command::Exit))?,
+    )?;
+    let t = terminals.clone();
+    host.set(
+        "captureTerminal",
+        Function::new(ctx.clone(), move |id: String, lines: String| {
+            let lines = match serde_json::from_str::<serde_json::Value>(&lines) {
+                Ok(serde_json::Value::String(s)) if s == "all" => Capture::All,
+                Ok(serde_json::Value::Number(n)) => {
+                    n.as_u64().map_or(Capture::Screen, Capture::Last)
+                }
+                _ => Capture::Screen,
+            };
+            t.borrow()
+                .get(&id)
+                .map(|t| t.capture(lines))
+                .unwrap_or_default()
         })?,
     )?;
     let c = commands.clone();
@@ -202,13 +353,17 @@ impl Drop for JsHost {
 
 impl JsHost {
     /// `options`はJSへ`__host.options`（JSONの文字列）で渡す起動時の設定
-    pub fn new(source: &str, options: &serde_json::Value) -> Result<Self, String> {
+    pub fn new(
+        source: &str,
+        options: &serde_json::Value,
+        terminals: &Terminals,
+    ) -> Result<Self, String> {
         let rt = Runtime::new().map_err(|e| e.to_string())?;
         let ctx = Context::full(&rt).map_err(|e| e.to_string())?;
         let commands = Rc::new(RefCell::new(Vec::new()));
         let configs = ConfigVms::default();
         ctx.with(|ctx| -> Result<(), String> {
-            install_host(&ctx, &commands, &configs, options)
+            install_host(&ctx, &commands, &configs, terminals, options)
                 .catch(&ctx)
                 .map_err(|e| e.to_string())?;
             ctx.eval::<(), _>(source)
@@ -286,7 +441,7 @@ mod tests {
     use super::*;
 
     fn new_host(source: &str) -> Result<JsHost, String> {
-        JsHost::new(source, &serde_json::json!({}))
+        JsHost::new(source, &serde_json::json!({}), &Terminals::default())
     }
 
     #[test]

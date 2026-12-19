@@ -963,3 +963,19 @@ fn snapshot_carries_an_unfinished_sequence() {
 fn restore_rejects_broken_bytes() {
     assert!(Terminal::restore(b"not a snapshot", 10_000, |_| {}).is_err());
 }
+
+#[test]
+fn capture_takes_the_screen_the_last_lines_or_everything() {
+    let (mut t, _) = term(20, 3);
+    for i in 0..6 {
+        t.write(format!("line {i}\r\n").as_bytes());
+    }
+    t.write(b"end");
+    assert_eq!(t.capture(Capture::Screen), t.text());
+    let last = t.capture(Capture::Last(2));
+    assert!(last.starts_with("line 5"), "{last}");
+    assert!(last.ends_with("end"), "{last}");
+    let all = t.capture(Capture::All);
+    assert!(all.starts_with("line 0"), "{all}");
+    assert!(all.ends_with("end"), "{all}");
+}
