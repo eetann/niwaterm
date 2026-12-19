@@ -2,20 +2,93 @@
 //! JS側へは制御チャネルのメッセージ（JSONの文字列）を渡す。hello・welcomeのやり取りと呼び出しの
 //! 組み立ては、サーバーと形を揃えるためJS側（packages/protocol/src/）が持つ。
 //!
+//! 端末のストリーム（チャネル1以降）は、チャネルを開いた端末の複製（`session.rs`の`TermSession`）へ
+//! 読み取りのスレッドから直接渡す。中身が大きく数も多いので、JSを通さない。
+//!
 //! 書き込みを専用のスレッドへ任せるのは、サーバーが読むのに遅れてソケットの送り口が詰まっても、
 //! 呼び出したJSのスレッド（画面の描画と同じ）を止めないため。
 
-use std::{io::Write, path::Path, sync::mpsc, thread};
+use std::{
+    collections::HashMap,
+    io::Write,
+    path::Path,
+    sync::{Arc, Mutex, mpsc},
+    thread,
+};
 
 use niwaterm_protocol::{
     frame::{self, CONTROL_CHANNEL},
     socket::Stream,
+    stream::ClientMessage,
 };
 use nsh_core::{JsonValue, prelude::*};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
+use crate::session::TermSession;
+
 /// 制御チャネルの受け口へ届くもの。Noneは切れた・閉じた
 type Incoming = Option<String>;
+
+/// 端末のストリームのチャネルごとの受け口。届いたペイロードをそのまま渡し、切れたら送り口を捨てる
+type Routes = Arc<Mutex<HashMap<u32, UnboundedSender<Vec<u8>>>>>;
+
+fn lock(routes: &Routes) -> std::sync::MutexGuard<'_, HashMap<u32, UnboundedSender<Vec<u8>>>> {
+    routes.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// 端末のストリームの1チャネルへの送り口。端末の複製が入力・送り直しの依頼を送る
+#[derive(Clone)]
+pub struct StreamWriter {
+    writer: mpsc::Sender<Vec<u8>>,
+    channel: u32,
+}
+
+impl StreamWriter {
+    /// 切れていたら捨てる。切れたことは制御チャネルの受け口が伝える
+    fn post(&self, message: &ClientMessage) {
+        let _ = self
+            .writer
+            .send(frame::encode(self.channel, &message.encode()));
+    }
+
+    pub fn input(&self, data: &[u8]) {
+        // 大きな貼り付けはフレームの上限に収まるよう分けて送る。サーバーは届いた順にPTYへ書く
+        for chunk in data.chunks(frame::MAX_PAYLOAD - 1) {
+            self.post(&ClientMessage::Input(chunk.to_vec()));
+        }
+    }
+
+    pub fn resync(&self) {
+        self.post(&ClientMessage::Resync);
+    }
+}
+
+/// 開いたチャネル。捨てると受け口を外す
+pub struct Channel {
+    pub writer: StreamWriter,
+    routes: Routes,
+}
+
+#[cfg(test)]
+impl Channel {
+    /// ソケットを通さないチャネル。送ったフレームは返す受け口へ届く
+    pub fn detached(channel: u32) -> (Self, mpsc::Receiver<Vec<u8>>) {
+        let (writer, sent) = mpsc::channel();
+        (
+            Self {
+                writer: StreamWriter { writer, channel },
+                routes: Routes::default(),
+            },
+            sent,
+        )
+    }
+}
+
+impl Drop for Channel {
+    fn drop(&mut self) {
+        lock(&self.routes).remove(&self.writer.channel);
+    }
+}
 
 /// 繋いだソケットと、書き込みのスレッドへの送り口
 struct Connection {
@@ -24,6 +97,7 @@ struct Connection {
     /// 閉じたことを受け口へ伝える。Windowsでは自分の側を`shutdown`しても、相手が閉じるまで
     /// 読み取りのスレッドの`recv`が返らないため、読み取りのスレッドを待たずに伝える
     control: UnboundedSender<Incoming>,
+    routes: Routes,
 }
 
 impl Connection {
@@ -34,11 +108,14 @@ impl Connection {
         let mut sink = stream.try_clone()?;
         let (control, control_rx) = unbounded_channel();
         let control_tx = control.clone();
+        let routes = Routes::default();
+        let reader_routes = routes.clone();
         thread::Builder::new()
             .name("niwaterm-server-read".into())
             .spawn(move || {
-                read_loop(reader, &control_tx);
+                read_loop(reader, &control_tx, &reader_routes);
                 let _ = control_tx.send(None);
+                lock(&reader_routes).clear();
             })?;
         let (writer, queue) = mpsc::channel::<Vec<u8>>();
         thread::Builder::new()
@@ -58,6 +135,7 @@ impl Connection {
                 stream,
                 writer,
                 control,
+                routes,
             },
             control_rx,
         ))
@@ -72,9 +150,34 @@ impl Connection {
             .map_err(|_| "the connection is closed".to_owned())
     }
 
+    /// 端末のストリームのチャネル`channel`を開く。届いたペイロードは返す受け口へ届き、切れたら閉じる
+    fn open_channel(&self, channel: u32) -> Result<(Channel, UnboundedReceiver<Vec<u8>>), String> {
+        if channel == CONTROL_CHANNEL {
+            return Err("channel 0 is the control channel".into());
+        }
+        let mut routes = lock(&self.routes);
+        if routes.get(&channel).is_some_and(|tx| !tx.is_closed()) {
+            return Err(format!("channel {channel} is already open"));
+        }
+        let (tx, rx) = unbounded_channel();
+        routes.insert(channel, tx);
+        Ok((
+            Channel {
+                writer: StreamWriter {
+                    writer: self.writer.clone(),
+                    channel,
+                },
+                routes: self.routes.clone(),
+            },
+            rx,
+        ))
+    }
+
     fn close(&self) {
         self.stream.shutdown();
         let _ = self.control.send(None);
+        // 開いているチャネルの受け口も、読み取りのスレッドを待たずに閉じる
+        lock(&self.routes).clear();
     }
 }
 
@@ -84,7 +187,7 @@ impl Drop for Connection {
     }
 }
 
-fn read_loop(mut reader: Stream, control: &UnboundedSender<Incoming>) {
+fn read_loop(mut reader: Stream, control: &UnboundedSender<Incoming>, routes: &Routes) {
     loop {
         match frame::read(&mut reader) {
             Ok(Some(f)) if f.channel == CONTROL_CHANNEL => match String::from_utf8(f.payload) {
@@ -95,8 +198,12 @@ fn read_loop(mut reader: Stream, control: &UnboundedSender<Incoming>) {
                 }
                 Err(_) => log::warn!("[server] control message is not UTF-8"),
             },
-            // 端末のストリームは、attachした端末が無ければ受け取る先が無い
-            Ok(Some(_)) => {}
+            // 開いていないチャネルのものは、閉じた複製と行き違いに届いたもの
+            Ok(Some(f)) => {
+                if let Some(tx) = lock(routes).get(&f.channel) {
+                    let _ = tx.send(f.payload);
+                }
+            }
             Ok(None) => return,
             Err(e) => {
                 log::warn!("[server] failed to read: {e}");
@@ -142,6 +249,23 @@ impl ServerConnection {
     /// 制御チャネルへメッセージ（JSONの文字列）を送る。切れていたら例外。
     pub fn send(&mut self, text: String) -> Result<(), String> {
         self.conn.send(CONTROL_CHANNEL, text.as_bytes())
+    }
+
+    /// 端末のストリームのチャネル`channel`（1以上）を開き、そこへ流れるサーバーの端末の複製を作る。
+    /// 最初のスナップショットが届くまでは`{ cols, rows, maxScrollback? }`の空の画面。
+    /// サーバーへ`terminal.attach`で同じチャネルを結び付けるのは呼び出し側で、結び付ける前に開く。
+    /// 複製を閉じるとチャネルも閉じる。チャネルが使用中なら例外。
+    pub fn open_replica(
+        &mut self,
+        channel: f64,
+        options: JsonValue,
+    ) -> Result<TermSession, String> {
+        let channel = u32::try_from(channel as i64)
+            .ok()
+            .filter(|c| f64::from(*c) == channel)
+            .ok_or_else(|| format!("channel must be an integer from 1 to {}", u32::MAX))?;
+        let (channel, incoming) = self.conn.open_channel(channel)?;
+        TermSession::replica(channel, incoming, &options)
     }
 
     /// 接続を閉じる。待っている`next`はnullで終わる。
@@ -218,6 +342,54 @@ mod tests {
         let (conn, _control, _server, path) = connected();
         let big = vec![0u8; frame::MAX_PAYLOAD + 1];
         assert!(conn.send(CONTROL_CHANNEL, &big).is_err());
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn routes_stream_frames_to_open_channels_and_sends_input() {
+        let (conn, _control, mut server, path) = connected();
+        let (channel, mut incoming) = conn.open_channel(3).unwrap();
+        assert!(conn.open_channel(3).is_err());
+        assert!(conn.open_channel(CONTROL_CHANNEL).is_err());
+
+        // 開いていないチャネルのものは捨て、開いたチャネルのものだけが届く
+        server.write_all(&frame::encode(4, b"\x03other")).unwrap();
+        server.write_all(&frame::encode(3, b"\x03mine")).unwrap();
+        assert_eq!(incoming.blocking_recv().unwrap(), b"\x03mine");
+
+        channel.writer.input(b"ls\r");
+        channel.writer.resync();
+        let input = frame::read(&mut server).unwrap().unwrap();
+        assert_eq!((input.channel, input.payload), (3, b"\x01ls\r".to_vec()));
+        let resync = frame::read(&mut server).unwrap().unwrap();
+        assert_eq!((resync.channel, resync.payload), (3, vec![2]));
+
+        // 閉じたチャネルは開き直せる
+        drop(channel);
+        drop(incoming);
+        let (_again, _rx) = conn.open_channel(3).unwrap();
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn closing_the_connection_ends_open_channels() {
+        let (conn, _control, _server, path) = connected();
+        let (_channel, mut incoming) = conn.open_channel(1).unwrap();
+        conn.close();
+        assert_eq!(incoming.blocking_recv(), None);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn splits_large_input_into_frames() {
+        let (conn, _control, mut server, path) = connected();
+        let (channel, _incoming) = conn.open_channel(2).unwrap();
+        let big = vec![b'a'; frame::MAX_PAYLOAD + 10];
+        channel.writer.input(&big);
+        let first = frame::read(&mut server).unwrap().unwrap();
+        let second = frame::read(&mut server).unwrap().unwrap();
+        assert_eq!(first.payload.len(), frame::MAX_PAYLOAD);
+        assert_eq!(first.payload.len() + second.payload.len() - 2, big.len());
         let _ = std::fs::remove_file(path);
     }
 }

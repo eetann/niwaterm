@@ -14,6 +14,11 @@ export const ServerStreamKind = {
   output: 3,
   /** シェルが終わった。以降このチャネルには何も来ない */
   exit: 4,
+  /**
+   * 端末の大きさが変わった。`seq`より前の出力は前の大きさで、`seq`から先は新しい大きさで解釈する。
+   * 複製は出力の並びのこの位置で大きさを変える。先に変えると、前の大きさで出た出力を新しい大きさへ流し込んで食い違う
+   */
+  resize: 5,
 } as const;
 
 /** クライアントからサーバーへ送る種類 */
@@ -29,7 +34,8 @@ export type ServerStreamMessage =
   | { kind: "snapshotData"; data: Uint8Array }
   | { kind: "output"; seq: number; data: Uint8Array }
   /** 終了コードを持たずに終わった（シグナルなど）ときはnull */
-  | { kind: "exit"; code: number | null };
+  | { kind: "exit"; code: number | null }
+  | { kind: "resize"; seq: number; cols: number; rows: number };
 
 export type ClientStreamMessage = { kind: "input"; data: Uint8Array } | { kind: "resync" };
 
@@ -79,6 +85,13 @@ export function encodeServerStream(message: ServerStreamMessage): Uint8Array {
       view(out).setInt32(2, message.code ?? 0);
       return out;
     }
+    case "resize": {
+      const out = header(ServerStreamKind.resize, 12, new Uint8Array());
+      view(out).setBigUint64(1, BigInt(message.seq));
+      view(out).setUint16(9, message.cols);
+      view(out).setUint16(11, message.rows);
+      return out;
+    }
   }
 }
 
@@ -97,6 +110,9 @@ export function decodeServerStream(payload: Uint8Array): ServerStreamMessage {
     case ServerStreamKind.exit:
       needs(payload, 6, "exit");
       return { kind: "exit", code: payload[1] === 0 ? null : v.getInt32(2) };
+    case ServerStreamKind.resize:
+      needs(payload, 13, "resize");
+      return { kind: "resize", seq: readU64(v, 1), cols: v.getUint16(9), rows: v.getUint16(11) };
     default:
       throw new RangeError(`unknown server stream kind: ${payload[0]}`);
   }

@@ -6,7 +6,7 @@
  * プロトコルの版。フレームや制御メッセージの形を互換なく変えたら上げる。
  * サーバーは版が違うクライアントを繋がずにrejectで知らせる
  */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 export interface Hello {
   type: "hello";

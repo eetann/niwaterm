@@ -366,7 +366,9 @@ impl Runner {
                 }
                 Msg::Input(data) => self.session.send_bytes(&data),
                 Msg::Resize { cols, rows, cell } => {
-                    self.session.fit(cols, rows, cell);
+                    if self.session.fit(cols, rows, cell) {
+                        self.send_resize(cols, rows);
+                    }
                 }
                 Msg::Paste(text) => {
                     let bytes = self.session.term.encode_paste(&text);
@@ -469,6 +471,20 @@ impl Runner {
                 continue;
             }
             send_output(a, seq, data);
+        }
+    }
+
+    /// 複製へ、出力の並びのこの位置で大きさを変えさせる。遅れているクライアントは、合わせ直す
+    /// スナップショットに新しい大きさが入るので送らない
+    fn send_resize(&self, cols: u16, rows: u16) {
+        let payload = ServerMessage::Resize {
+            seq: self.seq,
+            cols,
+            rows,
+        }
+        .encode();
+        for a in self.attachments.iter().filter(|a| !a.lagging) {
+            a.writer.send(a.channel, &payload);
         }
     }
 

@@ -14,6 +14,7 @@ import type {
 } from "../../../packages/core/terminal-session";
 import { applyWslCdArg } from "../../../packages/core/wsl-cwd";
 import { hostPlatform } from "../host-platform";
+import type { AttachedTerminal } from "../server/server-client";
 import { copyToClipboard } from "./clipboard";
 import { type CopyModeStatus, createCopyMode } from "./copy-mode";
 
@@ -126,12 +127,15 @@ export interface NshSessionHost {
   copy?(text: string): void;
 }
 
+const defaultHost: NshSessionHost = {
+  writeClipboard: (text) => void Clipboard.writeText(text),
+  copy: copyToClipboard,
+};
+
+/** 手元のPTYでシェルを起動する */
 export function createNshSession(
   opts: TerminalSessionOptions,
-  host: NshSessionHost = {
-    writeClipboard: (text) => void Clipboard.writeText(text),
-    copy: copyToClipboard,
-  },
+  host: NshSessionHost = defaultHost,
 ): TerminalSession {
   const argv = shellCommand(opts.shell, hostPlatform());
   const cwd = applyWslCdArg(argv, opts.cwd, hostPlatform());
@@ -148,6 +152,42 @@ export function createNshSession(
     env: opts.env,
     maxScrollback: opts.maxScrollback,
   });
+  return wrapNative(native, opts, host, {
+    initialCommandTimeoutMs,
+    close: () => native.close(),
+  });
+}
+
+/**
+ * サーバーの端末へattachした複製を、コアの`TerminalSession`として扱う（ADR 0012）。描画・選択・
+ * コピーモードは手元の複製で動き、入力はサーバーへ送る。閉じるとサーバーから外す（シェルは止めない）。
+ *
+ * 複製の桁数・行数はサーバーの正本に従うので、`resize`はセルの寸法だけを変えてfalseを返す。
+ * 大きさはサーバーのモデルへ伝える（モデルが正本の端末の大きさを変え、それがストリームで届く）
+ */
+export function createReplicaSession(
+  attached: AttachedTerminal,
+  callbacks: TerminalSessionCallbacks,
+  host: NshSessionHost = defaultHost,
+): TerminalSession {
+  return wrapNative(attached.native, callbacks, host, {
+    initialCommandTimeoutMs: INITIAL_COMMAND_TIMEOUT_MS,
+    close: () => attached.detach(),
+  });
+}
+
+interface NativeBehavior {
+  initialCommandTimeoutMs: number;
+  /** 閉じる（PTYならシェルを止め、複製ならサーバーから外す） */
+  close(): void;
+}
+
+function wrapNative(
+  native: TermSession,
+  opts: TerminalSessionCallbacks,
+  host: NshSessionHost,
+  { initialCommandTimeoutMs, close }: NativeBehavior,
+): TerminalSession {
   const sessionId = native.id();
   liveSessions.set(sessionId, native);
   if (terminalColors) applyColors(native, terminalColors);
@@ -352,7 +392,7 @@ export function createNshSession(
       clearInitialCommandTimers();
       liveSessions.delete(sessionId);
       setCopyModeStatus(sessionId, null);
-      native.close();
+      close();
     },
   };
 }

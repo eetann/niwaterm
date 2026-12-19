@@ -100,9 +100,15 @@ mod tests {
         }
     }
 
+    fn hello(protocol: u64, vt: Option<&str>, client: &str) -> Vec<u8> {
+        serde_json::json!({ "type": "hello", "protocol": protocol, "vt": vt, "client": client })
+            .to_string()
+            .into_bytes()
+    }
+
     #[test]
     fn welcomes_matching_versions() {
-        let hello = br#"{"type":"hello","protocol":1,"vt":"1.3.0","client":"gui"}"#;
+        let hello = &hello(PROTOCOL_VERSION, Some("1.3.0"), "gui");
         let Answer::Welcome { message, client } = answer(hello, &info()) else {
             panic!("expected welcome");
         };
@@ -113,19 +119,19 @@ mod tests {
 
     #[test]
     fn welcomes_client_without_replica() {
-        let hello = br#"{"type":"hello","protocol":1,"vt":null,"client":"niwa"}"#;
+        let hello = &hello(PROTOCOL_VERSION, None, "niwa");
         assert!(matches!(answer(hello, &info()), Answer::Welcome { .. }));
     }
 
     #[test]
     fn rejects_other_protocol() {
-        let hello = br#"{"type":"hello","protocol":2,"vt":null,"client":"niwa"}"#;
+        let hello = &hello(PROTOCOL_VERSION + 1, None, "niwa");
         assert_eq!(reason(answer(hello, &info())), "protocol");
     }
 
     #[test]
     fn rejects_other_vt() {
-        let hello = br#"{"type":"hello","protocol":1,"vt":"1.2.0","client":"gui"}"#;
+        let hello = &hello(PROTOCOL_VERSION, Some("1.2.0"), "gui");
         assert_eq!(reason(answer(hello, &info())), "vt");
     }
 

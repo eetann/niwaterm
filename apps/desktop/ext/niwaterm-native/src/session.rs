@@ -8,9 +8,14 @@
 //!
 //! PTYの出力は読み取りスレッドからチャネルで届き、JS側が[`TermSession::pump`]で待って
 //! エミュレータへ流し込む。流し込んだら`changes`を進め、描画部品はそれを見て描き直す。
+//!
+//! サーバーの端末の複製（ADR 0012、`ServerConnection.openReplica`で作る）も同じ`TermSession`で、
+//! PTYの出力の代わりにサーバーから届く端末のストリームを`pump`で当てる。描画・選択・コピーモードは
+//! 手元の複製の上で動き、入力だけがサーバーへ行く。
 
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
+use niwaterm_protocol::stream::{Replicator, Update};
 use niwaterm_term::{SpawnOptions, pty::PtyEvent};
 use nsh_core::{JsonValue, prelude::*};
 use serde_json::json;
@@ -19,7 +24,10 @@ use tokio::sync::{
     watch,
 };
 
-use crate::vt::{self, Scroll};
+use crate::{
+    server_conn::Channel,
+    vt::{self, Scroll},
+};
 
 /// 選択範囲。両端は内容に付いて動く印なので、出力でスクロールバックが押し出されても
 /// 同じ文字を指し続ける
@@ -57,6 +65,8 @@ pub struct Session {
     changes: watch::Sender<u64>,
     /// PTYを経由しない出来事（`pump`の外で起きたもの）。次の`pump`でJS側へ渡す
     pending: Vec<JsonValue>,
+    /// 端末の既定の色（テーマ）。複製の端末を作り直したときに付け直す
+    colors: Option<vt::DefaultColors>,
 }
 
 /// 選択・検索の一致を塗る色。指定が無ければ描画側が端末の色から決める
@@ -125,6 +135,54 @@ impl Session {
         }
         out
     }
+
+    /// 複製の端末をスナップショットから作り直す
+    fn restore(&mut self, snapshot: &[u8]) -> Result<(), String> {
+        // 選択の両端は前の端末に付けた印で、新しい端末では引けない
+        self.selection = None;
+        self.drag = None;
+        self.copy_matches.clear();
+        self.core.restore(snapshot)?;
+        if let Some(colors) = &self.colors {
+            self.core.term.set_default_colors(colors);
+        }
+        Ok(())
+    }
+
+    /// サーバーから届いた端末のストリームを複製へ当て、起きた出来事と、シェルが終わったなら
+    /// その終了コードを返す。通し番号が合わなければ`writer`で送り直しを頼む
+    fn apply_stream(
+        &mut self,
+        replicator: &mut Replicator,
+        channel: &Channel,
+        payloads: &[Vec<u8>],
+    ) -> (Vec<JsonValue>, Option<Option<i32>>) {
+        let mut events = Vec::new();
+        for payload in payloads {
+            match replicator.apply(payload) {
+                Ok(None) => {}
+                Ok(Some(Update::Snapshot(data))) => {
+                    if let Err(e) = self.restore(&data) {
+                        log::warn!("[server] failed to restore a snapshot: {e}");
+                    }
+                }
+                Ok(Some(Update::Output(data))) => events.extend(self.feed(data)),
+                Ok(Some(Update::Resize { cols, rows })) => {
+                    if let Err(e) = self.core.follow_resize(cols, rows) {
+                        log::warn!("[server] failed to follow a resize: {e}");
+                    }
+                }
+                Ok(Some(Update::Exit(code))) => return (events, Some(code)),
+                Err(e) => {
+                    if replicator.request_resync() {
+                        log::info!("[server] resyncing a terminal: {e}");
+                        channel.writer.resync();
+                    }
+                }
+            }
+        }
+        (events, None)
+    }
 }
 
 /// `TermSession`の起動オプション（packages/core/terminal-session.tsの`PtyOptions`の一部）を読む。
@@ -176,12 +234,21 @@ enum Incoming {
     Exit(Option<i32>),
 }
 
-/// 端末セッション1つ。捨てるとPTYを止める。
+/// 端末の中身がどこから届くか
+enum Source {
+    Pty(UnboundedReceiver<Incoming>),
+    /// サーバーの端末のストリーム（チャネルのペイロード）
+    Server(UnboundedReceiver<Vec<u8>>, Replicator),
+}
+
+/// 端末セッション1つ。捨てるとPTYを止める（複製ならチャネルを閉じる）。
 #[class]
 pub struct TermSession {
     id: u64,
     /// 待っている`pump`が持ち出している間はNone
-    incoming: Option<UnboundedReceiver<Incoming>>,
+    source: Option<Source>,
+    /// 複製が使うサーバーのチャネル。捨てると受け口を外す
+    channel: Option<Channel>,
     closed: bool,
 }
 
@@ -197,6 +264,7 @@ impl TermSession {
             return;
         }
         self.closed = true;
+        self.channel = None;
         let removed = SESSIONS.with(|s| s.borrow_mut().remove(&self.id));
         if let Some(shared) = removed
             && let Some(s) = shared.borrow_mut().take()
@@ -205,6 +273,133 @@ impl TermSession {
             // 描画部品は送り口が無くなったのを見て、空になったセッションを描き直す
             drop(s);
         }
+    }
+
+    fn register(core: niwaterm_term::Session, source: Source, channel: Option<Channel>) -> Self {
+        let id = NEXT_ID.with(|n| {
+            let id = n.get() + 1;
+            n.set(id);
+            id
+        });
+        let (changes, _) = watch::channel(0);
+        let session = Session {
+            core,
+            selection: None,
+            drag: None,
+            copy_cursor: None,
+            copy_matches: Vec::new(),
+            highlight: Highlight::default(),
+            images: HashMap::new(),
+            changes,
+            pending: Vec::new(),
+            colors: None,
+        };
+        SESSIONS.with(|s| {
+            s.borrow_mut()
+                .insert(id, Rc::new(RefCell::new(Some(session))))
+        });
+        Self {
+            id,
+            source: Some(source),
+            channel,
+            closed: false,
+        }
+    }
+
+    /// サーバーの端末の複製を作る（`ServerConnection.openReplica`）。`options`は`{ cols, rows, maxScrollback? }`
+    pub(crate) fn replica(
+        channel: Channel,
+        incoming: UnboundedReceiver<Vec<u8>>,
+        options: &JsonValue,
+    ) -> Result<Self, String> {
+        let dim = |key: &str| {
+            options
+                .get(key)
+                .and_then(JsonValue::as_u64)
+                .and_then(|n| u16::try_from(n).ok())
+                .filter(|n| *n > 0)
+                .ok_or_else(|| format!("{key} must be a positive integer"))
+        };
+        let writer = channel.writer.clone();
+        let core = niwaterm_term::Session::replica(
+            dim("cols")?,
+            dim("rows")?,
+            options.get("maxScrollback").and_then(JsonValue::as_u64),
+            move |data| writer.input(data),
+        )?;
+        Ok(Self::register(
+            core,
+            Source::Server(incoming, Replicator::default()),
+            Some(channel),
+        ))
+    }
+
+    /// PTYの出力を待って流し込む。溜まっている分はまとめて1回で流し込む
+    async fn pump_pty(
+        this: &Instance<Self>,
+        mut rx: UnboundedReceiver<Incoming>,
+    ) -> Option<(Vec<JsonValue>, Option<Option<i32>>)> {
+        let first = rx.recv().await;
+        if this.is_disposed() {
+            return None;
+        }
+        let mut chunk = Vec::new();
+        let mut exit = None;
+        let mut next = first;
+        loop {
+            match next {
+                Some(Incoming::Output(data)) => chunk.extend_from_slice(&data),
+                Some(Incoming::Exit(code)) => {
+                    exit = Some(code);
+                    break;
+                }
+                None => break,
+            }
+            next = rx.try_recv().ok();
+            if next.is_none() {
+                break;
+            }
+        }
+        this.with_mut(|s| {
+            s.source = Some(Source::Pty(rx));
+            s.with(|session| {
+                let mut events = std::mem::take(&mut session.pending);
+                if !chunk.is_empty() {
+                    events.extend(session.feed(&chunk));
+                }
+                session.touch();
+                (events, exit)
+            })
+        })
+    }
+
+    /// サーバーから届いた端末のストリームを待って複製へ当てる。接続が切れたらNone
+    async fn pump_server(
+        this: &Instance<Self>,
+        mut rx: UnboundedReceiver<Vec<u8>>,
+        mut replicator: Replicator,
+    ) -> Option<(Vec<JsonValue>, Option<Option<i32>>)> {
+        let first = rx.recv().await?;
+        if this.is_disposed() {
+            return None;
+        }
+        let mut payloads = vec![first];
+        while let Ok(next) = rx.try_recv() {
+            payloads.push(next);
+        }
+        this.with_mut(|s| {
+            let channel = s.channel.take()?;
+            let result = s.with(|session| {
+                let mut events = std::mem::take(&mut session.pending);
+                let (more, exit) = session.apply_stream(&mut replicator, &channel, &payloads);
+                events.extend(more);
+                session.touch();
+                (events, exit)
+            });
+            s.channel = Some(channel);
+            s.source = Some(Source::Server(rx, replicator));
+            result
+        })
     }
 }
 
@@ -225,33 +420,7 @@ impl TermSession {
                 PtyEvent::Exit(code) => Incoming::Exit(code),
             });
         })?;
-
-        let id = NEXT_ID.with(|n| {
-            let id = n.get() + 1;
-            n.set(id);
-            id
-        });
-        let (changes, _) = watch::channel(0);
-        let session = Session {
-            core,
-            selection: None,
-            drag: None,
-            copy_cursor: None,
-            copy_matches: Vec::new(),
-            highlight: Highlight::default(),
-            images: HashMap::new(),
-            changes,
-            pending: Vec::new(),
-        };
-        SESSIONS.with(|s| {
-            s.borrow_mut()
-                .insert(id, Rc::new(RefCell::new(Some(session))))
-        });
-        Ok(Self {
-            id,
-            incoming: Some(rx),
-            closed: false,
-        })
+        Ok(Self::register(core, Source::Pty(rx), None))
     }
 
     /// 描画部品（`TerminalPane`の`session`）へ渡す番号。
@@ -259,47 +428,24 @@ impl TermSession {
         self.id as f64
     }
 
+    /// サーバーの端末の複製か（`ServerConnection.openReplica`で作ったか）。
+    pub fn is_replica(&self) -> bool {
+        self.channel.is_some()
+    }
+
     /// 次の出力を待ってエミュレータへ流し込み、起きた出来事を返す:
     /// `{ events: [{ type: "bell" | "title" | "pwd" | "clipboard" | "prompt" | "renderHold", ... }] }`、
     /// シェルが終わったら`{ exit: code | null }`、閉じたらnull。
+    /// 複製なら、サーバーから届いたスナップショット・出力・大きさの変化を当てる。サーバーとの接続が切れてもnull
     pub async fn pump(this: Instance<Self>) -> JsonValue {
-        let Some(mut rx) = this.with_mut(|s| s.incoming.take()) else {
+        let Some(source) = this.with_mut(|s| s.source.take()) else {
             return JsonValue::Null;
         };
-        let first = rx.recv().await;
-        if this.is_disposed() {
-            return JsonValue::Null;
-        }
-        let mut chunk = Vec::new();
-        let mut exit = None;
-        let mut next = first;
-        // 溜まっている分をまとめて1回で流し込む
-        loop {
-            match next {
-                Some(Incoming::Output(data)) => chunk.extend_from_slice(&data),
-                Some(Incoming::Exit(code)) => {
-                    exit = Some(code);
-                    break;
-                }
-                None => break,
-            }
-            next = rx.try_recv().ok();
-            if next.is_none() {
-                break;
-            }
-        }
-        let result = this.with_mut(|s| {
-            s.incoming = Some(rx);
-            s.with(|session| {
-                let mut events = std::mem::take(&mut session.pending);
-                if !chunk.is_empty() {
-                    events.extend(session.feed(&chunk));
-                }
-                session.touch();
-                events
-            })
-        });
-        let Some(events) = result else {
+        let result = match source {
+            Source::Pty(rx) => Self::pump_pty(&this, rx).await,
+            Source::Server(rx, replicator) => Self::pump_server(&this, rx, replicator).await,
+        };
+        let Some((events, exit)) = result else {
             return JsonValue::Null;
         };
         match exit {
@@ -385,6 +531,7 @@ impl TermSession {
         self.with(|s| {
             s.highlight = highlight;
             s.core.term.set_default_colors(&colors);
+            s.colors = Some(colors);
             s.touch();
         });
         Ok(())
@@ -614,5 +761,116 @@ fn capture_range(lines: &JsonValue) -> vt::Capture {
         JsonValue::String(s) if s == "all" => vt::Capture::All,
         JsonValue::Number(n) => n.as_u64().map_or(vt::Capture::Screen, vt::Capture::Last),
         _ => vt::Capture::Screen,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use niwaterm_protocol::stream::ServerMessage;
+
+    use super::*;
+
+    fn snapshot_of(cols: u16, rows: u16, data: &[u8]) -> Vec<u8> {
+        let mut canon = vt::Terminal::new(cols, rows, 1000, |_| {}).unwrap();
+        canon.track_continuation();
+        canon.write(data);
+        canon.snapshot().unwrap()
+    }
+
+    fn snapshot_frames(seq: u64, snapshot: &[u8]) -> Vec<Vec<u8>> {
+        let mut out = vec![
+            ServerMessage::SnapshotBegin {
+                seq,
+                length: snapshot.len() as u64,
+            }
+            .encode(),
+        ];
+        // 分けて届いても繋いでから復元する
+        for chunk in snapshot.chunks(snapshot.len().div_ceil(2)) {
+            out.push(ServerMessage::SnapshotData(chunk).encode());
+        }
+        out
+    }
+
+    #[test]
+    fn replica_applies_snapshot_output_resize_and_resyncs_on_gaps() {
+        let (channel, sent) = Channel::detached(5);
+        let (rx_tx, rx) = unbounded_channel();
+        drop(rx_tx);
+        let options = json!({ "cols": 80, "rows": 24 });
+        let mut term = TermSession::replica(channel, rx, &options).unwrap();
+        assert!(term.is_replica());
+        let shared = get(term.id).unwrap();
+        let mut replicator = Replicator::default();
+        let apply = |term: &mut TermSession, r: &mut Replicator, payloads: &[Vec<u8>]| {
+            let channel = term.channel.take().unwrap();
+            let result = shared
+                .borrow_mut()
+                .as_mut()
+                .unwrap()
+                .apply_stream(r, &channel, payloads);
+            term.channel = Some(channel);
+            result
+        };
+        let text = || shared.borrow_mut().as_mut().unwrap().core.term.text();
+
+        // 選択は前の端末に付けた印なので、作り直したら外れる
+        term.with(|s| s.select((0, 0), (3, 0)));
+        assert!(term.selected_text().is_some());
+        let mut payloads = snapshot_frames(100, &snapshot_of(40, 10, b"restored\r\n"));
+        payloads.push(
+            ServerMessage::Output {
+                seq: 100,
+                data: b"more",
+            }
+            .encode(),
+        );
+        payloads.push(
+            ServerMessage::Resize {
+                seq: 104,
+                cols: 30,
+                rows: 8,
+            }
+            .encode(),
+        );
+        let (_, exit) = apply(&mut term, &mut replicator, &payloads);
+        assert_eq!(exit, None);
+        assert!(text().contains("restored\nmore"), "{}", text());
+        assert_eq!(term.size(), vec![30.0, 8.0]);
+        assert!(term.selected_text().is_none());
+
+        // 通し番号が飛んだら送り直しを1回だけ頼み、届くまでの出力は当てない
+        let gap = ServerMessage::Output {
+            seq: 200,
+            data: b"lost",
+        }
+        .encode();
+        let late = ServerMessage::Output {
+            seq: 204,
+            data: b"late",
+        }
+        .encode();
+        apply(&mut term, &mut replicator, &[gap, late]);
+        let resync = sent.try_recv().unwrap();
+        assert_eq!(resync, frame_bytes(5, &[2]));
+        assert!(sent.try_recv().is_err());
+        assert!(!text().contains("late"));
+
+        let (_, exit) = apply(
+            &mut term,
+            &mut replicator,
+            &[ServerMessage::Exit(Some(0)).encode()],
+        );
+        assert_eq!(exit, Some(Some(0)));
+
+        // 入力はチャネルへ送る
+        term.write("ls\r".into());
+        assert_eq!(sent.try_recv().unwrap(), frame_bytes(5, b"\x01ls\r"));
+        term.close();
+        assert!(get(term.id).is_none());
+    }
+
+    fn frame_bytes(channel: u32, payload: &[u8]) -> Vec<u8> {
+        niwaterm_protocol::frame::encode(channel, payload)
     }
 }

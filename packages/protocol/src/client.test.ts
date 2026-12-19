@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { connectClient, type ControlPipe, ServerRejectedError } from "./client";
+import { PROTOCOL_VERSION } from "./control";
 import { ConnectionClosedError } from "./rpc";
 
 /** サーバー側の端。`toClient`で送り、`sent`にクライアントが送ったものが溜まる */
@@ -28,7 +29,7 @@ function pipe() {
   return { end, sent, toClient, isClosed: () => closed };
 }
 
-const welcome = { type: "welcome", protocol: 1, vt: "1.3.0", server: "0.1.0" };
+const welcome = { type: "welcome", protocol: PROTOCOL_VERSION, vt: "1.3.0", server: "0.1.0" };
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe("connectClient", () => {
@@ -43,7 +44,12 @@ describe("connectClient", () => {
       notify: (method, params) => void notified.push([method, params]),
       log() {},
     });
-    expect(server.sent[0]).toEqual({ type: "hello", protocol: 1, vt: "1.3.0", client: "gui" });
+    expect(server.sent[0]).toEqual({
+      type: "hello",
+      protocol: PROTOCOL_VERSION,
+      vt: "1.3.0",
+      client: "gui",
+    });
     expect(client.welcome.server).toBe("0.1.0");
 
     const pong = client.call("ping");
@@ -74,7 +80,7 @@ describe("connectClient", () => {
       type: "reject",
       reason: "vt",
       message: "libghostty-vt differs",
-      protocol: 1,
+      protocol: PROTOCOL_VERSION,
       vt: "1.3.0",
       server: "0.1.0",
     });

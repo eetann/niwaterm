@@ -18,8 +18,9 @@ use std::{
 use niwaterm_server::{
     frame::{self, CONTROL_CHANNEL, Frame},
     socket::Stream,
+    stream::{Replicator, Update},
 };
-use niwaterm_term::vt::Terminal;
+use niwaterm_term::vt::{CellSize, Terminal};
 use serde_json::{Value, json};
 
 /// 応答を待つ上限。サーバーが固まってもテストが止まり続けないようにする
@@ -87,7 +88,7 @@ pub fn start_with(args: &[&std::ffi::OsStr]) -> Server {
 }
 
 pub fn hello(vt: Value) -> Value {
-    json!({ "type": "hello", "protocol": 1, "vt": vt, "client": "test" })
+    json!({ "type": "hello", "protocol": niwaterm_protocol::PROTOCOL_VERSION, "vt": vt, "client": "test" })
 }
 
 /// 読み取りを別スレッドで行い、待つときに上限を付けられるようにした接続
@@ -313,68 +314,52 @@ fn find_leaf(node: &Value, tile: &str) -> Value {
         .find(|v| !v.is_null())
         .unwrap_or(Value::Null)
 }
-/// クライアント側の端末の複製。packages/protocol/src/terminal.tsの形式を読む
+/// クライアント側の端末の複製。並べ直しはGUIと同じ`Replicator`に任せる
 #[derive(Default)]
 pub struct Replica {
     pub term: Option<Terminal>,
-    /// 次の出力の先頭に来るはずの通し番号
-    pub expected: u64,
-    /// 受け取り途中のスナップショット（通し番号・全体の長さ・ここまでの中身）
-    snapshot: Option<(u64, usize, Vec<u8>)>,
+    replicator: Replicator,
     pub snapshots: usize,
-    /// スナップショットの直後ではない所で番号が飛んだ回数
+    /// 通し番号が合わなかった回数
     pub gaps: usize,
+    pub resizes: usize,
     pub exit: Option<Option<i32>>,
 }
 
 impl Replica {
     pub fn apply(&mut self, payload: &[u8]) {
-        let u64_at = |i: usize| u64::from_be_bytes(payload[i..i + 8].try_into().unwrap());
-        match payload[0] {
-            1 => {
-                assert!(self.snapshot.is_none(), "snapshot inside snapshot");
-                self.snapshot = Some((u64_at(1), u64_at(9) as usize, Vec::new()));
-                self.finish_snapshot();
+        match self.replicator.apply(payload) {
+            Ok(None) => {}
+            Ok(Some(Update::Snapshot(data))) => {
+                self.term = Some(Terminal::restore(&data, 10_000, |_| {}).unwrap());
+                self.snapshots += 1;
             }
-            2 => {
-                let (_, _, data) = self.snapshot.as_mut().expect("data without begin");
-                data.extend_from_slice(&payload[1..]);
-                self.finish_snapshot();
-            }
-            3 => {
-                assert!(self.snapshot.is_none(), "output inside snapshot");
-                let seq = u64_at(1);
-                if seq != self.expected {
-                    self.gaps += 1;
-                    return;
-                }
-                let data = &payload[9..];
+            Ok(Some(Update::Output(data))) => {
                 self.term
                     .as_mut()
                     .expect("output before snapshot")
                     .write(data);
-                self.expected += data.len() as u64;
             }
-            4 => {
-                let code = i32::from_be_bytes(payload[2..6].try_into().unwrap());
-                self.exit = Some((payload[1] != 0).then_some(code));
+            Ok(Some(Update::Resize { cols, rows })) => {
+                let term = self.term.as_mut().expect("resize before snapshot");
+                term.resize(
+                    cols,
+                    rows,
+                    CellSize {
+                        width: 8,
+                        height: 18,
+                    },
+                )
+                .unwrap();
+                self.resizes += 1;
             }
-            kind => panic!("unknown stream kind {kind}"),
+            Ok(Some(Update::Exit(code))) => self.exit = Some(code),
+            Err(e) => {
+                eprintln!("replica: {e}");
+                self.gaps += 1;
+                self.replicator.request_resync();
+            }
         }
-    }
-
-    fn finish_snapshot(&mut self) {
-        let Some((seq, len, data)) = &self.snapshot else {
-            return;
-        };
-        if data.len() < *len {
-            return;
-        }
-        assert_eq!(data.len(), *len);
-        self.term = Some(Terminal::restore(data, 10_000, |_| {}).unwrap());
-        self.expected = *seq;
-        self.snapshots += 1;
-        self.snapshot = None;
     }
 
     pub fn text(&self) -> String {

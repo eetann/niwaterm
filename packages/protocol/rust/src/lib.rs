@@ -7,4 +7,4 @@ pub mod socket;
 pub mod stream;
 
 /// packages/protocol/src/control.tsの`PROTOCOL_VERSION`と揃える
-pub const PROTOCOL_VERSION: u64 = 1;
+pub const PROTOCOL_VERSION: u64 = 2;

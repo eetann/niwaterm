@@ -76,6 +76,16 @@
           "code": null
         },
         "payload": "040000000000"
+      },
+      {
+        "name": "大きさの変化",
+        "message": {
+          "kind": "resize",
+          "seq": 1024,
+          "cols": 120,
+          "rows": 40
+        },
+        "payload": "05000000000000040000780028"
       }
     ],
     "client": [

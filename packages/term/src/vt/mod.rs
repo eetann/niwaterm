@@ -475,6 +475,11 @@ impl Terminal {
         (self.shared.cols, self.shared.rows)
     }
 
+    /// 最後に[`Terminal::resize`]で伝えたセルの寸法
+    pub fn cell_size(&self) -> CellSize {
+        self.shared.cell
+    }
+
     /// RIS（`ESC c`）と同じ全リセット。
     pub fn reset(&mut self) {
         unsafe { (self.api.ghostty_terminal_reset)(self.raw) };
@@ -618,6 +623,11 @@ impl Terminal {
     }
 
     // ---- スクロールバック ----
+
+    /// スクロールバックとして見せる行数の上限
+    pub fn scrollback_limit(&self) -> u64 {
+        self.scrollback_limit
+    }
 
     /// スクロールバックとして見せる行数の上限を変える。下げるとその場で古い行を捨てる。
     pub fn set_scrollback_limit(&mut self, lines: u64) {

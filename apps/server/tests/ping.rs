@@ -17,7 +17,7 @@ fn ping_round_trip() {
     client.send(&hello(Value::Null));
     let welcome = client.receive().unwrap();
     assert_eq!(welcome["type"], "welcome");
-    assert_eq!(welcome["protocol"], 1);
+    assert_eq!(welcome["protocol"], niwaterm_protocol::PROTOCOL_VERSION);
     assert!(welcome["vt"].is_string());
 
     client.send(&json!({ "type": "call", "id": 1, "method": "ping" }));

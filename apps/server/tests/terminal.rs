@@ -66,6 +66,38 @@ fn resync_resends_snapshot_at_current_position() {
     assert_eq!(viewer.replica.gaps, 0);
 }
 
+/// 正本の大きさが変わると、複製も出力の並びの同じ位置で大きさを変え、後から繋いだ複製と同じ画面になる
+#[test]
+fn replicas_follow_resizes_in_stream_order() {
+    let dir = TempDir::new("resize");
+    let server = start_with_shell(&dir);
+    let mut control = Client::attach(&server.socket);
+    let (_, tab) = active_tab(&mut control);
+    let id = start_tab(&mut control, &tab);
+    let mut first = Viewer::attach(Client::attach(&server.socket), &id, 1);
+    first.input(&script(
+        "printf 'be''fore\\n'",
+        "Write-Output ('be'+'fore')",
+    ));
+    first.wait_text("\nbefore");
+
+    model_call(&mut control, "handleResize", json!([tab, 50, 12, 8, 18]));
+    first.read_until("resize", |r| r.resizes == 1);
+    assert_eq!(first.replica.term.as_ref().unwrap().size(), (50, 12));
+    first.input(&script("printf 'af''ter\\n'", "Write-Output ('af'+'ter')"));
+    first.wait_text("\nafter");
+
+    let mut second = Viewer::attach(Client::attach(&server.socket), &id, 2);
+    second.read_until("snapshot", |r| r.snapshots == 1);
+    assert_eq!(second.replica.term.as_ref().unwrap().size(), (50, 12));
+    // プロンプトの描き直しが行き違いに届くことがあるので、同じ所まで読んでから比べる
+    first.input(&script("printf 'e''nd\\n'", "Write-Output ('e'+'nd')"));
+    first.wait_text("\nend");
+    second.wait_text("\nend");
+    assert_eq!(first.replica.gaps, 0);
+    assert_eq!(second.replica.gaps, 0);
+}
+
 #[test]
 fn attach_to_unknown_terminal_fails() {
     let dir = TempDir::new("unknown");
