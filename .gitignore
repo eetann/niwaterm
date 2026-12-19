@@ -15,8 +15,8 @@ mise.local.toml
 # playwright-cliのセッション出力（スナップショット・コンソールログ等）
 .playwright-cli/
 
-# ドキュメントサイト（Astro）が生成する型定義・キャッシュ。ビルド成果物のwebsite/dist/は上のdist/で除外済み
-/website/.astro/
+# ドキュメントサイト（Astro）が生成する型定義・キャッシュ。ビルド成果物のapps/website/dist/は上のdist/で除外済み
+/apps/website/.astro/
 
 # scripts/build-config-types.ts（mise run package）が生成する、ユーザー設定ファイル向けの型定義
 /.config-types-build/

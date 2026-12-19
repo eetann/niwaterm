@@ -4,7 +4,7 @@
 // WebViewはこの層で、タブが閉じられるまで作り直さずに持ち続ける。
 
 import { cleanup, computed, effect, signal, untracked, View, type ViewRef } from "nsh";
-import type { TabId } from "../../../src/core/tile-layout";
+import type { TabId } from "../../../packages/core/tile-layout";
 import type { AppConfig } from "../config/app-config";
 import type { AppState } from "../layout/app-state";
 import { type BrowserKeySink, BrowserTab } from "./BrowserTab";

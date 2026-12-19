@@ -4,8 +4,8 @@
 import { signal, Text, untracked } from "nsh";
 import { ContextMenu, MenuItem, MenuSeparator } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
-import type { SelectionMenuEntry } from "../../../src/core/selection-menu";
-import { tileIdForTabOrFocused } from "../../../src/core/tab-context";
+import type { SelectionMenuEntry } from "../../../packages/core/selection-menu";
+import { tileIdForTabOrFocused } from "../../../packages/core/tab-context";
 import type { AppConfig } from "../config/app-config";
 import { copyToClipboard } from "../terminal/clipboard";
 import { selectedTextOf, selectionRangeOf } from "../terminal/session";

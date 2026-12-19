@@ -12,14 +12,14 @@ import { DEFAULT_HOVER_HANDLE_ICON } from "../../../packages/config/src/hover-bu
 import { Canvas, computed, effect, Path2D, signal, Text, token, untracked, View } from "nsh";
 import { Popover } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
-import type { HoverButtonEntry } from "../../../src/core/hover-buttons";
-import { hoverButtonContextOf } from "../../../src/core/tab-context";
+import type { HoverButtonEntry } from "../../../packages/core/hover-buttons";
+import { hoverButtonContextOf } from "../../../packages/core/tab-context";
 import type { AppConfig } from "../config/app-config";
 import type { AppState } from "../layout/app-state";
 import { Icon, lucideIcon, Plus, themeRevision } from "./icons";
 import { UiContentView } from "./ui-node";
 import { contentOrHtml, uiContentText } from "./ui-node-model";
-import { htmlToUiContent } from "../../../src/core/html-to-ui";
+import { htmlToUiContent } from "../../../packages/core/html-to-ui";
 import { groupHoverButtons, type HoverButtonGroup } from "./hover-button-groups";
 
 /** `niwa tab hover reveal`で出したままにしている枠。nullなら無し */

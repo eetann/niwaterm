@@ -1,8 +1,8 @@
-// CLI（niwa）からのリクエストを、Rust拡張のIpcServerで受けてsrc/core/ipc-handler.tsへ渡す。
+// CLI（niwa）からのリクエストを、Rust拡張のIpcServerで受けてpackages/core/ipc-handler.tsへ渡す。
 // ソケットとHTTPの読み書きはRust側が持ち、ここは1リクエストずつハンドラーの答えを返すだけ。
 
 import { IpcServer } from "niwaterm-native";
-import type { IpcHandler, IpcRequest } from "../../../src/core/ipc-handler";
+import type { IpcHandler, IpcRequest } from "../../../packages/core/ipc-handler";
 
 export interface ServeIpcOptions {
   socketPath: string;

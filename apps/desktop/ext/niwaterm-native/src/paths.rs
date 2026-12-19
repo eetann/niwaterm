@@ -1,4 +1,4 @@
-//! 設定ディレクトリ・状態ディレクトリの解決。CLIのpackages/cli/src/ipc-client.ts・config-dir.tsに
+//! 設定ディレクトリ・状態ディレクトリの解決。CLIのapps/cli/src/ipc-client.ts・config-dir.tsに
 //! 同じ規則があり、変えるときは全部揃える
 
 use std::path::{Path, PathBuf};

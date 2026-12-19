@@ -15,7 +15,7 @@ description: niwaterm CLIを使えるようにして設定ファイルを作る�
 リポジトリのルートで次を実行する。
 
 ```sh
-cd packages/cli
+cd apps/cli
 bun link
 ```
 
@@ -25,7 +25,7 @@ bun link
 
 ### Windowsの場合
 
-[インストール](/niwaterm/installation/#windows)でコピーした先（`%USERPROFILE%\niwaterm-worktrees\niwaterm`）の`packages\cli`で、PowerShellから`bun link`を実行する。niwatermのタブで開いたPowerShellから使えるようになる。
+[インストール](/niwaterm/installation/#windows)でコピーした先（`%USERPROFILE%\niwaterm-worktrees\niwaterm`）の`apps\cli`で、PowerShellから`bun link`を実行する。niwatermのタブで開いたPowerShellから使えるようになる。
 
 WSLのディストロをタブで開いて使うなら、WSL側のリポジトリでも同じように`bun link`する。ディストロの中はWindowsとは別の環境なので、こちらにも入れる必要がある。入れればWSL側からもWindowsで動いているniwatermを操作できる。
 

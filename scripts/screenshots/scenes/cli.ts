@@ -24,7 +24,7 @@ export const cli: Scene = {
     // 無いと既定のインスタンス（常用中のdaily）へ繋がってしまうので、シェルごと閉じて止める
     await shot.type(
       tab,
-      `[ -n "$NIWATERM_BRIDGE_PORT" ] || exit; alias niwa='bun ${shot.wsl.cwd}/packages/cli/src/index.ts'; clear`,
+      `[ -n "$NIWATERM_BRIDGE_PORT" ] || exit; alias niwa='bun ${shot.wsl.cwd}/apps/cli/src/index.ts'; clear`,
     );
     await shot.waitForPrompt(tab);
     await shot.type(tab, "niwa list");
@@ -39,10 +39,10 @@ export const cli: Scene = {
     await shot.waitForPrompt(created);
     await shot.type(
       tab,
-      `niwa tab send-keys --tab ${created} 'bun test packages/cli/src/commands/list.test.ts' Enter`,
+      `niwa tab send-keys --tab ${created} 'bun test apps/cli/src/commands/list.test.ts' Enter`,
     );
     await shot.waitFor(created, /Ran \d+ tests?/, 60_000);
     await shot.waitForPrompt(tab);
   },
-  outputs: [{ path: "website/public/screenshots/cli.png" }],
+  outputs: [{ path: "apps/website/public/screenshots/cli.png" }],
 };

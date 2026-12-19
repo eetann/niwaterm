@@ -2,8 +2,8 @@
 
 import { signal, untracked, View, type ViewRef } from "nsh";
 import { Input } from "nsh/base";
-import { normalizeUrl } from "../../../src/core/normalize-url";
-import type { TabId } from "../../../src/core/tile-layout";
+import { normalizeUrl } from "../../../packages/core/normalize-url";
+import type { TabId } from "../../../packages/core/tile-layout";
 import { ICON_BUTTON_CLASS } from "../ui/hint";
 import { Icon, lucideIcon } from "../ui/icons";
 

@@ -5,13 +5,13 @@ niwatermアプリをCLIから操作するコマンド（`niwa`）。AIコーデ�
 ## セットアップ
 
 ```sh
-cd packages/cli
+cd apps/cli
 bun link
 ```
 
 `bin`フィールド経由で`niwa`コマンドと`fzf-niwa`コマンドがグローバル（`~/.bun/bin`）に登録される。`~/.bun/bin`がPATHに含まれていない場合は追加する。npm registryへの公開は現状スコープ外。
 
-続けて`niwa init`を実行すると、設定ファイル（キーバインド・外観等）のディレクトリ`~/.config/niwaterm/`を生成できる。詳細は[website/src/content/docs/getting-started.md](../../website/src/content/docs/getting-started.md)参照。
+続けて`niwa init`を実行すると、設定ファイル（キーバインド・外観等）のディレクトリ`~/.config/niwaterm/`を生成できる。詳細は[apps/website/src/content/docs/getting-started.md](../../apps/website/src/content/docs/getting-started.md)参照。
 
 ## 使い方
 
@@ -28,7 +28,7 @@ niwa docs search send-keys  # 全ページをキーワードで検索
 niwa complete zsh      # シェルの補完スクリプトを出力（設置手順はdocs show shell-integrationの「シェル補完」）
 ```
 
-オプションは`niwaterm <command> --help`で確かめられる。使い方の説明は`niwa docs show cli`（リポジトリ内なら[website/src/content/docs/cli.md](../../website/src/content/docs/cli.md)）の表から、各コマンドを説明したページへたどる。
+オプションは`niwaterm <command> --help`で確かめられる。使い方の説明は`niwa docs show cli`（リポジトリ内なら[apps/website/src/content/docs/cli.md](../../apps/website/src/content/docs/cli.md)）の表から、各コマンドを説明したページへたどる。
 
 AIエージェントに入れるスキルは[skills/niwaterm/SKILL.md](../../skills/niwaterm/SKILL.md)（入れ方は`niwa docs show agents`）。このリポジトリの開発者向けの操作ガイドは[.agents/skills/niwaterm-cli/SKILL.md](../../.agents/skills/niwaterm-cli/SKILL.md)。
 

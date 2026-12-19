@@ -8,9 +8,9 @@ import {
   actionToTileCommand,
   keyBodyFromEvent,
   type KeyboardEventLike,
-} from "../../../src/core/tile-keybindings";
-import { keyToBytes } from "../../../src/core/key-to-bytes";
-import type { StatusBarOps } from "../../../src/core/ipc-handler";
+} from "../../../packages/core/tile-keybindings";
+import { keyToBytes } from "../../../packages/core/key-to-bytes";
+import type { StatusBarOps } from "../../../packages/core/ipc-handler";
 import type { UiRequest } from "../layout/BoardDialogs";
 import type { SidebarState } from "../ui/sidebar-state";
 import type { AppConfig } from "../config/app-config";

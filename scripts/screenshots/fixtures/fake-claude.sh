@@ -29,7 +29,7 @@ else
   printf '  %s⎿  Read 182 lines%s\n\n' "$dim" "$reset"
   printf '%s●%s %sUpdate%s(packages/config/src/board.ts)\n' "$green" "$reset" "$bold" "$reset"
   printf '  %s⎿  Updated with 24 additions and 2 removals%s\n\n' "$dim" "$reset"
-  printf '%s●%s %sBash%s(bun test src/core/board.test.ts)\n' "$green" "$reset" "$bold" "$reset"
+  printf '%s●%s %sBash%s(bun test packages/core/board.test.ts)\n' "$green" "$reset" "$bold" "$reset"
   printf '  %s⎿  42 pass, 0 fail%s\n\n' "$dim" "$reset"
   printf '%s●%s 設定の %sboard.phases%s にフェーズの一覧を書けるようにしました。\n' "$orange" "$reset" "$cyan" "$reset"
   printf '  - 各フェーズは %sid%s・%slabel%s・%scolor%s を持ちます\n' "$cyan" "$reset" "$cyan" "$reset" "$cyan" "$reset"

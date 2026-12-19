@@ -28,7 +28,7 @@ export const extend: Scene = {
   },
   outputs: [
     {
-      path: "website/public/screenshots/extend.png",
+      path: "apps/website/public/screenshots/extend.png",
       crop: { x: 214, y: 120, width: 812, height: 493 },
     },
   ],

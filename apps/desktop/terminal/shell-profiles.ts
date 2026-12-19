@@ -3,7 +3,7 @@
 
 import type { ShellProfile } from "@niwaterm/config";
 import { ShellRun } from "niwaterm-native";
-import { parseWslListOutput, POWERSHELL_PROFILE } from "../../../src/core/shell-profiles";
+import { parseWslListOutput, POWERSHELL_PROFILE } from "../../../packages/core/shell-profiles";
 
 /**
  * `wsl.exe --list --quiet`の出力（文字列）からプロファイルを作る。ShellRunは出力をUTF-8として読むので、

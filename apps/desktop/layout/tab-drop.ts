@@ -1,8 +1,8 @@
 // タブをドラッグして落とす先。タイルの中央へ落とすとそのタイルへ移り、端の帯へ落とすとその向きに分割する
-// （判定はsrc/core/tile-drop-zone.ts）。タブバーの上は常に中央として扱う。
+// （判定はpackages/core/tile-drop-zone.ts）。タブバーの上は常に中央として扱う。
 
 import { type AnimatedValue, type Point, signal, untracked } from "nsh";
-import { resolveTileDropZone, type TileDropZone } from "../../../src/core/tile-drop-zone";
+import { resolveTileDropZone, type TileDropZone } from "../../../packages/core/tile-drop-zone";
 import { createPanWatcher } from "../ui/pointer-drag";
 import type { TileRect } from "./tile-rects";
 

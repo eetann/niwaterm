@@ -53,7 +53,7 @@ export function resolveLauncher(): string {
 export function resolveCli(): string[] {
   const override = process.env["NIWA_E2E_CLI"];
   if (override) return override.split(/\s+/).filter(Boolean);
-  return [process.execPath, join(REPO_ROOT, "packages", "cli", "src", "index.ts")];
+  return [process.execPath, join(REPO_ROOT, "apps", "cli", "src", "index.ts")];
 }
 
 /**

@@ -1,5 +1,5 @@
 // 設定ファイルを読み、コアのresolveConfigで解決した結果を配る。読み込みと変更検知は
-// user-config.ts（設定VM）、解決の中身はsrc/core/config-resolve.ts。
+// user-config.ts（設定VM）、解決の中身はpackages/core/config-resolve.ts。
 
 import type { NiwaNotifyOptions, ShellProfile } from "@niwaterm/config";
 import { Clipboard, computed, openUrl, signal } from "nsh";
@@ -10,17 +10,17 @@ import {
 import {
   createMemoryRememberedValuesStore,
   type RememberedValuesStore,
-} from "../../../src/core/command-templates";
+} from "../../../packages/core/command-templates";
 import {
   type ConfigHost,
   decideConfigLoadOutcome,
   type ResolvedConfig,
   resolveConfig,
-} from "../../../src/core/config-resolve";
-import { buildConfigSummary, type ConfigSummary } from "../../../src/core/config-summary";
-import type { HostPlatform } from "../../../src/core/host-platform";
-import type { NiwaUiHost } from "../../../src/core/niwa-ui";
-import type { WorkspaceManager } from "../../../src/core/workspace-manager";
+} from "../../../packages/core/config-resolve";
+import { buildConfigSummary, type ConfigSummary } from "../../../packages/core/config-summary";
+import type { HostPlatform } from "../../../packages/core/host-platform";
+import type { NiwaUiHost } from "../../../packages/core/niwa-ui";
+import type { WorkspaceManager } from "../../../packages/core/workspace-manager";
 import { copyToClipboard } from "../terminal/clipboard";
 import { runShellCommand } from "../terminal/shell-run";
 import { watchUserConfig } from "./user-config";

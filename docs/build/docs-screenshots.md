@@ -6,7 +6,7 @@ description: トップページ・各ページの画像をスクリプト（scri
 
 # ドキュメントサイトのスクリーンショットを撮り直す
 
-ドキュメントサイトの画像（`website/public/screenshots/`のトップページ用と`website/src/assets/jump-hint.png`）は、`scripts/screenshots/`のスクリプトで撮る。[E2Eテスト](./e2e-testing.md)と同じハーネスで隔離したniwatermを起動し、画面の組み立てはniwa CLI、CLIで届かない操作と撮影はWin32（`window.ps1`）で行う。UIを変えたら同じ構図で撮り直せる。
+ドキュメントサイトの画像（`apps/website/public/screenshots/`のトップページ用と`apps/website/src/assets/jump-hint.png`）は、`scripts/screenshots/`のスクリプトで撮る。[E2Eテスト](./e2e-testing.md)と同じハーネスで隔離したniwatermを起動し、画面の組み立てはniwa CLI、CLIで届かない操作と撮影はWin32（`window.ps1`）で行う。UIを変えたら同じ構図で撮り直せる。
 
 ## 撮る
 
@@ -31,7 +31,7 @@ heroはウィンドウを写真（`scripts/screenshots/assets/hero-background.jp
 1回の起動を「シーン」と呼び、`scripts/screenshots/scenes/`に1ファイルずつ置いて`scenes/index.ts`へ並べる。1つのシーンから、切り抜きや直前の操作（`before`）を変えて何枚も撮れる（`main.ts`はトップページの5枚とジャンプヒントのページの画像を撮る）。
 
 - ウィンドウの大きさ・切り抜きは物理ピクセルで書く。切り抜きの位置は、一度切り抜かずに撮って決める
-- 画像の大きさを変えたら、`website/src/components/home/FeatureCard.astro`の`sizes`（heroは`Hero.astro`の`width`・`height`）も揃える
+- 画像の大きさを変えたら、`apps/website/src/components/home/FeatureCard.astro`の`sizes`（heroは`Hero.astro`の`width`・`height`）も揃える
 - 起動時の最初のタブはホームで開くので、`shot.firstTab()`で取る（リポジトリへ移ってから返す）
 - CLIで開けない画面は次の順で開く
   1. CLI（`tab hover reveal`でホバーボタンを開いたままにする、など）

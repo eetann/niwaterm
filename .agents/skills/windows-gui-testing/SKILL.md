@@ -62,7 +62,7 @@ CLIはWindows側リポジトリで別途linkが必要（WSL側でlinkしても�
 
 ```bash
 WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
-powershell.exe -NoProfile -Command "$PS_PREFIX cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME\packages\cli; bun link"
+powershell.exe -NoProfile -Command "$PS_PREFIX cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME\apps\cli; bun link"
 ```
 
 `niwa --version`で疎通確認。`command not found`になる場合は上記PS_PREFIXの
@@ -72,7 +72,7 @@ powershell.exe -NoProfile -Command "$PS_PREFIX cd \$env:USERPROFILE\niwaterm-wor
 別途`bun link`が要る**（Windows側でlinkしても別のLinux環境なので反映されない）。
 
 ```bash
-cd /mnt/c/Users/<ユーザー名>/niwaterm-worktrees/<worktree名>/packages/cli
+cd /mnt/c/Users/<ユーザー名>/niwaterm-worktrees/<worktree名>/apps/cli
 bun link
 ```
 
@@ -206,4 +206,4 @@ bash→powershell.exeの二重引用ですぐ壊れる）。既定のExecutionPo
 
 診断用に一時的なconsole.errorログを仕込む場合、tabId等の識別子をログに含めないと
 どのタブの出力か特定できず原因調査が困難になる。`createTerminalSession`の呼び出し元
-（`src/core/board.ts`の`spawnSession`）でtabIdを渡せるようにしてからログに含めること。
+（`packages/core/board.ts`の`spawnSession`）でtabIdを渡せるようにしてからログに含めること。

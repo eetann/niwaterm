@@ -3,7 +3,7 @@
 
 import { Scroll, Text, View } from "nsh";
 import { Dialog } from "nsh/base";
-import type { ConfigSummary } from "../../../src/core/config-summary";
+import type { ConfigSummary } from "../../../packages/core/config-summary";
 
 export interface ConfigSummaryDialogProps {
   summary: () => ConfigSummary;

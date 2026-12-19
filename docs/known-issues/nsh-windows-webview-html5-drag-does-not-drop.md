@@ -28,7 +28,7 @@ OSのドラッグ（`DoDragDrop`）になり、カーソルの下のドロップ
 ## 今の対処
 
 ブラウザタブのページへ、ドラッグをページの中だけで組み立て直すスクリプトを差し込んでいる
-（`src/core/browser-drag-shim.ts`、差し込むのは`apps/desktop/browser/BrowserTab.tsx`でWindowsのときだけ）。
+（`packages/core/browser-drag-shim.ts`、差し込むのは`apps/desktop/browser/BrowserTab.tsx`でWindowsのときだけ）。
 ページの`dragstart`の処理が終わった時点でOSのドラッグを取り消し、以降のマウス移動から`dragenter`〜`dragend`を合成して撃つ。
 ページの外（他アプリ・ファイル）とのドラッグはできないが、元々届いていない。
 

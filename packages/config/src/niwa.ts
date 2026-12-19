@@ -3,7 +3,7 @@
 // 素のTSのif文・Bun.spawn・関数呼び出しの並びに任せる。niwaterm固有の状態・操作にアクセスする
 // 部分（タイル・タブ・ポップアップ・Board・ワークスペース・クリップボード）だけをAPIとして提供する。
 //
-// 実装（createNiwaApi）はsrc/core/niwa-api.tsが持つ。このファイルは型のみで、実装への依存を持たない
+// 実装（createNiwaApi）はpackages/core/niwa-api.tsが持つ。このファイルは型のみで、実装への依存を持たない
 // （このパッケージは設定VMからもimportされるため）。
 
 import type { CopyModeAction, CopyModeSearchAction } from "./copy-mode-keybindings";

@@ -1,6 +1,6 @@
 // 設定のniwa.ui.dialog・sheetで出す、UI部品で組んだダイアログと端から出る板。
 // 入力部品の値はここで持ち、閉じたときにまとめて返す。中身はupdateで差し替えられ、入力済みの値は
-// 同じnameの部品が残っていれば引き継ぐ（src/core/ui-form.ts）。1度に開くのは1つで、次を開くと前のものはnullで閉じる。
+// 同じnameの部品が残っていれば引き継ぐ（packages/core/ui-form.ts）。1度に開くのは1つで、次を開くと前のものはnullで閉じる。
 // 出したときにフォーカスしていたウィンドウへ載せ、閉じたら端末へ入力を戻す。
 
 import type {
@@ -18,8 +18,8 @@ import type {
   NiwaUiDialogControl,
   NiwaUiDialogKind,
   NiwaUiDialogRequest,
-} from "../../../src/core/niwa-ui";
-import { collectDefaults, mergeValues } from "../../../src/core/ui-form";
+} from "../../../packages/core/niwa-ui";
+import { collectDefaults, mergeValues } from "../../../packages/core/ui-form";
 import { type UiFormContext, UiContentView } from "./ui-node";
 import {
   BUTTON_SIZE_CLASS,

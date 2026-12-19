@@ -3,7 +3,7 @@
 //
 // プロジェクトローカル由来のプリセットを"layout"へ紐づける操作にはtrustの同意が要る。
 // 紐づけると以後アプリ起動のたびにそのリポジトリの.niwaterm/config.tsが評価され、プリセットの
-// commandが実行されるため（詳細: packages/cli/src/layout-trust.ts）。同意の取り方は入口ごとに
+// commandが実行されるため（詳細: apps/cli/src/layout-trust.ts）。同意の取り方は入口ごとに
 // 異なる（CLIはTTYのy/N、サイドバーはwebviewのモーダル）が、ゲート自体は入口が増えても
 // 1箇所であり続けるようここへ集約する。
 
@@ -31,7 +31,7 @@ export interface BoardStartupTrustRequest {
  * 紐づけを作る経路（CLIの`layout apply --startup`／`board startup layout`／`worktree new`・
  * `worktree open`の`--layout`、サイドバーの右クリックメニュー）はどれもここを通す。判定と文面が
  * 散らばると、入口が増えたときに片方だけ素通しになる事故が起きるため。
- * worktree系だけは同意の取り方が違い、ワークツリーの承認（packages/cli/src/worktree/trust.ts）を
+ * worktree系だけは同意の取り方が違い、ワークツリーの承認（apps/cli/src/worktree/trust.ts）を
  * そのままtrustとして渡す
  */
 export function checkLayoutTrust(

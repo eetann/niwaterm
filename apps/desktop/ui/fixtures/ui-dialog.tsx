@@ -10,7 +10,7 @@ import {
   Text as UiText,
   type UiFormValues,
 } from "../../../../packages/config/src/ui";
-import type { NiwaUiDialogControl } from "../../../../src/core/niwa-ui";
+import type { NiwaUiDialogControl } from "../../../../packages/core/niwa-ui";
 import { themeFromAppearance } from "../../theme/app-theme";
 import { createUiDialogs } from "../ui-dialog";
 

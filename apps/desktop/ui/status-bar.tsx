@@ -10,9 +10,9 @@ import type {
   StatusBarValue,
 } from "@niwaterm/config";
 import { cleanup, effect, signal, Text, untracked, View } from "nsh";
-import type { StatusBarOps } from "../../../src/core/ipc-handler";
-import { createStatusBar, type StatusBarHandle } from "../../../src/core/status-bar";
-import { statusBarContextOf } from "../../../src/core/tab-context";
+import type { StatusBarOps } from "../../../packages/core/ipc-handler";
+import { createStatusBar, type StatusBarHandle } from "../../../packages/core/status-bar";
+import { statusBarContextOf } from "../../../packages/core/tab-context";
 import type { AppConfig } from "../config/app-config";
 import type { AppState } from "../layout/app-state";
 import { Hint } from "./hint";

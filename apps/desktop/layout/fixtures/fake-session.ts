@@ -1,6 +1,6 @@
 // テスト用の端末セッション。PTYを起動せず、何も描かない
 
-import type { TerminalSession } from "../../../../src/core/terminal-session";
+import type { TerminalSession } from "../../../../packages/core/terminal-session";
 
 export function fakeSession(): TerminalSession {
   return {

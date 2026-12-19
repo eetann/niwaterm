@@ -145,7 +145,7 @@ niwa claude prompt list            # そのタブで打ったプロンプトの�
 niwa claude prompt show --prompt 3 # 3番目のプロンプトからのやりとり
 ```
 
-詳細は[website/src/content/docs/agents.md](../../../../website/src/content/docs/agents.md)の「Claude Codeのセッション参照」節を参照。
+詳細は[apps/website/src/content/docs/agents.md](../../../../apps/website/src/content/docs/agents.md)の「Claude Codeのセッション参照」節を参照。
 
 ## 削除
 

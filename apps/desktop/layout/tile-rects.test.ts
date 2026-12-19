@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import type { TileNode } from "../../../src/core/tile-layout";
+import type { TileNode } from "../../../packages/core/tile-layout";
 import { ratioAtDivider, splitDividers, tileRects } from "./tile-rects";
 
 const leaf = (id: string): TileNode => ({

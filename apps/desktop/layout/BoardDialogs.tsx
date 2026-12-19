@@ -7,17 +7,17 @@ import { AppInfo } from "niwaterm-native";
 import { Command, Dialog, Input } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { basename } from "path";
-import { resolveWorktreeInputPath } from "../../../src/core/board-worktree";
+import { resolveWorktreeInputPath } from "../../../packages/core/board-worktree";
 import type {
   CommandTemplateAction,
   PreparedCommandTemplate,
-} from "../../../src/core/command-template";
-import { resolveShellProfileCommand } from "../../../src/core/shell-profiles";
-import { shortcutLabelForAction } from "../../../src/core/shortcut-label";
-import { buildSidebarWorkspaceItems } from "../../../src/core/sidebar-props";
-import { commandTemplateContextOf } from "../../../src/core/tab-context";
-import { buildWorktreeRemoveInvocation } from "../../../src/core/worktree-remove-command";
-import type { NiwaUiInputRequest, NiwaUiSelectRequest } from "../../../src/core/niwa-ui";
+} from "../../../packages/core/command-template";
+import { resolveShellProfileCommand } from "../../../packages/core/shell-profiles";
+import { shortcutLabelForAction } from "../../../packages/core/shortcut-label";
+import { buildSidebarWorkspaceItems } from "../../../packages/core/sidebar-props";
+import { commandTemplateContextOf } from "../../../packages/core/tab-context";
+import { buildWorktreeRemoveInvocation } from "../../../packages/core/worktree-remove-command";
+import type { NiwaUiInputRequest, NiwaUiSelectRequest } from "../../../packages/core/niwa-ui";
 import type { AppConfig } from "../config/app-config";
 import { hostPlatform } from "../host-platform";
 import { copyToClipboard } from "../terminal/clipboard";

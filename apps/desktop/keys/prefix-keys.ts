@@ -7,7 +7,10 @@
 // - repeatのバインドを押した後は、repeatTimeoutMsのあいだrepeatのバインドだけprefix無しで押せる
 
 import type { CompiledBindingEntry, CompiledKeybindings } from "@niwaterm/config";
-import { bindingTargetToTileCommand, type TileCommand } from "../../../src/core/tile-keybindings";
+import {
+  bindingTargetToTileCommand,
+  type TileCommand,
+} from "../../../packages/core/tile-keybindings";
 import { isSymbol, toKeystroke } from "./keystroke";
 
 export interface PrefixKeysOptions {

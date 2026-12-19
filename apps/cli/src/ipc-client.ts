@@ -185,7 +185,7 @@ export function resolveIpcEndpoint(): IpcEndpoint {
  * （`C:\Users\...`）へ戻す。ドライブマウント配下はディストロの9p名前空間には現れず、
  * UNC形式にするとWindows側から辿れないため、UNCより先にこちらで畳む。
  * 形が違えばnull（`/etc/wsl.conf`でマウント先を変えている環境も同様）。
- * src/core/wsl-cwd.tsのwslMountPathToWindowsPathと**意図的に重複**しているので、変更時は両方揃えること
+ * packages/core/wsl-cwd.tsのwslMountPathToWindowsPathと**意図的に重複**しているので、変更時は両方揃えること
  */
 function toWindowsDrivePath(path: string): string | null {
   const m = /^\/mnt\/([A-Za-z])(\/.*)?$/.exec(path);
@@ -259,10 +259,10 @@ function ipcFetchInit(
  */
 const IPC_TIMEOUT_MS = 10_000;
 
-/** 応答元インスタンスのアプリ名を載せるヘッダ（src/core/ipc-handler.tsのAPP_VARIANT_HEADERと揃えること） */
+/** 応答元インスタンスのアプリ名を載せるヘッダ（packages/core/ipc-handler.tsのAPP_VARIANT_HEADERと揃えること） */
 const APP_VARIANT_HEADER = "x-niwaterm-app-variant";
 
-/** 狙っているインスタンスのアプリ名を伝えるヘッダ（src/core/ipc-handler.tsのEXPECTED_APP_VARIANT_HEADERと揃えること） */
+/** 狙っているインスタンスのアプリ名を伝えるヘッダ（packages/core/ipc-handler.tsのEXPECTED_APP_VARIANT_HEADERと揃えること） */
 const EXPECTED_APP_VARIANT_HEADER = "x-niwaterm-expected-app-variant";
 
 /**
@@ -976,7 +976,7 @@ export async function listKeybindings(endpoint: IpcEndpoint): Promise<ListKeybin
   }
 }
 
-// 設定値サマリの型はsrc/core/config-summary.tsと合わせる（CLIパッケージからアプリ本体の
+// 設定値サマリの型はpackages/core/config-summary.tsと合わせる（CLIパッケージからアプリ本体の
 // ソースはimportできないため、ipcSocketPathと同じく意図的な重複）
 export interface ConfigSummaryEntry {
   /** 設定ファイルでのフィールド名（セクション名は含めない） */
@@ -1637,7 +1637,7 @@ export interface TabInfoItem {
   name: string | null;
 }
 
-/** タブの所在とそれぞれの名前。src/core/tab-info.tsのTabInfoと揃えること */
+/** タブの所在とそれぞれの名前。packages/core/tab-info.tsのTabInfoと揃えること */
 export interface TabInfo {
   workspace: TabInfoItem;
   /** Boardが1つも無いワークスペースのポップアップではnull */

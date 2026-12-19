@@ -151,7 +151,7 @@ fn spaces_written_with_background_keep_it() {
     assert_eq!(with_bg, [1, 2, 3]);
 }
 
-// webview版のsplitCells（src/core/wide-char.ts）と同じ割り当てになることを、
+// webview版のsplitCells（packages/core/wide-char.ts）と同じ割り当てになることを、
 // 行頭の"a"の後ろに置いたときのセルとカーソル位置で確かめる
 #[test]
 fn grapheme_clusters_fill_one_cell() {

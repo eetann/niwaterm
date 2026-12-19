@@ -49,7 +49,7 @@ Bun.spawn(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps], {
 子プロセスの作成フラグに`CREATE_NO_WINDOW`（`0x08000000`）を付ける。コンソールウィンドウの割り当て自体が起きなくなる。
 
 - Rust拡張（`std::process::Command`）では`creation_flags(0x0800_0000)`を付ける（`apps/desktop/ext/niwaterm-native/src/shell_run.rs`）
-- Bunの`Bun.spawn`では`windowsHide: true`を付ける（libuvの`UV_PROCESS_WINDOWS_HIDE_CONSOLE`）。CLI（`packages/cli`）は普段ターミナルから実行されるが、niwatermのタブ以外から呼ばれることもあるので付けておく
+- Bunの`Bun.spawn`では`windowsHide: true`を付ける（libuvの`UV_PROCESS_WINDOWS_HIDE_CONSOLE`）。CLI（`apps/cli`）は普段ターミナルから実行されるが、niwatermのタブ以外から呼ばれることもあるので付けておく
 
 **PTYを経由しない子プロセスの起動を新しく追加するときは、必ずこのフラグを付けること。**
 

@@ -5,15 +5,15 @@
 import type { ResolvedCustomViewConfig } from "@niwaterm/config";
 import { cleanup, effect, token, untracked, View, WebView } from "nsh";
 import type { ParsedKeyBinding } from "@niwaterm/config";
-import type { KeyboardEventLike } from "../../../src/core/tile-keybindings";
+import type { KeyboardEventLike } from "../../../packages/core/tile-keybindings";
 import {
   buildBrowserKeyForwardScript,
   parseBrowserKeyForwardMessage,
-} from "../../../src/core/browser-key-forward";
-import { buildBrowserDragShimScript } from "../../../src/core/browser-drag-shim";
+} from "../../../packages/core/browser-key-forward";
+import { buildBrowserDragShimScript } from "../../../packages/core/browser-drag-shim";
 import { AppInfo } from "niwaterm-native";
 import { hostPlatform } from "../host-platform";
-import type { TabId } from "../../../src/core/tile-layout";
+import type { TabId } from "../../../packages/core/tile-layout";
 import type { AppConfig } from "../config/app-config";
 import type { AppState } from "../layout/app-state";
 import { webViewSlot } from "./browser-bridge";
@@ -110,7 +110,7 @@ export function BrowserTab(props: BrowserTabProps) {
   const served = view ? AppInfo.customViewUrl(filePathOf(url)) : null;
   const html = view && served === null ? AppInfo.readTextFile(filePathOf(url)) : null;
   // WindowsのWebView2はページのドラッグをOSへ渡しても戻ってこないので、ページ内で組み立てる
-  // （src/core/browser-drag-shim.ts）
+  // （packages/core/browser-drag-shim.ts）
   const dragShim = hostPlatform() === "win32" ? buildBrowserDragShimScript() : "";
   const bootstrap = () => (view ? bootstrapScript(view.handlerNames) : "") + keyScript() + dragShim;
   // URL欄には配るURL（127.0.0.1）ではなく、設定に書いたfile:のURLで出す

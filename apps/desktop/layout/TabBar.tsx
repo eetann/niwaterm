@@ -4,8 +4,8 @@
 import { AnimatedValue, type Point, signal, Text, View } from "nsh";
 import { ContextMenu, Menu, MenuItem } from "nsh/base";
 import type { KeybindAction, ShellProfile } from "@niwaterm/config";
-import { resolveShellProfileCommand } from "../../../src/core/shell-profiles";
-import type { TabId, TileLeaf } from "../../../src/core/tile-layout";
+import { resolveShellProfileCommand } from "../../../packages/core/shell-profiles";
+import type { TabId, TileLeaf } from "../../../packages/core/tile-layout";
 import { Hint, ICON_BUTTON_CLASS } from "../ui/hint";
 import { HintLabel } from "../ui/hint-mode";
 import {

@@ -10,10 +10,10 @@ import {
   compileLinkRules,
   findLinkInCells,
   trimAutolinkedHyperlink,
-} from "../../../src/core/link-detect";
-import { isAllowedLinkUrl } from "../../../src/core/open-link";
-import { linkEventOf, type TabContextSource } from "../../../src/core/tab-context";
-import type { TabId } from "../../../src/core/tile-layout";
+} from "../../../packages/core/link-detect";
+import { isAllowedLinkUrl } from "../../../packages/core/open-link";
+import { linkEventOf, type TabContextSource } from "../../../packages/core/tab-context";
+import type { TabId } from "../../../packages/core/tile-layout";
 import type { AppConfig } from "../config/app-config";
 
 /** 解決済みのルール列ごとのコンパイル結果。設定を読み直すまで同じ配列が渡るので使い回す */

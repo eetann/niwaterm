@@ -108,20 +108,23 @@ export const main: Scene = {
   },
   outputs: [
     {
-      path: "website/public/screenshots/config.png",
+      path: "apps/website/public/screenshots/config.png",
       crop: { x: 216, y: 8, width: 624, height: 380 },
     },
-    { path: "website/public/screenshots/agent.png", crop: { x: 0, y: 0, width: 560, height: 340 } },
     {
-      path: "website/public/screenshots/jump.png",
+      path: "apps/website/public/screenshots/agent.png",
+      crop: { x: 0, y: 0, width: 560, height: 340 },
+    },
+    {
+      path: "apps/website/public/screenshots/jump.png",
       before: async (shot) => {
         await shot.window.keys("ctrl+b f");
         await shot.sleep(500);
       },
     },
-    { path: "website/src/assets/jump-hint.png" },
+    { path: "apps/website/src/assets/jump-hint.png" },
     {
-      path: "website/public/screenshots/workspace.png",
+      path: "apps/website/public/screenshots/workspace.png",
       before: async (shot) => {
         await shot.window.keys("esc");
         await shot.app.niwa.ok([

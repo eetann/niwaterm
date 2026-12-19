@@ -1,8 +1,8 @@
 // マウスで選択を終えたときの設定の動作（`mouse.copyOnSelect`・`mouse.copyModeOnSelect`）。
 
 import type { ResolvedMouseConfig } from "@niwaterm/config";
-import type { TabId } from "../../../src/core/tile-layout";
-import type { WorkspaceManager } from "../../../src/core/workspace-manager";
+import type { TabId } from "../../../packages/core/tile-layout";
+import type { WorkspaceManager } from "../../../packages/core/workspace-manager";
 import { selectedTextOf, selectionRangeOf } from "./session";
 
 export interface SelectionEndHost {

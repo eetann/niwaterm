@@ -2,12 +2,12 @@
 // 対象はフォーカス中のタイル・そのアクティブなタブ・アクティブなBoard・ワークスペース。
 
 import { focusBrowserUrl } from "../browser/BrowserToolbar";
-import { DEFAULT_RESIZE_AMOUNT } from "../../../src/core/niwa-api";
-import type { StatusBarOps } from "../../../src/core/ipc-handler";
+import { DEFAULT_RESIZE_AMOUNT } from "../../../packages/core/niwa-api";
+import type { StatusBarOps } from "../../../packages/core/ipc-handler";
 import type { UiRequest } from "../layout/BoardDialogs";
 import type { SidebarState } from "../ui/sidebar-state";
-import type { TileCommand } from "../../../src/core/tile-keybindings";
-import type { WorkspaceManager } from "../../../src/core/workspace-manager";
+import type { TileCommand } from "../../../packages/core/tile-keybindings";
+import type { WorkspaceManager } from "../../../packages/core/workspace-manager";
 
 export interface CommandTarget {
   manager: WorkspaceManager;

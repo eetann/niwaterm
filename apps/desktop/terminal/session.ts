@@ -1,18 +1,18 @@
-// コア（src/core/board.ts等）の`TerminalSession`を、Rust拡張の`TermSession`で作る。
+// コア（packages/core/board.ts等）の`TerminalSession`を、Rust拡張の`TermSession`で作る。
 // PTYとエミュレータはRust側が持ち、ここは出力の待ち受けと、コアへの通知の受け渡しだけをする。
 // 描画は`TerminalPane`が`TermSession.id()`で同じセッションを引いて行う。
 
 import { Clipboard, signal } from "nsh";
 import { TermSession } from "niwaterm-native";
-import { decodePwdReport } from "../../../src/core/pwd-report";
-import { appendCommandArgs, shellCommand } from "../../../src/core/shell-command";
+import { decodePwdReport } from "../../../packages/core/pwd-report";
+import { appendCommandArgs, shellCommand } from "../../../packages/core/shell-command";
 import type {
   TerminalRenderState,
   TerminalSession,
   TerminalSessionCallbacks,
   TerminalSessionOptions,
-} from "../../../src/core/terminal-session";
-import { applyWslCdArg } from "../../../src/core/wsl-cwd";
+} from "../../../packages/core/terminal-session";
+import { applyWslCdArg } from "../../../packages/core/wsl-cwd";
 import { hostPlatform } from "../host-platform";
 import { copyToClipboard } from "./clipboard";
 import { type CopyModeStatus, createCopyMode } from "./copy-mode";

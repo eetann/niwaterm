@@ -1,4 +1,4 @@
-// コマンドパレットに並べる項目を組み立てる（アクションの定義はsrc/core/command-palette-actions.ts）。
+// コマンドパレットに並べる項目を組み立てる（アクションの定義はpackages/core/command-palette-actions.ts）。
 
 import type {
   KeybindAction,
@@ -11,8 +11,8 @@ import {
   COMMAND_PALETTE_ACTIONS,
   type CommandPaletteActionDef,
   sidebarViewActionDefs,
-} from "../../../src/core/command-palette-actions";
-import type { SidebarWorkspaceItem } from "../../../src/core/sidebar-props";
+} from "../../../packages/core/command-palette-actions";
+import type { SidebarWorkspaceItem } from "../../../packages/core/sidebar-props";
 
 /** 選んだときに行うこと */
 export type PaletteRun =

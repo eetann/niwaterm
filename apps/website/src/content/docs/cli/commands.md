@@ -149,7 +149,7 @@ niwa popup open lazygit
 selected=$(niwa popup open --capture-stdout "fzf --multi --preview 'bat --color=always {}'")
 ```
 
-この使い方をまとめた`fzf-niwa`コマンドも、`niwa`コマンドと一緒に入る。`fzf-tmux`と同じ引数で使えるので、fzfのコマンド名を差し替えられるツールなら、`fzf-tmux`を`fzf-niwa`に変えるだけでfzfがポップアップに出る（[使い方](https://github.com/eetann/niwaterm/blob/main/packages/cli/README.md#fzf-niwa)）。
+この使い方をまとめた`fzf-niwa`コマンドも、`niwa`コマンドと一緒に入る。`fzf-tmux`と同じ引数で使えるので、fzfのコマンド名を差し替えられるツールなら、`fzf-tmux`を`fzf-niwa`に変えるだけでfzfがポップアップに出る（[使い方](https://github.com/eetann/niwaterm/blob/main/apps/cli/README.md#fzf-niwa)）。
 
 ### `-`で始まる引数を渡すとき
 

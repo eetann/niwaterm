@@ -1,8 +1,8 @@
-// ワークスペースの状態（workspaces.json）の読み書き。形式はコア（src/core/persistence.ts）が決め、
+// ワークスペースの状態（workspaces.json）の読み書き。形式はコア（packages/core/persistence.ts）が決め、
 // 置き場所は状態ディレクトリ。ファイルの読み書きはRust拡張が行う。
 
 import { AppInfo } from "niwaterm-native";
-import { parsePersistedState, type PersistedState } from "../../../src/core/persistence";
+import { parsePersistedState, type PersistedState } from "../../../packages/core/persistence";
 
 export const PERSISTED_FILE = "workspaces.json";
 export const PERSISTED_BACKUP_FILE = `${PERSISTED_FILE}.bak`;

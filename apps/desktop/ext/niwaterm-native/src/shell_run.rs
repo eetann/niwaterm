@@ -1,6 +1,6 @@
 //! PTYを使わないワンショットのシェルコマンド（`niwa.shell.run`）。nshの`process.run`は環境変数を
 //! 絞り、30秒で打ち切るため、タブと同じ環境で動かすユーザーのコマンドには使えない。
-//! 起動コマンド（argv）はアプリ側がsrc/core/shell-command.tsで組み立てて渡す。
+//! 起動コマンド（argv）はアプリ側がpackages/core/shell-command.tsで組み立てて渡す。
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};

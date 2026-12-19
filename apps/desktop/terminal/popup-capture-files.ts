@@ -1,7 +1,7 @@
 // ポップアップの標準出力キャプチャ（`popup open --capture-stdout`）に使う一時ファイル。
 
 import { AppInfo } from "niwaterm-native";
-import type { PopupCaptureFiles } from "../../../src/core/popup";
+import type { PopupCaptureFiles } from "../../../packages/core/popup";
 import { hostPlatform } from "../host-platform";
 
 export const popupCaptureFiles: PopupCaptureFiles = {

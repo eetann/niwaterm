@@ -2,18 +2,18 @@
 // ここは端末セッションの作り方を渡し、ウィンドウごとに描画に要る形（`LayoutView`）をsignalで配る。
 
 import { signal, type Signal } from "nsh";
-import type { PersistedState } from "../../../src/core/persistence";
-import type { PopupCaptureFiles, PopupRenderState } from "../../../src/core/popup";
-import type { CreateTerminalSession } from "../../../src/core/terminal-session";
-import type { TabId, TileId, TileNode } from "../../../src/core/tile-layout";
-import { createWindowManager, type WindowId } from "../../../src/core/window-manager";
+import type { PersistedState } from "../../../packages/core/persistence";
+import type { PopupCaptureFiles, PopupRenderState } from "../../../packages/core/popup";
+import type { CreateTerminalSession } from "../../../packages/core/terminal-session";
+import type { TabId, TileId, TileNode } from "../../../packages/core/tile-layout";
+import { createWindowManager, type WindowId } from "../../../packages/core/window-manager";
 import type {
   AppRenderState,
   PendingSpawnLayout,
   WorkspaceListEntry,
   WorkspaceManager,
   WorkspaceManagerOptions,
-} from "../../../src/core/workspace-manager";
+} from "../../../packages/core/workspace-manager";
 import { hostPlatform } from "../host-platform";
 import { createNshSession, type NshTerminalRenderState } from "../terminal/session";
 

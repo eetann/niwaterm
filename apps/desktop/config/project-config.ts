@@ -7,8 +7,8 @@
 
 import type { LayoutsConfig } from "@niwaterm/config";
 import { AppInfo } from "niwaterm-native";
-import { normalizeLayouts } from "../../../src/core/config-resolve";
-import type { LayoutSource } from "../../../src/core/layout-presets";
+import { normalizeLayouts } from "../../../packages/core/config-resolve";
+import type { LayoutSource } from "../../../packages/core/layout-presets";
 import { hostPlatform } from "../host-platform";
 import { runShellCommand } from "../terminal/shell-run";
 import { createConfigVm } from "./config-vm";

@@ -2,8 +2,8 @@
 // 中身の組み立てはコアのcreateBrowserBridgeで、ここはWebViewへの受け渡しだけをする。
 
 import type { WebViewProps } from "nsh";
-import { createBrowserBridge, type BrowserBridge } from "../../../src/core/browser-bridge";
-import type { TabId } from "../../../src/core/tile-layout";
+import { createBrowserBridge, type BrowserBridge } from "../../../packages/core/browser-bridge";
+import type { TabId } from "../../../packages/core/tile-layout";
 
 /** WebViewのref（nshは型を書き出していないので、refの受け取り口から引く） */
 export type WebViewRef = Parameters<

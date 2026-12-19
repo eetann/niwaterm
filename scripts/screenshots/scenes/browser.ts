@@ -20,12 +20,12 @@ export const browser: Scene = {
     await niwa.ok(["tab", "close", "--tab", shell]);
     await shot.type(
       editor,
-      `(cd website/src/content/docs && nvim -c 'lua vim.diagnostic.enable(false)' index.mdx)`,
+      `(cd apps/website/src/content/docs && nvim -c 'lua vim.diagnostic.enable(false)' index.mdx)`,
     );
     await shot.waitFor(editor, "template: splash");
     await niwa.ok(["tile", "focus", "--tile", await shot.tileOf(editor)]);
     // ページの読み込みとWebフォントの表示を待つ
     await shot.sleep(6000);
   },
-  outputs: [{ path: "website/public/screenshots/browser.png" }],
+  outputs: [{ path: "apps/website/public/screenshots/browser.png" }],
 };

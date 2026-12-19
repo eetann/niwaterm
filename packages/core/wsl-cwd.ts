@@ -1,7 +1,7 @@
 // OSC 7等でWSLディストロのシェルから報告されたcwd（Linuxパス）を、Windows側の
 // Bun.spawnが解釈できる形式（ドライブマウント配下はドライブレター、それ以外はUNC形式
 // \\wsl.localhost\<distro>\...）へ変換する。
-// packages/cli/src/ipc-client.tsのtoWindowsAccessibleCwdと同種の変換だが、あちらは
+// apps/cli/src/ipc-client.tsのtoWindowsAccessibleCwdと同種の変換だが、あちらは
 // 「CLIプロセス自身がWSL内で動いているか（WSL_DISTRO_NAME環境変数）」で判定するのに対し、
 // こちらは「対象タブがwsl.exe系プロファイルで起動されたか」で判定する
 // （bunメインプロセスは複数の異なるWSLディストロのタブを同時に持ちうるため、判定基準が異なる）。

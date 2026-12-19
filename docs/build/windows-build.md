@@ -195,7 +195,7 @@ $env:NIWATERM_CONFIG_DIR = "$env:USERPROFILE\.config\niwaterm-wip"; niwa init
 ### `browser screenshot` が動かない（Bun本体の既知issue）
 
 アプリはブラウザタブを撮れないので、`niwa browser screenshot`はCLI側がheadlessの`Bun.WebView`でページを開き直して撮る
-（`packages/cli/src/capture-url.ts`）。Windowsではこれが次の例外で失敗する:
+（`apps/cli/src/capture-url.ts`）。Windowsではこれが次の例外で失敗する:
 
 ```
 error: Failed to spawn Chrome (set BUN_CHROME_PATH, backend.path, or install Chrome/Chromium)
@@ -265,7 +265,7 @@ Windows限定で、Unix domain socketに加えて**WSL用のTCPブリッジ**も
   （[WSLミラーモードでTCPブリッジがlistenできず、CLIが繋がらない](/known-issues/wsl-mirrored-mode-breaks-tcp-bridge.md)参照）。
   割り当てられた実ポートは、Unix domain socketと同じディレクトリの`bridge-port`ファイルへ書き出す。
   複数アドレスでlistenする場合も番号は揃える（CLIが1つのポートだけ見れば済むようにするため）
-- **接続元(WSL側)の判定**: `packages/cli/src/ipc-client.ts`が`/proc/version`の内容で
+- **接続元(WSL側)の判定**: `apps/cli/src/ipc-client.ts`が`/proc/version`の内容で
   WSL上かどうかを判定し、WSL上であればループバック→`/proc/net/route`のデフォルトゲートウェイ
   （＝NATモードでのWindowsホスト側アダプタのIP）の順にTCP接続を試す。ゲートウェイIPは
   WSL VM再起動のたびに変わりうるため、実行のたびに動的に読み直す（キャッシュしない）。

@@ -75,7 +75,7 @@ export interface CreateNiwaApiDeps {
    */
   getDefaultShell: () => string | undefined;
   /**
-   * OSのデスクトップ通知を出す。src/core/はアプリの実装に依存しない設計のため
+   * OSのデスクトップ通知を出す。packages/core/はアプリの実装に依存しない設計のため
    * （テストでモックしやすくするため）、実体は呼び出し元が注入する
    */
   sendNotification: (opts: NiwaNotifyOptions) => void;

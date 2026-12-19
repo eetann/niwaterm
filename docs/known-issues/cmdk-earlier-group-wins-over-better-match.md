@@ -42,7 +42,7 @@ tmuxの対応コマンド名は設定ガイドの表で説明すれば足りる�
 先に並ぶBoardカテゴリへ吸われる。ワークスペース名は説明行にだけ出す。
 
 キーワードを足すときは、各コマンドの英語ラベルで検索して自分が1位に来るかを確かめる。
-項目とキーワードの定義は`src/core/command-palette-actions.ts`、並べ方は`apps/desktop/ui/command-palette-items.ts`。
+項目とキーワードの定義は`packages/core/command-palette-actions.ts`、並べ方は`apps/desktop/ui/command-palette-items.ts`。
 
 ## 残っている既知の埋もれ
 

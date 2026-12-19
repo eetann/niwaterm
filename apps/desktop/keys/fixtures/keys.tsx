@@ -1,6 +1,6 @@
 // キーバインドのテスト用のアプリ。設定ファイルは読まず、既定のキーバインドを割り当てる
 import { mount, signal, Text, View } from "nsh";
-import type { PopupRenderState } from "../../../../src/core/popup";
+import type { PopupRenderState } from "../../../../packages/core/popup";
 import { Window } from "nsh/desktop";
 import { createAppConfig } from "../../config/app-config";
 import { hostPlatform } from "../../host-platform";

@@ -1,7 +1,7 @@
 // 設定ファイルを読み、変わるたびに読み直す（ホットリロード）。
 
 import { ConfigWatcher } from "niwaterm-native";
-import { isNiwatermConfig } from "../../../src/core/config-resolve";
+import { isNiwatermConfig } from "../../../packages/core/config-resolve";
 import { type ConfigVmHost, createConfigVm } from "./config-vm";
 
 export interface UserConfigOptions {

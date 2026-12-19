@@ -27,7 +27,7 @@ macOSのOptionキーは修飾キーではなく代替文字の入力として扱
 | Option+J | `"∆"` | `KeyJ` | `true` |
 | Option+N | `"˜"`（デッドキー） | `KeyN` | `true` |
 
-`src/core/tile-keybindings.ts`の`keyBodyFromEvent`は既定で`e.key`を見るため、
+`packages/core/tile-keybindings.ts`の`keyBodyFromEvent`は既定で`e.key`を見るため、
 `"π"`は`alt+p`のバインドに一致しない。
 
 **対応**: `e.altKey`が立っている時だけ、物理キー位置の`e.code`（`KeyP`→`p`、
@@ -38,7 +38,7 @@ macOSのOptionキーは修飾キーではなく代替文字の入力として扱
 
 Option+N（`˜`）やOption+E（`´`）のようなデッドキーは、keydownが
 `keyCode === 229`（WebKitのIME通知）で飛んでくる。ブラウザタブへ差し込むキー転送のスクリプト
-（`src/core/browser-key-forward.ts`）のkeydownリスナ冒頭にあるIMEガードがこれを早期returnで捨てるため、
+（`packages/core/browser-key-forward.ts`）のkeydownリスナ冒頭にあるIMEガードがこれを早期returnで捨てるため、
 キーバインド解決まで到達しない。原因1だけを直しても`alt+n`は動かない。
 
 **対応**: `e.altKey`が立っているkeydownはIMEガードの対象から外す

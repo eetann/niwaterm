@@ -3,8 +3,8 @@
 // ここは「どのidにどのラベルを配ったか」と打鍵での絞り込みだけを持つ。
 
 import { keymap, signal, Text, untracked, View } from "nsh";
-import { assignHintLabels, HINT_CHARS, matchHintInput } from "../../../src/core/hint-labels";
-import { listLeaves } from "../../../src/core/tile-layout";
+import { assignHintLabels, HINT_CHARS, matchHintInput } from "../../../packages/core/hint-labels";
+import { listLeaves } from "../../../packages/core/tile-layout";
 import type { AppState } from "../layout/app-state";
 
 export interface HintTarget {

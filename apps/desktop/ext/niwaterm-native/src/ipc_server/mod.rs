@@ -1,7 +1,7 @@
 //! CLI（`niwa`）からの接続を受けるIPCサーバー。HTTP/1.1をunix domain socketで受け、
 //! Windowsでは加えてWSLから繋ぐためのTCPブリッジも受ける。
 //!
-//! リクエストの中身はアプリ側（src/core/ipc-handler.ts）が処理する。接続ごとのスレッドで
+//! リクエストの中身はアプリ側（packages/core/ipc-handler.ts）が処理する。接続ごとのスレッドで
 //! リクエストを読み、[`IpcServer::next`]でアプリ側へ渡し、[`IpcServer::respond`]の答えを書き戻す。
 //! 待ち時間に上限は設けない。`popup open --wait`はポップアップが閉じるまで答えないため
 //! （docs/known-issues/long-waiting-ipc-request-is-cut-at-10-seconds.md）。
@@ -33,14 +33,14 @@ use listener::Listener;
 
 /// WSLブリッジの実ポートを書き出すファイル名。ソケットと同じディレクトリに置く。
 /// WSLからはソケットは使えないが、regular fileなら/mnt/c越しに読めるため、CLIはこれで接続先を知る
-/// （packages/cli/src/ipc-client.tsのreadBridgePortFileと揃えること）
+/// （apps/cli/src/ipc-client.tsのreadBridgePortFileと揃えること）
 const BRIDGE_PORT_FILE: &str = "bridge-port";
 
 /// 動いているサーバーのソケットとWSLブリッジのポート。タブのシェルへ接続先として渡す
 static LISTENING: Mutex<Option<(PathBuf, Option<u16>)>> = Mutex::new(None);
 
 /// タブのシェルへ渡す、niwa CLIの接続先をこのインスタンスへ固定する環境変数
-/// （wipとdailyを同時に動かしたときの混線を防ぐ）。CLIのpackages/cli/src/ipc-client.tsが読む
+/// （wipとdailyを同時に動かしたときの混線を防ぐ）。CLIのapps/cli/src/ipc-client.tsが読む
 pub fn cli_connection_env() -> Vec<(String, String)> {
     let listening = LISTENING
         .lock()

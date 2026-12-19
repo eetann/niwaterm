@@ -1,7 +1,7 @@
 // コマンドテンプレートの入力ダイアログのテスト用のアプリ。選択肢のある欄と自由入力の欄を1つずつ持つ
 import { mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
-import type { PreparedCommandTemplate } from "../../../../src/core/command-template";
+import type { PreparedCommandTemplate } from "../../../../packages/core/command-template";
 import { CommandTemplateDialog } from "../command-template-dialog";
 
 const template: PreparedCommandTemplate = {

@@ -12,7 +12,7 @@ import { join, resolve } from "node:path";
 import { define } from "gunshi";
 import { configDirPath } from "../config-dir";
 
-const EXAMPLES_DIR = join(import.meta.dir, "../../../config/examples");
+const EXAMPLES_DIR = join(import.meta.dir, "../../../../packages/config/examples");
 // このCLIはnpm未公開でリポジトリ内のソースをそのまま`bin`として実行する構成のため、
 // アプリのビルド時に生成される型定義（scripts/build-config-types.ts）をリポジトリから直接読める
 const CONFIG_TYPES_BUILD_DIR = resolve(import.meta.dir, "../../../../.config-types-build");

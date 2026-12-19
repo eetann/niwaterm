@@ -8,7 +8,7 @@
 //   NIWA_SHOTS_WSL_DISTRO  タブで開くWSLのディストロ（既定: NixOS）
 //   NIWA_SHOTS_WSL_CWD     WSL側のこのリポジトリのパス。タブの作業ディレクトリと、
 //                          タブの中で読む素材（fixtures/）の置き場所に使う
-//   NIWA_SHOTS_OUT_DIR     画像の書き出し先（既定: このリポジトリ）。website/…以下の構成で書く
+//   NIWA_SHOTS_OUT_DIR     画像の書き出し先（既定: このリポジトリ）。apps/website/…以下の構成で書く
 
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";

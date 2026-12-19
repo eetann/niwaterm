@@ -3,13 +3,13 @@
 // 端末はそのあいだ`holdInput`で打った文字を送らない（BoardViewがコピーモードを見て止める）。
 
 import { compileCopyModeKeymap, type CompiledCopyModeKeymap } from "@niwaterm/config";
-import type { CopyModeKey } from "../../../src/core/copy-mode";
+import type { CopyModeKey } from "../../../packages/core/copy-mode";
 import { computed, effect, keymap, untracked } from "nsh";
 import {
   copyModeTextFromEvent,
   keyboardEventToCopyModeKeys,
   type KeyboardEventLike,
-} from "../../../src/core/tile-keybindings";
+} from "../../../packages/core/tile-keybindings";
 import type { AppConfig } from "../config/app-config";
 import type { AppState } from "../layout/app-state";
 import { copyModeStatuses } from "../terminal/session";

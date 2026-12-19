@@ -13,7 +13,7 @@ import {
   type PreparedCommandTemplate,
   type PreparedCommandTemplateField,
   quoteShellArg,
-} from "../../../src/core/command-template";
+} from "../../../packages/core/command-template";
 import { Icon, lucideIcon, CircleQuestionMark } from "./icons";
 
 export interface CommandTemplateDialogProps {

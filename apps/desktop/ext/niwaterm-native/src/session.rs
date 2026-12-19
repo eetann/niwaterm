@@ -2,7 +2,7 @@
 //! 出力を読み続ける。端末とPTYの芯は`niwaterm_term::Session`で、ここでは選択・コピーモードの
 //! ような描画側の状態を足す。
 //!
-//! JS側は[`TermSession`]で作って操作し（src/core/terminal-session.tsの`TerminalSession`の実体）、
+//! JS側は[`TermSession`]で作って操作し（packages/core/terminal-session.tsの`TerminalSession`の実体）、
 //! 描画部品の`TerminalPane`は番号（[`TermSession::id`]）で同じセッションを引いて描く。
 //! どちらもエンジンのスレッドで動くので、セッションの中身は番号で引ける表に置いて共有する。
 //!
@@ -127,7 +127,7 @@ impl Session {
     }
 }
 
-/// `TermSession`の起動オプション（src/core/terminal-session.tsの`PtyOptions`の一部）を読む。
+/// `TermSession`の起動オプション（packages/core/terminal-session.tsの`PtyOptions`の一部）を読む。
 /// 起動コマンド（`argv`）があればshellより優先する（コマンドのワンショット実行・WSLの`--cd`はアプリ側が組む）。
 /// 環境変数は、タブの中から`niwa`がこのアプリへ繋ぐための変数の後ろに`env`を足す
 fn parse_options(v: &JsonValue) -> Result<SpawnOptions, String> {

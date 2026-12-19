@@ -16,7 +16,7 @@ export interface DocTopic {
 
 // ドキュメントサイト（Astro Starlight）のcontentディレクトリ。サイト側の配置規約に依存するので、
 // 場所が変わったらここだけ直す（ADR 0008）
-const CONTENT_DIR = join(import.meta.dir, "../../../../website/src/content/docs");
+const CONTENT_DIR = join(import.meta.dir, "../../../website/src/content/docs");
 
 function nextStepHint(): string {
   return `"${cliName()} docs show <name>" で内容を表示できます。`;

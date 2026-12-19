@@ -39,10 +39,10 @@
     },
     {
       "files": [
-        "src/core/**/*.ts"
+        "packages/core/**/*.ts"
       ],
       "excludeFiles": [
-        "src/core/testing.ts"
+        "packages/core/testing.ts"
       ],
       "rules": {
         "no-restricted-imports": [
@@ -55,7 +55,7 @@
                   "bun:*",
                   "node:*"
                 ],
-                "message": "src/core/はBun・Nodeに依存させない。必要な処理は引数で受け取る"
+                "message": "packages/core/はBun・Nodeに依存させない。必要な処理は引数で受け取る"
               }
             ]
           }

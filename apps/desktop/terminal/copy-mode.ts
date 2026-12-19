@@ -18,7 +18,7 @@ import {
   pickCopyModeMatch,
   selectCopyModeRange,
   viewportOffsetForCursor,
-} from "../../../src/core/copy-mode";
+} from "../../../packages/core/copy-mode";
 
 /** 画面に出すコピーモードの様子 */
 export interface CopyModeStatus {

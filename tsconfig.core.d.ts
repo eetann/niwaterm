@@ -1,4 +1,4 @@
-// src/core/で使ってよいグローバルと標準モジュールの一覧（tsconfig.core.json専用）。
+// packages/core/で使ってよいグローバルと標準モジュールの一覧（tsconfig.core.json専用）。
 // BunとnshのQuickJSの両方にあるものだけを宣言する。
 
 declare const console: {

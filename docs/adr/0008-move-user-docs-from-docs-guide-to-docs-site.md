@@ -99,4 +99,4 @@ website/     # ドキュメントサイト。niwatermを使うユーザー向け
 ### 参考資料
 
 - ADR 0002: ドキュメントを Google の Open Knowledge Format (OKF) に従って書く
-- `packages/cli/src/commands/docs.ts` — `niwaterm docs list`/`show`の実装
+- `apps/cli/src/commands/docs.ts` — `niwaterm docs list`/`show`の実装

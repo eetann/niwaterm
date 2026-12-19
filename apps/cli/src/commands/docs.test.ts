@@ -13,11 +13,11 @@ import {
 } from "./docs";
 
 const TOPICS: DocTopic[] = [
-  { name: "cli", description: "CLIの使い方", path: "/website/src/content/docs/cli.md" },
+  { name: "cli", description: "CLIの使い方", path: "/apps/website/src/content/docs/cli.md" },
   {
     name: "worktree",
     description: "ワークツリー管理",
-    path: "/website/src/content/docs/worktrees.md",
+    path: "/apps/website/src/content/docs/worktrees.md",
   },
 ];
 
@@ -65,7 +65,7 @@ describe("formatTopicsJson", () => {
   });
 
   test("パス情報は出さない", () => {
-    expect(formatTopicsJson(TOPICS)).not.toContain("/website/");
+    expect(formatTopicsJson(TOPICS)).not.toContain("/apps/website/");
   });
 });
 

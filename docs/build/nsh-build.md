@@ -18,14 +18,16 @@ apps/desktop/               アプリ（nsh.jsonのあるディレクトリが�
 ├── App.tsx                 TSXのエントリ（QuickJSで動く）
 ├── App.test.tsx            nsh testのテスト
 └── ext/niwaterm-native/    Rust拡張（nshm）。端末の描画・IPCサーバーなどネイティブの処理はここ
-src/core/                   アプリの実装に依存しないロジック（Workspace・Board・Tile・Tabのモデル、設定の解決など）
-packages/                   Bunで動くCLI・設定の型。TSXからもworkspaceのパッケージとしてimportできる
+apps/cli/                   niwa CLI（Bunで動く）
+apps/website/               ドキュメントサイト（Astro Starlight）
+packages/core/              アプリの実装に依存しないロジック（Workspace・Board・Tile・Tabのモデル、設定の解決など）
+packages/config/            設定ファイルの型とヘルパー。TSXからもworkspaceのパッケージとしてimportできる
 packages/term/              PTY・libghostty-vt・端末セッションの芯（Rustのクレート、nshに依存しない）。Rust拡張がパスで参照する
 ```
 
 - TSXから共有のロジックを使うときは、workspaceのパッケージ（`@niwaterm/config`など）として名前でimportする。nshのbundlerはimport元から上へ`node_modules`を探すので、ルートの`node_modules`にあるworkspaceのリンクを辿れる
 - `apps/desktop/`のテストは`nsh/test`をimportするので、`bun test`には拾わせない（`bunfig.toml`の`pathIgnorePatterns`）
-- `niwa` CLI（`packages/cli`）はBunで動かす。CLIはIPCソケット越しにアプリと話すだけなので、アプリの実装に依存しない
+- `niwa` CLI（`apps/cli`）はBunで動かす。CLIはIPCソケット越しにアプリと話すだけなので、アプリの実装に依存しない
 
 ## 必要なもの
 
@@ -108,7 +110,7 @@ Windowsでは新しいConPTY（`conpty.dll`＋`OpenConsole.exe`）を同梱し�
 
 ## CLIとのIPC
 
-`niwa` CLIからの接続は、Rust拡張の`IpcServer`（`ext/niwaterm-native/src/ipc_server/`）が受ける。nshの`net`は接続する側しか無いため、待ち受けはRust側で持つ。HTTPを読んだら`ipc/ipc-server.ts`が`src/core/ipc-handler.ts`へ渡し、その答えを書き戻す。
+`niwa` CLIからの接続は、Rust拡張の`IpcServer`（`ext/niwaterm-native/src/ipc_server/`）が受ける。nshの`net`は接続する側しか無いため、待ち受けはRust側で持つ。HTTPを読んだら`ipc/ipc-server.ts`が`packages/core/ipc-handler.ts`へ渡し、その答えを書き戻す。
 
 - 待ち受けるソケットは`paths.rs`の`socket_path`。Windowsでは加えて、WSLから繋ぐためのTCPブリッジ（ループバックとWSL用アダプタのIPv4、OSが割り当てたポート）を立て、実ポートを状態ディレクトリの`bridge-port`へ書く（[Windowsの手順](./windows-build.md)の「WSLディストロからniwaterm CLIを使う」）
 - WindowsのAF_UNIXはRustの標準ライブラリに無いため、Winsockを直接呼ぶ
@@ -122,7 +124,7 @@ Windowsでは新しいConPTY（`conpty.dll`＋`OpenConsole.exe`）を同梱し�
 現在のブランチが`main`ならniwaterm-daily、それ以外ならniwaterm-wipとして扱う。dailyはリポジトリ本体（mainブランチ、gitのメインワークツリー）、wipはgtrで追加したワークツリー（devブランチ）で動かし、常用中のdailyをdevでの作業（同期・パッケージの作り直し）に巻き込まない。
 
 - **アプリ名はビルド時に決まる**。Rust拡張の`build.rs`が環境変数`NIWATERM_APP_NAME`（未指定ならniwaterm-wip）を焼き込む。パッケージ版はショートカットから環境変数なしで起動されるため、実行時には見分けられない。miseのタスクはビルド・起動の両方でこの変数を渡す
-- **設定・状態の置き場所**（`ext/niwaterm-native/src/paths.rs`）。状態ディレクトリ（IPCソケットなど）はアプリ名別、設定ディレクトリは共通で、`NIWATERM_STATE_DIR`・`NIWATERM_CONFIG_DIR`で差し替えられる。CLIの同じ解決（`packages/cli/src/ipc-client.ts`・`config-dir.ts`）と揃えておく
+- **設定・状態の置き場所**（`ext/niwaterm-native/src/paths.rs`）。状態ディレクトリ（IPCソケットなど）はアプリ名別、設定ディレクトリは共通で、`NIWATERM_STATE_DIR`・`NIWATERM_CONFIG_DIR`で差し替えられる。CLIの同じ解決（`apps/cli/src/ipc-client.ts`・`config-dir.ts`）と揃えておく
 - **パッケージのidもアプリ名別**（`dev.eetann.<アプリ名>`、`nsh package --id`）。nsh自身のデータ（ログ・`nsh/storage`）はidの名前のディレクトリに入る
 - **`nsh run`のポートを分ける**（wipは8790、dailyは8791）。同じポートで起動すると、nshは先に動いている側のセッションを止めて置き換える
 - `nsh run --name`（メニューバーのアプリ名）はmacOSのホストしか受け付けない。Windowsではウィンドウのタイトルを`App.tsx`で付けている

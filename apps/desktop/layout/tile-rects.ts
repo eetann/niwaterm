@@ -2,7 +2,7 @@
 // 位置と大きさだけを変えられるようにするため（分割・ズームのアニメーション）。
 // 並べ方は今までのflexの入れ子と同じ: 分割は間にgapを空け、残りをratioで分ける。
 
-import type { TileLeaf, TileNode } from "../../../src/core/tile-layout";
+import type { TileLeaf, TileNode } from "../../../packages/core/tile-layout";
 
 export interface TileRect {
   leaf: TileLeaf;

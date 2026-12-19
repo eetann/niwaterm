@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import type { SidebarWorkspaceItem } from "../../../src/core/sidebar-props";
+import type { SidebarWorkspaceItem } from "../../../packages/core/sidebar-props";
 import { buildPaletteItems, type PaletteSources } from "./command-palette-items";
 import { lucideIcon } from "./icons";
 

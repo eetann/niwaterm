@@ -14,7 +14,7 @@ import {
 } from "nsh";
 import { ContextMenu, MenuItem, MenuSeparator, Submenu, Tooltip } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
-import { type LayoutListEntry, listResolvedLayouts } from "../../../src/core/layout-presets";
+import { type LayoutListEntry, listResolvedLayouts } from "../../../packages/core/layout-presets";
 import {
   agentStatusBadgeLabel,
   boardStateRows,
@@ -25,11 +25,11 @@ import {
   type SidebarWorkspaceItem,
   type SidebarWorkspaceSummary,
   summarizeWorkspace,
-} from "../../../src/core/sidebar-props";
+} from "../../../packages/core/sidebar-props";
 import { type BrowserKeySink, BrowserTab } from "../browser/BrowserTab";
 import type { AppConfig } from "../config/app-config";
 import { createLayoutSource } from "../config/project-config";
-import { focusFrameInsets } from "../../../src/core/tile-corner";
+import { focusFrameInsets } from "../../../packages/core/tile-corner";
 import { Hint } from "../ui/hint";
 import { HintLabel } from "../ui/hint-mode";
 import { createPanWatcher } from "../ui/pointer-drag";

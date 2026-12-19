@@ -2,7 +2,7 @@
 import { mount, setTheme, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { defaultAppearance } from "../../../../packages/config/src/appearance";
-import { resolveAppearance } from "../../../../src/core/config-resolve";
+import { resolveAppearance } from "../../../../packages/core/config-resolve";
 import { themeFromAppearance } from "../../theme/app-theme";
 import { themeRevision } from "../icons";
 import {

@@ -399,11 +399,11 @@ run = '''
 ROOT="$(git rev-parse --show-toplevel)"
 if [ "$(git branch --show-current)" = "main" ]; then
   # daily(普段遣い)向け。bun linkでパッケージごと登録する（fzf-niwaも一緒に張られる）
-  cd "$ROOT/packages/cli" && bun link
-  echo "niwa をリンクしました: $ROOT/packages/cli"
+  cd "$ROOT/apps/cli" && bun link
+  echo "niwa をリンクしました: $ROOT/apps/cli"
 else
   # wip(開発中ビルド)向け。上記の理由でbun linkは使わず、別名のラッパーを置いて共存させる
-  ENTRY="$ROOT/packages/cli/src/index.ts"
+  ENTRY="$ROOT/apps/cli/src/index.ts"
   BIN="$HOME/.bun/bin/niwa-dev"
   mkdir -p "$HOME/.bun/bin"
   cat > "$BIN" <<EOF
@@ -427,16 +427,16 @@ EOF
 fi
 '''
 
-# ドキュメントサイト（website/、Astro Starlight）。依存はアプリ本体と分けてwebsite/側で持つ
+# ドキュメントサイト（apps/website/、Astro Starlight）。依存はアプリ本体と分けてapps/website/側で持つ
 # （ルートのworkspacesに入れるとAstroの依存がアプリ本体のlockfileへ混ざるため）
 [tasks."docs:dev"]
-description = "ドキュメントサイト（website/）の開発サーバーを起動する"
-dir = "website"
+description = "ドキュメントサイト（apps/website/）の開発サーバーを起動する"
+dir = "apps/website"
 run = "bun install && bun run dev"
 
 [tasks."docs:build"]
-description = "ドキュメントサイト（website/）を静的ビルドする（出力先はwebsite/dist/）"
-dir = "website"
+description = "ドキュメントサイト（apps/website/）を静的ビルドする（出力先はapps/website/dist/）"
+dir = "apps/website"
 run = "bun install && bun run build"
 
 
@@ -459,16 +459,16 @@ MARKER=$(mktemp)
 STATUS=0
 powershell.exe -NoProfile -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME; \$env:NIWA_SHOTS_WSL_DISTRO='${WSL_DISTRO_NAME:-NixOS}'; \$env:NIWA_SHOTS_WSL_CWD='$PWD'; cmd /c 'bun scripts/screenshots/run.ts ${usage_scene:-} 2>&1 < NUL'; exit \$LASTEXITCODE" || STATUS=$?
 # 今回撮れた画像だけをWindows側からこちらへ戻す（失敗したシーンの画像は前のまま残す）
-(cd "$TARGET" && find website -name '*.png' -newer "$MARKER") | while read -r file; do
+(cd "$TARGET" && find apps/website -name '*.png' -newer "$MARKER") | while read -r file; do
   cp "$TARGET/$file" "$file"
   echo "updated $file"
 done
 rm -f "$MARKER"
 # トップページのheroはwebpで配る
-if [ -f website/public/screenshots/hero.png ]; then
-  ffmpeg -v error -y -i website/public/screenshots/hero.png -c:v libwebp -quality 85 website/public/screenshots/hero.webp
-  rm website/public/screenshots/hero.png
-  echo "updated website/public/screenshots/hero.webp"
+if [ -f apps/website/public/screenshots/hero.png ]; then
+  ffmpeg -v error -y -i apps/website/public/screenshots/hero.png -c:v libwebp -quality 85 apps/website/public/screenshots/hero.webp
+  rm apps/website/public/screenshots/hero.png
+  echo "updated apps/website/public/screenshots/hero.webp"
 fi
 exit "$STATUS"
 '''

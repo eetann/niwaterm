@@ -52,14 +52,14 @@ const SCOPE_TAB_HEADER = "x-niwaterm-tab-id";
  * 全レスポンスへ付ける応答元インスタンスのアプリ名（APP_VARIANT）。WSLのTCPブリッジはポートを
  * OS任せで割り当てるため、強制終了で残った別インスタンスのbridge-portのポートを、後から起動した
  * インスタンスが掴んでいることがある。CLIはこれを見て、狙ったインスタンス以外からの応答を弾く
- * （packages/cli/src/ipc-client.tsのAPP_VARIANT_HEADERと揃えること）
+ * （apps/cli/src/ipc-client.tsのAPP_VARIANT_HEADERと揃えること）
  */
 const APP_VARIANT_HEADER = "x-niwaterm-app-variant";
 
 /**
  * CLIが狙っているインスタンスのアプリ名。自分と違えば処理せず421を返す。応答のアプリ名を
  * CLI側で確かめるだけだと、弾いた時点でリクエストは別インスタンスで処理済みになっているため
- * （packages/cli/src/ipc-client.tsのEXPECTED_APP_VARIANT_HEADERと揃えること）
+ * （apps/cli/src/ipc-client.tsのEXPECTED_APP_VARIANT_HEADERと揃えること）
  */
 const EXPECTED_APP_VARIANT_HEADER = "x-niwaterm-expected-app-variant";
 
@@ -1745,7 +1745,7 @@ export function createIpcHandler(deps: IpcHandlerDeps): IpcHandler {
 
   // ブラウザタブの現在URLをheadless WebView（Bun.WebView）で別途開き直してスクリーンショットを取得する。
   // 表示中タブとは別インスタンスのため「今見えている状態そのもの」ではなく
-  // 「同じURLを新規に開いた場合の見た目」になる点に注意（詳細: packages/cli/src/capture-url.ts）
+  // 「同じURLを新規に開いた場合の見た目」になる点に注意（詳細: apps/cli/src/capture-url.ts）
   app.get("/browser-screenshot", async (c) => {
     const tabId = c.req.query["tabId"];
     if (!tabId) return c.json({ ok: false, error: "expected ?tabId=<tabId>" }, 400);
@@ -1804,7 +1804,7 @@ export function createIpcHandler(deps: IpcHandlerDeps): IpcHandler {
     // レスポンスを遅らせる。openPopupと同期的に呼ぶことで、待機中にアクティブワークスペースが
     // 切り替わっても開いた時点のポップアップを見続ける（workspace-manager.ts参照）。
     // captureStdout: trueは結果を受け取るのに待機が前提のため、waitが未指定でも待つ
-    // （fzf-tmuxの`fzf ... > $fifo; cat $fifo`相当。詳細: website/src/content/docs/cli/commands.md「ポップアップ（`popup`）」節）
+    // （fzf-tmuxの`fzf ... > $fifo; cat $fifo`相当。詳細: apps/website/src/content/docs/cli/commands.md「ポップアップ（`popup`）」節）
     if (parsed.wait || parsed.captureStdout) {
       const output = await popupOwner.waitForPopupClose();
       if (parsed.captureStdout) return c.json({ ok: true, tabId, stdout: output ?? "" });

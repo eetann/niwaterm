@@ -6,7 +6,7 @@
 import type { UiContent, UiElement, UiSize, UiTone } from "@niwaterm/config";
 import type { ColorToken } from "./icons";
 import { isUiElement } from "../../../packages/config/src/ui";
-import { htmlToUiContent } from "../../../src/core/html-to-ui";
+import { htmlToUiContent } from "../../../packages/core/html-to-ui";
 
 const TONES: readonly UiTone[] = [
   "default",

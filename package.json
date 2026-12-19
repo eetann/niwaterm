@@ -3,12 +3,12 @@
 	"version": "0.0.1",
 	"description": "Terminal, multiplexer, and workspace integrated desktop app",
 	"license": "MIT",
-	"workspaces": ["packages/*"],
+	"workspaces": ["packages/*", "apps/cli"],
 	"scripts": {
-		"lint": "oxlint src packages apps e2e website scripts && tsc -p tsconfig.core.json",
-		"lint:fix": "oxlint --fix src packages apps e2e website",
-		"format": "oxfmt src packages apps e2e website scripts",
-		"format:check": "oxfmt --check src packages apps e2e website scripts",
+		"lint": "oxlint packages apps e2e scripts && tsc -p tsconfig.core.json",
+		"lint:fix": "oxlint --fix packages apps e2e",
+		"format": "oxfmt packages apps e2e scripts",
+		"format:check": "oxfmt --check packages apps e2e scripts",
 		"test": "bun test"
 	},
 	"dependencies": {

@@ -22,7 +22,7 @@ CLIがタイムアウトで失敗した時点でその経路に入る。つま�
 
 ## 原因1: CLI側のAbortSignal
 
-`packages/cli/src/ipc-client.ts`のIPCリクエストは、アプリ未起動時に無限に待たないよう
+`apps/cli/src/ipc-client.ts`のIPCリクエストは、アプリ未起動時に無限に待たないよう
 `AbortSignal.timeout()`を持つ。短時間で終わる操作にはこれで足りるが、待機系リクエストに
 当てると「ポップアップは開いたままCLIだけが失敗する」状態になる。
 

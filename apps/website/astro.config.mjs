@@ -63,8 +63,8 @@ export default defineConfig({
         { label: "CLI", items: ["cli", "cli/commands"] },
       ],
       logo: {
-        light: "../docs/brand/logo.svg",
-        dark: "../docs/brand/logo-dark.svg",
+        light: "../../docs/brand/logo.svg",
+        dark: "../../docs/brand/logo-dark.svg",
       },
       customCss: [
         "@fontsource/zen-kaku-gothic-antique/400.css",

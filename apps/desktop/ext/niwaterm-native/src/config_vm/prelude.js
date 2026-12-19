@@ -28,7 +28,7 @@
   // niwa.tab.create(...)のような呼び出しを、名前（"tab.create"）ごとアプリ側へ渡す。
   // APIの一覧をここへ書き写さないのは、アプリ側と二重管理になり、ずれたときに黙って壊れるため
   // niwa.ui.dialog・sheetだけは、関数を持つハンドルを返す。アプリ側とはJSONしかやりとりできないので、
-  // アプリ側の窓口（niwa.ui.__dialog、src/core/niwa-ui.ts）を番号で呼んでここで組み立てる
+  // アプリ側の窓口（niwa.ui.__dialog、packages/core/niwa-ui.ts）を番号で呼んでここで組み立てる
   function dialogOpener(kind) {
     return (tree, opts) => {
       const id = request("niwa.ui.__dialog.open", [kind, tree, opts]);

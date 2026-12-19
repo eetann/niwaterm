@@ -1,8 +1,8 @@
 # CLIコマンドの命名規則
 
-`packages/cli`（`niwa`コマンド）にサブコマンドを追加・変更する際のルール。
+`apps/cli`（`niwa`コマンド）にサブコマンドを追加・変更する際のルール。
 対象読者はAIエージェント・人間問わず、このCLIにコマンドを生やす全員。
-コマンドの正式なリファレンスはドキュメントサイトのページ（索引は`website/src/content/docs/cli.md`）で、ここには**命名の判断基準だけ**を置く。
+コマンドの正式なリファレンスはドキュメントサイトのページ（索引は`apps/website/src/content/docs/cli.md`）で、ここには**命名の判断基準だけ**を置く。
 
 ## 基本形: `niwaterm <resource> <verb>`
 
@@ -15,7 +15,7 @@ niwa tile split --tile <tileId>
 ```
 
 新しいverbを追加するとき、まず「どのリソースに属するか」を考える。既存リソースの正本は
-`packages/cli/src/commands/`のディレクトリ構成（1ディレクトリ＝1リソース）。追加前に必ず
+`apps/cli/src/commands/`のディレクトリ構成（1ディレクトリ＝1リソース）。追加前に必ず
 中身を見て、既存リソースへ寄せられないか確認する。
 
 単一のリソースIDを主語に取らない操作だけ、トップレベルの`niwaterm <command>`に置く
@@ -106,9 +106,9 @@ gunshiの`subCommands`でネストする（実装は既存の`commands/tab/index
 
 コマンドを追加・変更したら、以下も必ず更新する。
 
-- `website/src/content/docs/cli.md` — 全コマンドの索引。コマンドを足したら表へ1行足し、説明を載せたページへリンクする
+- `apps/website/src/content/docs/cli.md` — 全コマンドの索引。コマンドを足したら表へ1行足し、説明を載せたページへリンクする
 - そのコマンドを説明するページ — 機能に属するコマンドはその機能のページ（`layouts.md`・`worktrees.md`など）、どの機能にも属さないものは`cli/commands.md`。同じ機能の設定とCLIの説明は1ページに置く（別々のページにすると、読み手がどちらを読めばよいか迷う）
-- `skills/niwaterm/SKILL.md`・`.agents/skills/niwaterm-cli/SKILL.md`・`packages/cli/README.md` — AIエージェント・利用者が最初に読む案内。`skills/niwaterm/`は利用者へ配るのでよく使うコマンドだけに絞り、`niwa-dev`など開発者向けの話を入れない。詳細は書き写さず`niwa docs show <topic>`への導線に留める（書き写すとドキュメントを直したときに古い説明が残る）
+- `skills/niwaterm/SKILL.md`・`.agents/skills/niwaterm-cli/SKILL.md`・`apps/cli/README.md` — AIエージェント・利用者が最初に読む案内。`skills/niwaterm/`は利用者へ配るのでよく使うコマンドだけに絞り、`niwa-dev`など開発者向けの話を入れない。詳細は書き写さず`niwa docs show <topic>`への導線に留める（書き写すとドキュメントを直したときに古い説明が残る）
 - `contrib/shell-integration/*` — シェル統合スクリプト（`niwa tab var set branch`を呼ぶ）
 - `contrib/agent-integration/**/*.json` — エージェントのhooks設定（`niwa tab var set agent_status`を呼ぶ）
 

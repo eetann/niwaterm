@@ -144,5 +144,5 @@ export const hero: Scene = {
     await shot.sleep(4000);
   },
   // mise run docs:screenshotsがwebpへ変換する
-  outputs: [{ path: "website/public/screenshots/hero.png", background: true }],
+  outputs: [{ path: "apps/website/public/screenshots/hero.png", background: true }],
 };

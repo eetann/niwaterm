@@ -18,12 +18,12 @@ import {
   View,
 } from "nsh";
 import { TerminalPane } from "niwaterm-native";
-import { applyAndBindStartupLayout } from "../../../src/core/board-startup";
-import type { LayoutListEntry } from "../../../src/core/layout-presets";
-import { shortcutLabelForAction } from "../../../src/core/shortcut-label";
-import { tileFrameInsets } from "../../../src/core/tile-corner";
-import { splitForDropZone } from "../../../src/core/tile-drop-zone";
-import type { TabId, TileLeaf, TileNode } from "../../../src/core/tile-layout";
+import { applyAndBindStartupLayout } from "../../../packages/core/board-startup";
+import type { LayoutListEntry } from "../../../packages/core/layout-presets";
+import { shortcutLabelForAction } from "../../../packages/core/shortcut-label";
+import { tileFrameInsets } from "../../../packages/core/tile-corner";
+import { splitForDropZone } from "../../../packages/core/tile-drop-zone";
+import type { TabId, TileLeaf, TileNode } from "../../../packages/core/tile-layout";
 import { createPointMemo, createTabDrag } from "./tab-drop";
 import type { AppState } from "./app-state";
 import { type UiRequest, useBoardDialogs } from "./BoardDialogs";

@@ -8,7 +8,7 @@ Native Shell（nsh、TSX＋Rust拡張）+ libghostty-vt 構成（ADR 0010）。
 - 意思決定記録: docs/adr/
 - ビルド・実行手順（macOS/Windowsのプラットフォーム差分）: docs/build/
 - 既知の問題・ハマりどころの記録: docs/known-issues/（何かに詰まったら先にここをgrepする）
-- ユーザー向けドキュメント（CLI・設定ファイルの使い方）: website/src/content/docs/（ドキュメントサイトのページ。`niwa docs list`/`show`でも読める）
+- ユーザー向けドキュメント（CLI・設定ファイルの使い方）: apps/website/src/content/docs/（ドキュメントサイトのページ。`niwa docs list`/`show`でも読める）
 - コード内コメントの書き方: .agents/rules/code-comments.md（タスク番号・経緯を書かない。コメントを書く前に必読）
 - UIの見た目の書き方: .agents/rules/ui-styling.md（部品・色・寸法の選び方と正本の場所。apps/desktop/のUIを触る前に必読）
 
@@ -39,7 +39,7 @@ Native Shell（nsh、TSX＋Rust拡張）+ libghostty-vt 構成（ADR 0010）。
 - `bun run format` / `bun run format:check` — oxfmtによるフォーマット（書き込みあり / チェックのみ）
 - `mise run e2e [ファイル名の一部]` — wipのパッケージを使い捨ての設定・状態ディレクトリで起動し、`niwa` CLIだけで操作するE2Eテスト（e2e/）を流す。ビルドはしない。WSLならWindows側で実行する。起動中のwip・dailyには干渉しない（詳細: docs/build/e2e-testing.md）
 - `mise run test:mods` — contrib/配下のClaude Codeのmod（`*/mod`）を`claude plugin validate`で検証し、`claude plugin test`でテストを流す。テストはmodの`tests/*.test.tsx`（`bun test`には拾わせない。bunfig.toml）
-- `mise run docs:dev` / `mise run docs:build` — ユーザー向けドキュメントサイト（website/、Astro Starlight）の開発サーバー起動 / 静的ビルド。依存はwebsite/側で別に持つ。配色・書体はdocs/brand/brand-guide.mdに従う
+- `mise run docs:dev` / `mise run docs:build` — ユーザー向けドキュメントサイト（apps/website/、Astro Starlight）の開発サーバー起動 / 静的ビルド。依存はapps/website/側で別に持つ。配色・書体はdocs/brand/brand-guide.mdに従う
 - `mise run docs:screenshots [シーン名の一部]` — ドキュメントサイトのスクリーンショットをWindows実機で撮り直す（WSLから。詳細: docs/build/docs-screenshots.md）
 - `mise run check:ime` — ブラウザタブからターミナルへ戻ったときにIMEの候補が打っている端末の位置に出るかをWindows実機で確かめる。入力欄・フォーカス・IMEまわりを変えたら流す（日本語IMEが要る。詳細: docs/build/ime-check.md）
 - `vendor/libghostty/` はgitignore。再現手順・vendorの更新が必要かの見分け方: docs/build/macos-build.md（**Zig 0.17.0以上が必要**。使うghosttyのタグとZigのバージョンは`mise.toml`の`[vars]`）
@@ -51,12 +51,13 @@ PTY(packages/term) → libghostty-vt(packages/term・実行時に読み込む) �
 キー入力: nshのキー割り当て(TSX) → Rust拡張 → PTY
 ```
 
-- src/core/ — アプリの実装（nsh・Rust拡張）・Bun・Node・DOMに依存しないロジック（Workspace・Board・Tile・Tabのモデル、設定の解決、CLIへの応答の組み立てなど）。PTY・ファイル・クリップボード・OSの種別（`platform`）などは引数で受け取る。依存が混ざると`bun run lint`が落ちる（`.oxlintrc.json`の`no-restricted-imports`と`tsconfig.core.json`）。テストは`bun:test`ではなく`src/core/testing.ts`からimportする
-- apps/desktop/ — nshのアプリ。TSX（QuickJSで動く）で画面と状態の配線を書き、src/core/を呼ぶ。テストは`nsh/test`（`nsh test`でしか動かない）
+- 実行物（GUI・CLI・ドキュメントサイト）は`apps/`、ライブラリは`packages/`に置く。`contrib/`（利用者へ配る素材）と`skills/`（`npx skills add`が拾う）は直下のまま
+- packages/core/ — アプリの実装（nsh・Rust拡張）・Bun・Node・DOMに依存しないロジック（Workspace・Board・Tile・Tabのモデル、設定の解決、CLIへの応答の組み立てなど）。PTY・ファイル・クリップボード・OSの種別（`platform`）などは引数で受け取る。依存が混ざると`bun run lint`が落ちる（`.oxlintrc.json`の`no-restricted-imports`と`tsconfig.core.json`）。テストは`bun:test`ではなく`packages/core/testing.ts`からimportする
+- apps/desktop/ — nshのアプリ。TSX（QuickJSで動く）で画面と状態の配線を書き、packages/core/を呼ぶ。テストは`nsh/test`（`nsh test`でしか動かない）
 - packages/term/ — 端末の芯のRustクレート（nshに依存しない）。PTY（`pty/`、WindowsはConPTY）・libghostty-vt（`vt/`、使う関数だけ`vt/ffi.rs`へ書き写す）・PTYとエミュレータをつないだ端末セッション（`session.rs`）。選択・コピーモードのような描画側の状態は持たない（ADR 0012）
 - apps/desktop/ext/niwaterm-native/ — Rust拡張。packages/termをJS側へ渡す`TermSession`（`session.rs`）・端末の描画（`terminal_pane/`）・設定ファイルを評価するQuickJS（`config_vm/`）・状態ファイルを扱う
-- apps/desktop/ext/niwaterm-native/src/ipc_server/ — CLI(`niwa`コマンド)からの接続を受け付けるunix socket IPCサーバー（WindowsはWSL向けのTCPブリッジも）。リクエストの処理はapps/desktop/ipc/ipc-server.ts経由でsrc/core/ipc-handler.tsが持つ。ソケットパスはアプリ名(APP_VARIANT、`niwaterm-wip`/`niwaterm-daily`)別に分かれ、macOSが`~/Library/Application Support/<APP_VARIANT>/niwaterm.sock`、Windowsが`%APPDATA%\<APP_VARIANT>\niwaterm.sock`（`paths.rs`で解決）。このパス解決はpackages/cli/src/ipc-client.tsに**意図的に重複**しているので、変更時は両方揃えること
-- packages/cli（`@niwaterm/cli`） — `niwa` CLI本体（Bunで動く）。gunshiのsubCommands構成（詳細: website/src/content/docs/cli.md、CLIからも`niwa docs show cli`で参照可能。AIエージェント向け操作ガイドは.agents/skills/niwaterm-cli/SKILL.md、利用者へ配るスキルはskills/niwaterm/SKILL.md）。コマンドの命名規則は.agents/rules/cli-command-naming.md参照（コマンド追加・変更時は必読）
+- apps/desktop/ext/niwaterm-native/src/ipc_server/ — CLI(`niwa`コマンド)からの接続を受け付けるunix socket IPCサーバー（WindowsはWSL向けのTCPブリッジも）。リクエストの処理はapps/desktop/ipc/ipc-server.ts経由でpackages/core/ipc-handler.tsが持つ。ソケットパスはアプリ名(APP_VARIANT、`niwaterm-wip`/`niwaterm-daily`)別に分かれ、macOSが`~/Library/Application Support/<APP_VARIANT>/niwaterm.sock`、Windowsが`%APPDATA%\<APP_VARIANT>\niwaterm.sock`（`paths.rs`で解決）。このパス解決はapps/cli/src/ipc-client.tsに**意図的に重複**しているので、変更時は両方揃えること
+- apps/cli（`@niwaterm/cli`） — `niwa` CLI本体（Bunで動く）。gunshiのsubCommands構成（詳細: apps/website/src/content/docs/cli.md、CLIからも`niwa docs show cli`で参照可能。AIエージェント向け操作ガイドは.agents/skills/niwaterm-cli/SKILL.md、利用者へ配るスキルはskills/niwaterm/SKILL.md）。コマンドの命名規則は.agents/rules/cli-command-naming.md参照（コマンド追加・変更時は必読）
 - packages/config（`@niwaterm/config`） — 設定ファイル（`niwaterm.config.ts`）の型とヘルパー。設定ファイルはBunではなくRust拡張の設定専用のQuickJSで評価するので、`Bun.spawn`・`node:*`は使えない
 - libghostty-vt APIリファレンス: https://libghostty.tip.ghostty.org/ （APIは未安定。ヘッダは vendor/libghostty/include/ghostty/vt/）
 

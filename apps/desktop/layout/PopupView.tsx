@@ -7,14 +7,14 @@ import { TerminalPane } from "niwaterm-native";
 import { inCopyMode, inCopyModeSearch, TerminalBadges } from "../ui/copy-mode-badge";
 import { copiedNotice } from "../terminal/clipboard";
 import { hintActive } from "../ui/hint-mode";
-import type { PopupRenderState } from "../../../src/core/popup";
-import type { TabId } from "../../../src/core/tile-layout";
+import type { PopupRenderState } from "../../../packages/core/popup";
+import type { TabId } from "../../../packages/core/tile-layout";
 import {
   clampPopupGeometry,
   type PopupDragMode,
   resolvePopupDrag,
   toPercentGeometry,
-} from "../../../src/core/popup-geometry";
+} from "../../../packages/core/popup-geometry";
 import { Hint, ICON_BUTTON_CLASS } from "../ui/hint";
 import { ArrowUpToLine, Icon, Minus, X } from "../ui/icons";
 import type { AppConfig } from "../config/app-config";

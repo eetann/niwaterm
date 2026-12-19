@@ -15,7 +15,7 @@ JSONを出すコマンドなら受け取り側が`JSON Parse error: Unterminated
 ## 原因
 
 **`process.stdout`へerrorハンドラを登録していること**と、**1回の書き込みが64KBを超えること**の
-組み合わせ。CLIのエントリ（`packages/cli/src/index.ts`）は`docs show cli | head`のような
+組み合わせ。CLIのエントリ（`apps/cli/src/index.ts`）は`docs show cli | head`のような
 パイプ先が先に閉じる使い方でEPIPE落ちしないよう、`process.stdout.on("error", ...)`を
 登録している。これがNode互換ストリームの経路を有効にする一方、`console.log`と
 `Bun.write(Bun.stdout)`はその経路を通らずに書くため、バッファが食い違う。

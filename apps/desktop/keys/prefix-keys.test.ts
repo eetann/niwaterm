@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import { compileKeybindings } from "../../../packages/config/src/keybindings";
-import type { TileCommand } from "../../../src/core/tile-keybindings";
+import type { TileCommand } from "../../../packages/core/tile-keybindings";
 import { createPrefixKeys } from "./prefix-keys";
 
 function setup() {

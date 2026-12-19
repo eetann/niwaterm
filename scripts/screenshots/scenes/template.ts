@@ -52,7 +52,7 @@ export const template: Scene = {
   },
   outputs: [
     {
-      path: "website/public/screenshots/template.png",
+      path: "apps/website/public/screenshots/template.png",
       crop: { x: 377, y: 230, width: 726, height: 430 },
     },
   ],

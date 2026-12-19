@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import type { TileLeaf } from "../../../src/core/tile-layout";
+import type { TileLeaf } from "../../../packages/core/tile-layout";
 import { tabDropTarget } from "./tab-drop";
 import type { TileRect } from "./tile-rects";
 

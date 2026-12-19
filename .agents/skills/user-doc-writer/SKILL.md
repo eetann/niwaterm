@@ -3,16 +3,16 @@ name: user-doc-writer
 metadata:
   internal: true
 description: |
-  niwatermのユーザー向けドキュメントサイト（website/src/content/docs/）のページを書く・直すスキル。機能と使い方を先に書き、内部実装は書かない。文章はnatural-japaneseスキルで整える。
+  niwatermのユーザー向けドキュメントサイト（apps/website/src/content/docs/）のページを書く・直すスキル。機能と使い方を先に書き、内部実装は書かない。文章はnatural-japaneseスキルで整える。
   トリガー: "ユーザー向けドキュメント", "ドキュメントサイトを書いて", "websiteのページを直して", "使い方のページを書いて"
 user-invocable: true
 ---
 
 # user-doc-writer
 
-`website/src/content/docs/`のページは、niwatermを使う人が読む。読み手が最初に知りたいのは「どんな機能があるか」で、次に「どう使うか」。細かいオプションはその後でよい。内部の仕組みは知りたがっていない。
+`apps/website/src/content/docs/`のページは、niwatermを使う人が読む。読み手が最初に知りたいのは「どんな機能があるか」で、次に「どう使うか」。細かいオプションはその後でよい。内部の仕組みは知りたがっていない。
 
-ファイルの置き方・frontmatter・ページ間リンクの書き方といった形式のルールは、doc-writerスキルの「ユーザー向けドキュメント（`website/`）」節が正本。このスキルは中身の書き方を扱う。
+ファイルの置き方・frontmatter・ページ間リンクの書き方といった形式のルールは、doc-writerスキルの「ユーザー向けドキュメント（`apps/website/`）」節が正本。このスキルは中身の書き方を扱う。
 
 ## 文章はnatural-japaneseスキルで整える
 
@@ -69,8 +69,8 @@ textlint-ai-ja <ページのパス>
 - **設定例は、実際の使い方に寄せる**。例えばシェルの設定なら、macOSはOS標準、WindowsはWSLのディストロ、のようにOSで分ける例にする
 - **例はniwaterm-wipで動かして確かめる**。wipの設定ファイル（`%USERPROFILE%\.config\niwaterm-wip\niwaterm.config.ts`）に書いて試す。書き換える前にバックアップを取る。niwaterm-dailyは触らない
 - **見れば分かる機能は、説明を並べるよりスクショを載せる**。wipを小さめのウィンドウ（1280x800くらい）にして撮る
-  - 画像は`website/src/assets/`に置き、ページから`../../assets/<名前>.png`のように相対パスで参照する
-  - トップページ用のスクショ（`website/public/screenshots/`）も、該当する機能のページに載せる。こちらは`/niwaterm/screenshots/<名前>.png`で参照する
+  - 画像は`apps/website/src/assets/`に置き、ページから`../../assets/<名前>.png`のように相対パスで参照する
+  - トップページ用のスクショ（`apps/website/public/screenshots/`）も、該当する機能のページに載せる。こちらは`/niwaterm/screenshots/<名前>.png`で参照する
   - altには、何が写っているかを書く
 - Windows実機でのスクショの撮り方（キー操作の合成など）
   - 基本はwindows-gui-testingスキルを参照する
@@ -81,6 +81,6 @@ textlint-ai-ja <ページのパス>
 
 1. natural-japaneseの2つのチェックで検出0件
 2. `bun run format`、続けて`bun run format:check`
-3. `cd website && bun run build`が通る
-4. 見出しを変えたら、そのアンカーへ張っているリンクを`grep -rn "/niwaterm/<ページ>/#" website/src .agents packages/cli/README.md`で探して直す。消した節を`.agents/skills/`のSKILL.mdが案内していないかも確かめる
-5. コマンドを説明するページを変えたら、`website/src/content/docs/cli.md`の索引のリンク先も合わせる
+3. `cd apps/website && bun run build`が通る
+4. 見出しを変えたら、そのアンカーへ張っているリンクを`grep -rn "/niwaterm/<ページ>/#" apps/website/src .agents apps/cli/README.md`で探して直す。消した節を`.agents/skills/`のSKILL.mdが案内していないかも確かめる
+5. コマンドを説明するページを変えたら、`apps/website/src/content/docs/cli.md`の索引のリンク先も合わせる

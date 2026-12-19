@@ -6,7 +6,7 @@ import type { NiwaUiToastTone } from "@niwaterm/config";
 import { cleanup, Overlay, signal, Text, View } from "nsh";
 import { Toast, type ToastEntry, ToastManager, ToastStack } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
-import type { NiwaUiToastRequest } from "../../../src/core/niwa-ui";
+import type { NiwaUiToastRequest } from "../../../packages/core/niwa-ui";
 import { type ColorToken, Icon, lucideIcon, X } from "./icons";
 
 /** 同時に見せる数 */

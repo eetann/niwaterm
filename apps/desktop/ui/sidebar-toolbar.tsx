@@ -12,8 +12,11 @@ import type {
   StatusBarValue,
 } from "@niwaterm/config";
 import { cleanup, effect, signal, Text, untracked, View } from "nsh";
-import { createSidebarToolbar, type SidebarToolbarHandle } from "../../../src/core/sidebar-toolbar";
-import { statusBarContextOf } from "../../../src/core/tab-context";
+import {
+  createSidebarToolbar,
+  type SidebarToolbarHandle,
+} from "../../../packages/core/sidebar-toolbar";
+import { statusBarContextOf } from "../../../packages/core/tab-context";
 import type { AppConfig } from "../config/app-config";
 import type { AppState } from "../layout/app-state";
 import { Hint } from "./hint";

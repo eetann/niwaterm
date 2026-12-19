@@ -1,7 +1,7 @@
 import type { NiwaLinkEvent } from "@niwaterm/config";
 import { expect, test } from "nsh/test";
-import { resolveLink } from "../../../src/core/config-resolve";
-import type { TabContextSource } from "../../../src/core/tab-context";
+import { resolveLink } from "../../../packages/core/config-resolve";
+import type { TabContextSource } from "../../../packages/core/tab-context";
 import { createPaneLinks, linkAtClick, openTerminalLink } from "./links";
 
 const link = resolveLink(null, "darwin");

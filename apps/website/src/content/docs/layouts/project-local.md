@@ -20,7 +20,7 @@ export default {
         first: { kind: "tile", tabs: [{ name: "editor", command: "nvim" }] },
         second: {
           kind: "tile",
-          tabs: [{ name: "test", cwd: "./packages/cli", command: "bun test --watch" }],
+          tabs: [{ name: "test", cwd: "./apps/cli", command: "bun test --watch" }],
         },
       },
     },
