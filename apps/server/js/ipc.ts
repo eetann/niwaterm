@@ -13,6 +13,7 @@ import {
 import type { LayoutSource } from "../../../packages/core/layout-presets";
 import type { WindowOps } from "../../../packages/core/window-manager";
 import type { WindowManager } from "./model";
+import { encodeBase64, IPC_REQUEST, type IpcCallResult } from "../../../packages/protocol/src/ipc";
 import type { Handler } from "../../../packages/protocol/src/rpc";
 
 export interface ServerIpcOptions {
@@ -24,11 +25,6 @@ export interface ServerIpcOptions {
   getShellProfiles(): ShellProfile[];
   getLayoutSource(): LayoutSource;
 }
-
-/** `ipc.request`の答え。本文がバイト列なら`bodyBase64`で返す */
-export type IpcCallResult =
-  | { status: number; headers: Record<string, string>; body: string }
-  | { status: number; headers: Record<string, string>; bodyBase64: string };
 
 function stringRecord(value: unknown, name: string): Record<string, string> {
   if (value === undefined || value === null) return {};
@@ -61,24 +57,6 @@ export function parseIpcRequest(params: unknown): IpcRequest {
     headers: Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v])),
     body: p["body"] ?? "",
   };
-}
-
-const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-/** サーバーのQuickJSには`btoa`が無いので自前で符号化する */
-export function encodeBase64(bytes: Uint8Array): string {
-  let out = "";
-  for (let i = 0; i < bytes.length; i += 3) {
-    const a = bytes[i] ?? 0;
-    const b = bytes[i + 1];
-    const c = bytes[i + 2];
-    const n = (a << 16) | ((b ?? 0) << 8) | (c ?? 0);
-    out += BASE64[(n >> 18) & 63];
-    out += BASE64[(n >> 12) & 63];
-    out += b === undefined ? "=" : BASE64[(n >> 6) & 63];
-    out += c === undefined ? "=" : BASE64[n & 63];
-  }
-  return out;
 }
 
 export function toIpcCallResult(res: IpcResponse): IpcCallResult {
@@ -114,7 +92,7 @@ export function createServerIpc(options: ServerIpcOptions): {
   return {
     handler,
     handlers: {
-      "ipc.request": async (params) => toIpcCallResult(await handler(parseIpcRequest(params))),
+      [IPC_REQUEST]: async (params) => toIpcCallResult(await handler(parseIpcRequest(params))),
     },
   };
 }

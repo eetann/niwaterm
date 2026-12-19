@@ -18,13 +18,19 @@ import {
   resolveConfig,
 } from "../../../packages/core/config-resolve";
 import { buildConfigSummary, type ConfigSummary } from "../../../packages/core/config-summary";
-import { isNiwa } from "../../../packages/core/niwa-api";
+import { type CreateNiwaApiDeps, isNiwa } from "../../../packages/core/niwa-api";
 import type { HostPlatform } from "../../../packages/core/host-platform";
 import type { NiwaUiHost } from "../../../packages/core/niwa-ui";
 import type { WorkspaceManager } from "../../../packages/core/workspace-manager";
 import { copyToClipboard } from "../terminal/clipboard";
 import { runShellCommand } from "../terminal/shell-run";
 import { watchUserConfig } from "./user-config";
+
+/** 設定の`niwa.clipboard`が読み書きするOSのクリップボード */
+export const hostClipboard: CreateNiwaApiDeps["clipboard"] = {
+  read: () => Clipboard.readText(),
+  write: (text) => copyToClipboard(text),
+};
 
 const MIN_FONT_SIZE = 6;
 const MAX_FONT_SIZE = 48;
@@ -111,10 +117,7 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
       detectedShellProfiles: detected,
       niwaApi: {
         workspaceManager: options.manager,
-        clipboard: {
-          read: () => Clipboard.readText(),
-          write: (text) => copyToClipboard(text),
-        },
+        clipboard: hostClipboard,
         runShell: runShellCommand,
         now: () => Date.now(),
         getShellRunEnv: options.getShellRunEnv,

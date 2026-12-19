@@ -1,5 +1,5 @@
 import type { NiwaNotifyOptions, StatusBarContext } from "@niwaterm/config";
-import { cleanup, effect, Image, mount, setTheme, signal, untracked, View } from "nsh";
+import { cleanup, effect, Image, mount, openUrl, setTheme, signal, untracked, View } from "nsh";
 import { displays, Window, type WindowRef } from "nsh/desktop";
 import { AppInfo } from "niwaterm-native";
 import { exit, platform } from "process";
@@ -14,9 +14,9 @@ import { createDirExistenceCache } from "../../packages/core/dir-existence";
 import { createWslHomeResolver } from "../../packages/core/wsl-home";
 import { lookupWslHome } from "./terminal/wsl-home-lookup";
 import type { TabId } from "../../packages/core/tile-layout";
-import { createAppConfig, type AppConfig } from "./config/app-config";
+import { createAppConfig, hostClipboard, type AppConfig } from "./config/app-config";
 import { createLayoutSource } from "./config/project-config";
-import { createAppIpcHandler } from "./ipc/app-ipc";
+import { createAppIpcHandler, createGuiFeatures } from "./ipc/app-ipc";
 import { createNotifier } from "./ui/notifier";
 import { setCopiedWindowSource } from "./terminal/clipboard";
 import { serveIpc } from "./ipc/ipc-server";
@@ -47,10 +47,13 @@ import { themeFromAppearance } from "./theme/app-theme";
 import { backgroundLayerOf } from "./theme/background";
 import { themeRevision } from "./ui/icons";
 import { StatusBar, useStatusBar } from "./ui/status-bar";
-import { createSidebarState, type SidebarState } from "./ui/sidebar-state";
+import { createSidebarState } from "./ui/sidebar-state";
 import { SIDEBAR_TOOLBAR_HEIGHT, useSidebarToolbar } from "./ui/sidebar-toolbar";
 import { WindowResizeEdges } from "./ui/window-resize-edges";
-import type { StatusBarOps } from "../../packages/core/ipc-handler";
+import { type GuiFeatures, guiFeatureHandlers } from "../../packages/core/gui-features";
+import { guiNiwaHandlers } from "../../packages/core/gui-niwa";
+import type { Handler } from "../../packages/protocol/src/rpc";
+import { createIpcRelay } from "./server/ipc-relay";
 
 const variant = AppInfo.variant();
 
@@ -106,33 +109,35 @@ function newWindowSize(): { width: number; height: number } {
   return { width, height };
 }
 
-/** CLI（niwa）からの接続を受ける。アプリを閉じるとソケットと`bridge-port`を消す */
+/**
+ * CLI（niwa）からの接続を受ける。アプリを閉じるとソケットと`bridge-port`を消す。
+ * サーバーへ繋いでいるときは、受けた要求をサーバーへ中継する（CLIはGUIのソケットへ繋いでくるため）
+ */
 function useIpcServer(
   app: AppStates,
+  remote: RemoteModelConnection | null,
   config: AppConfig,
-  statusBarOps: StatusBarOps,
-  sidebar: SidebarState,
-  sendNotification: (options: NiwaNotifyOptions) => void,
-  activateWindow: (windowId?: string | null) => void,
+  features: GuiFeatures,
 ): void {
-  // サーバーへ繋いでいるときは、CLIの受け口を開かない（CLIはサーバーが受ける）
-  if (app.local === null) return;
-  const windowManager = app.local;
   const log = (message: string) => console.log(`[ipc] ${message}`);
+  const handler =
+    app.local !== null
+      ? createAppIpcHandler({
+          appVariant: variant,
+          pid: AppInfo.pid(),
+          windowManager: app.local,
+          config,
+          features,
+        })
+      : remote !== null
+        ? createIpcRelay((method, params) => remote.client.call(method, params))
+        : null;
+  if (handler === null) return;
   try {
     const serving = serveIpc({
       socketPath: AppInfo.socketPath(),
       bridge: platform === "windows",
-      handler: createAppIpcHandler({
-        appVariant: variant,
-        pid: AppInfo.pid(),
-        windowManager,
-        config,
-        statusBarOps,
-        sidebar,
-        sendNotification,
-        activateWindow,
-      }),
+      handler,
       log,
     });
     cleanup(() => serving.close());
@@ -140,6 +145,14 @@ function useIpcServer(
     // 同じアプリ名のインスタンスが既に動いているなど。CLIが使えないだけで、ターミナルは使える
     console.error(`[ipc] CLIからの接続を受けられません: ${String(err)}`);
   }
+}
+
+/** サーバーから回ってくるGUIの機能の呼び出しに答え始める */
+function serveGui(remote: RemoteModelConnection, handlers: Record<string, Handler>): void {
+  remote.serveGui(handlers).catch((err: unknown) => {
+    // 名乗れなくても描画と入力は使える。CLIのフォント・通知などGUIの機能だけが使えない
+    console.error(`[server] GUIとして名乗れませんでした: ${String(err)}`);
+  });
 }
 
 /**
@@ -371,7 +384,36 @@ function App(props: { remote: RemoteModelConnection | null }) {
   // Boardの外のUI部品（ステータスバー・ツールバーのメニューやボタン）を操作した後、端末へ入力を戻す
   const refocusRequest = signal(0);
   const refocusTerminal = () => refocusRequest.set(untracked(refocusRequest) + 1);
-  useIpcServer(app, appConfig, statusBar.ops, sidebar, (n) => notifier.send(n), activateWindow);
+  const guiFeatures = createGuiFeatures({
+    model: app.manager,
+    config: appConfig,
+    statusBarOps: statusBar.ops,
+    sidebar,
+    sendNotification: (n) => notifier.send(n),
+    activateWindow,
+  });
+  useIpcServer(app, props.remote, appConfig, guiFeatures);
+  if (props.remote !== null) {
+    const remote = props.remote;
+    serveGui(remote, {
+      ...guiFeatureHandlers(guiFeatures),
+      ...guiNiwaHandlers(
+        {
+          clipboard: hostClipboard,
+          openLinkExternal: (url) => void openUrl(url),
+          openCommandTemplate: (templateId) => openUi({ kind: "commandTemplate", templateId }),
+          ui: niwaUi,
+          isWindowFocused: isFocused,
+        },
+        // ダイアログの入力の変化。サーバーは知らせを受けないので、呼び出しで返して答えは捨てる
+        (method, params) => {
+          remote.client.call(method, params).catch((err: unknown) => {
+            console.error(`[server] ${method}: ${String(err)}`);
+          });
+        },
+      ),
+    });
+  }
   const quit = () => {
     app.dispose();
     exit(0);

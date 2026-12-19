@@ -31,6 +31,7 @@ import {
   type GuiWriteMethods,
 } from "../layout/gui-manager";
 import { createReplicaSession } from "../terminal/session";
+import type { Handler } from "../../../packages/protocol/src/rpc";
 import { connectServer, type ServerClient } from "./server-client";
 
 export interface RemoteAppStateOptions {
@@ -351,6 +352,11 @@ export interface RemoteModelConnection {
   initial: ModelSnapshot;
   /** 以降の`model.changed`を受け取る。それまでに届いたものは最新の1つを渡す */
   listen(onChanged: (snapshot: ModelSnapshot) => void): void;
+  /**
+   * サーバーから回ってくる呼び出し（`gui.*`）に`handlers`で答え始め、`gui.register`でGUIの機能を頼める
+   * クライアントとして名乗る。答えるにはアプリの状態・設定が要るので、繋いだ後で渡す
+   */
+  serveGui(handlers: Record<string, Handler>): Promise<void>;
 }
 
 /**
@@ -363,8 +369,11 @@ export async function connectRemoteModel(
 ): Promise<RemoteModelConnection> {
   let latest: ModelSnapshot | null = null;
   let listener: ((snapshot: ModelSnapshot) => void) | null = null;
+  // 呼び出しのたびに名前で引くので、後から足したものにも答える
+  const served: Record<string, Handler> = {};
   const client = await connectServer(socketPath, {
     log,
+    handlers: served,
     notify(method, params) {
       if (method !== "model.changed") return;
       if (!isModelSnapshot(params)) {
@@ -388,6 +397,10 @@ export async function connectRemoteModel(
       listener = onChanged;
       if (latest) onChanged(latest);
       latest = null;
+    },
+    async serveGui(handlers) {
+      Object.assign(served, handlers);
+      await client.call("gui.register");
     },
   };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { encodeBase64, parseIpcRequest, toIpcCallResult } from "./ipc";
+import { parseIpcRequest, toIpcCallResult } from "./ipc";
 
 describe("parseIpcRequest", () => {
   test("省略できる項目を埋め、ヘッダの名前を小文字にする", () => {
@@ -40,12 +40,5 @@ describe("toIpcCallResult", () => {
       headers: {},
       bodyBase64: Buffer.from(bytes).toString("base64"),
     });
-  });
-
-  test("base64は端数の詰め物も標準と同じ", () => {
-    for (const length of [0, 1, 2, 3, 4, 5]) {
-      const bytes = new Uint8Array(length).map((_, i) => (i * 97 + 13) & 255);
-      expect(encodeBase64(bytes)).toBe(Buffer.from(bytes).toString("base64"));
-    }
   });
 });
