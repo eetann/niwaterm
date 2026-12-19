@@ -4,11 +4,14 @@
 //! 1本の接続にフレーム（[`frame`]）で制御と端末のストリームを多重化し、制御の呼び出しは
 //! 内蔵QuickJS（[`js`]）で動くJS（js/main.ts）が答える。
 
+pub mod conn;
 pub mod frame;
 pub mod handshake;
 pub mod js;
 pub mod server;
 pub mod socket;
+pub mod stream;
+pub mod terminal;
 
 /// build.rsがbunでまとめたサーバーのJS
 pub const SCRIPT: &str = include_str!(concat!(env!("OUT_DIR"), "/server.js"));

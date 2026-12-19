@@ -926,3 +926,40 @@ fn xterm_palette_cube_and_grays() {
     assert_eq!(p[232], rgb(8, 8, 8));
     assert_eq!(p[255], rgb(238, 238, 238));
 }
+
+#[test]
+fn snapshot_restores_screen_scrollback_and_size() {
+    let (mut t, _) = term(20, 3);
+    t.track_continuation();
+    for i in 0..10 {
+        t.write(format!("line {i}\r\n").as_bytes());
+    }
+    t.write(b"\x1b[1;31mred");
+    let snap = t.snapshot().unwrap();
+
+    let mut r = Terminal::restore(&snap, 10_000, |_| {}).unwrap();
+    assert_eq!(r.size(), (20, 3));
+    assert_eq!(r.text(), t.text());
+    assert_eq!(r.history().total, t.history().total);
+    assert_eq!(r.cursor_position(), t.cursor_position());
+    assert_eq!(line_string(&mut r, 2), line_string(&mut t, 2));
+}
+
+#[test]
+fn snapshot_carries_an_unfinished_sequence() {
+    let (mut t, _) = term(20, 3);
+    t.track_continuation();
+    // OSC 2（タイトル）の途中で書き出す
+    t.write(b"\x1b]2;hal");
+    let snap = t.snapshot().unwrap();
+
+    let mut r = Terminal::restore(&snap, 10_000, |_| {}).unwrap();
+    r.write(b"f\x07ok");
+    assert_eq!(r.title(), "half");
+    assert_eq!(line_string(&mut r, 0), "ok");
+}
+
+#[test]
+fn restore_rejects_broken_bytes() {
+    assert!(Terminal::restore(b"not a snapshot", 10_000, |_| {}).is_err());
+}

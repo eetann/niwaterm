@@ -181,6 +181,10 @@ const MODE_GRAPHEME_CLUSTER: u16 = 2027;
 /// 同期出力（DEC 2026）
 const MODE_SYNC_OUTPUT: u16 = 2026;
 
+/// スナップショットへ含める書きかけのシーケンスの上限。スナップショットの復元側の既定
+/// （組み込みのAPCの上限）に合わせる。Kitty graphicsの転送の途中でも書き出せるようにするため
+const CONTINUATION_MAX_BYTES: usize = 65 * 1024 * 1024;
+
 type Sink = Box<dyn FnMut(Event) + Send>;
 
 /// コールバックの`userdata`として渡す状態。`Terminal`が持つ`Box`の中にあり、アドレスは動かない
@@ -232,6 +236,56 @@ impl Terminal {
         if rc != ffi::SUCCESS {
             return Err(format!("ghostty_terminal_new failed: {rc}"));
         }
+        Self::wrap(api, raw, cols, rows, scrollback, Box::new(sink))
+    }
+
+    /// [`Terminal::snapshot`]で書き出した状態から端末を作る。大きさ・画面・スクロールバック・
+    /// 途中のエスケープシーケンスまで書き出した時点のものになる
+    pub fn restore(
+        snapshot: &[u8],
+        scrollback: u64,
+        sink: impl FnMut(Event) + Send + 'static,
+    ) -> Result<Self, String> {
+        let api = ffi::api()?;
+        let mut decoder: ffi::SnapshotDecoder = std::ptr::null_mut();
+        let rc = unsafe {
+            (api.ghostty_snapshot_decoder_new_buf)(
+                std::ptr::null(),
+                &mut decoder,
+                snapshot.as_ptr(),
+                snapshot.len(),
+            )
+        };
+        if rc != ffi::SUCCESS {
+            return Err(format!("ghostty_snapshot_decoder_new_buf failed: {rc}"));
+        }
+        let mut raw: ffi::Terminal = std::ptr::null_mut();
+        let rc = unsafe { (api.ghostty_snapshot_decoder_decode)(decoder, &mut raw) };
+        unsafe { (api.ghostty_snapshot_decoder_free)(decoder) };
+        if rc != ffi::SUCCESS {
+            return Err(format!("ghostty_snapshot_decoder_decode failed: {rc}"));
+        }
+        let size = |data| {
+            let mut v: u16 = 0;
+            let rc = unsafe { (api.ghostty_terminal_get)(raw, data, (&raw mut v).cast()) };
+            if rc == ffi::SUCCESS { v } else { 0 }
+        };
+        let (cols, rows) = (size(ffi::DATA_COLS), size(ffi::DATA_ROWS));
+        if cols == 0 || rows == 0 {
+            unsafe { (api.ghostty_terminal_free)(raw) };
+            return Err(format!("restored terminal has no size: {cols}x{rows}"));
+        }
+        Self::wrap(api, raw, cols, rows, scrollback, Box::new(sink))
+    }
+
+    fn wrap(
+        api: &'static ffi::Api,
+        raw: ffi::Terminal,
+        cols: u16,
+        rows: u16,
+        scrollback: u64,
+        sink: Sink,
+    ) -> Result<Self, String> {
         let render = match frame::Renderer::new(api) {
             Ok(r) => r,
             Err(e) => {
@@ -244,7 +298,7 @@ impl Terminal {
             raw,
             shared: Box::new(Shared {
                 api,
-                sink: Box::new(sink),
+                sink,
                 cols,
                 rows,
                 cell: CellSize::default(),
@@ -413,6 +467,32 @@ impl Terminal {
     /// RIS（`ESC c`）と同じ全リセット。
     pub fn reset(&mut self) {
         unsafe { (self.api.ghostty_terminal_reset)(self.raw) };
+    }
+
+    /// 書きかけのエスケープシーケンスを覚えておき、[`Terminal::snapshot`]へ含められるようにする。
+    /// 出力を流し込む前に呼ぶ。覚えていないと、シーケンスの途中で書き出せずに失敗する
+    pub fn track_continuation(&mut self) {
+        let max = CONTINUATION_MAX_BYTES;
+        self.set_ptr(ffi::OPT_CONTINUATION_MAX_BYTES, (&raw const max).cast());
+    }
+
+    /// 端末の状態（画面・スクロールバック・モード・書きかけのシーケンス）を丸ごと書き出す。
+    /// 形式はlibghostty-vtのスナップショット（`snapshot.h`）で、版が違うと読めないことがある（ADR 0012）
+    pub fn snapshot(&self) -> Result<Vec<u8>, String> {
+        let mut ptr: *mut u8 = std::ptr::null_mut();
+        let mut len: usize = 0;
+        let rc = unsafe {
+            (self.api.ghostty_snapshot_encode_alloc)(self.raw, std::ptr::null(), &mut ptr, &mut len)
+        };
+        if rc != ffi::SUCCESS {
+            return Err(format!("ghostty_snapshot_encode_alloc failed: {rc}"));
+        }
+        if ptr.is_null() {
+            return Ok(Vec::new());
+        }
+        let bytes = unsafe { std::slice::from_raw_parts(ptr, len) }.to_vec();
+        unsafe { (self.api.ghostty_free)(std::ptr::null(), ptr, len) };
+        Ok(bytes)
     }
 
     /// 描画用の画面。前回から変わった行だけを読み直す（変わった行は`Line::dirty`）。

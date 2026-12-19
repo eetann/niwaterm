@@ -19,6 +19,7 @@ pub const OUT_OF_SPACE: GhosttyResult = -3;
 pub const NO_VALUE: GhosttyResult = -4;
 
 pub type Terminal = *mut c_void;
+pub type SnapshotDecoder = *mut c_void;
 pub type RenderState = *mut c_void;
 pub type RowIterator = *mut c_void;
 pub type RowCells = *mut c_void;
@@ -77,6 +78,7 @@ pub const OPT_PWD_CHANGED: c_int = 25;
 pub const OPT_CLIPBOARD_WRITE: c_int = 26;
 pub const OPT_SCROLLBACK_MAX_BYTES: c_int = 27;
 pub const OPT_SCROLLBACK_MAX_LINES: c_int = 28;
+pub const OPT_CONTINUATION_MAX_BYTES: c_int = 31;
 pub const OPT_MODE_DEFAULT: c_int = 33;
 pub const OPT_MODE: c_int = 34;
 pub const OPT_RENDER_HOLD: c_int = 41;
@@ -552,6 +554,11 @@ api! {
     fn ghostty_mouse_event_clear_button(MouseEvent);
     fn ghostty_mouse_event_set_mods(MouseEvent, u16);
     fn ghostty_mouse_event_set_position(MouseEvent, MousePosition);
+    fn ghostty_free(*const c_void, *mut u8, usize);
+    fn ghostty_snapshot_encode_alloc(Terminal, *const c_void, *mut *mut u8, *mut usize) -> GhosttyResult;
+    fn ghostty_snapshot_decoder_new_buf(*const c_void, *mut SnapshotDecoder, *const u8, usize) -> GhosttyResult;
+    fn ghostty_snapshot_decoder_free(SnapshotDecoder);
+    fn ghostty_snapshot_decoder_decode(SnapshotDecoder, *mut Terminal) -> GhosttyResult;
     fn ghostty_terminal_new(*const c_void, *mut Terminal, u16, u16) -> GhosttyResult;
     fn ghostty_terminal_free(Terminal);
     fn ghostty_terminal_reset(Terminal);

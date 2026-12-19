@@ -1,23 +1,29 @@
 //! サーバーのイベントループ。
 //!
 //! 接続ごとに読み取りと書き込みのスレッドを持ち、読んだフレームは[`Event`]としてメインスレッドへ送る。
-//! QuickJSはスレッドをまたげないので、JSを呼ぶのはメインスレッドだけにする。
+//! QuickJSはスレッドをまたげないので、JSを呼ぶのはメインスレッドだけにする。端末は端末ごとの
+//! スレッド（[`Terminal`]）が持ち、クライアントの入力はメインスレッドがそこへ振り分ける。
 
 use std::{
     cmp::Reverse,
     collections::{BinaryHeap, HashMap},
-    io::Write,
     path::PathBuf,
     sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
     thread,
     time::{Duration, Instant},
 };
 
+use niwaterm_term::SpawnOptions;
+use serde_json::Value;
+
 use crate::{
+    conn::ConnWriter,
     frame::{self, CONTROL_CHANNEL},
     handshake::{self, Answer, ServerInfo},
     js::{Command, JsHost},
     socket::{Listener, Stream},
+    stream::{ClientMessage, ServerMessage},
+    terminal::{Notice, Terminal},
 };
 
 pub struct Options {
@@ -28,20 +34,29 @@ pub struct Options {
 }
 
 enum Event {
-    Connected { conn: u64, writer: Sender<Outgoing> },
-    Frame { conn: u64, frame: frame::Frame },
-    Disconnected { conn: u64 },
-}
-
-/// 書き込みのスレッドへの頼みごと
-enum Outgoing {
-    Bytes(Vec<u8>),
-    /// ここまでを書いたら切る
-    Close,
+    Connected {
+        conn: u64,
+        writer: ConnWriter,
+    },
+    Frame {
+        conn: u64,
+        frame: frame::Frame,
+    },
+    Disconnected {
+        conn: u64,
+    },
+    /// 接続の書き込み待ちが捌けた（[`ConnWriter::want_drain`]）
+    Drained {
+        conn: u64,
+    },
+    Terminal {
+        id: String,
+        notice: Notice,
+    },
 }
 
 struct Connection {
-    writer: Sender<Outgoing>,
+    writer: ConnWriter,
     /// helloを受けてwelcomeを返したか
     ready: bool,
 }
@@ -53,15 +68,19 @@ pub fn run(options: Options, ready: impl FnOnce()) -> Result<(), String> {
         .map_err(|e| format!("cannot listen on {}: {e}", options.socket.display()))?;
     let _socket_file = SocketFile(options.socket.clone());
     let (events, rx) = mpsc::channel();
+    let accept_events = events.clone();
     thread::Builder::new()
         .name("accept".into())
-        .spawn(move || accept_loop(&listener, &events))
+        .spawn(move || accept_loop(&listener, &accept_events))
         .map_err(|e| e.to_string())?;
     ready();
     Loop {
         host,
         info: options.info,
+        events,
         connections: HashMap::new(),
+        terminals: HashMap::new(),
+        channels: HashMap::new(),
         timers: Timers::default(),
     }
     .run(&rx);
@@ -95,25 +114,10 @@ fn accept_loop(listener: &Listener, events: &Sender<Event>) {
 }
 
 fn spawn_connection(conn: u64, stream: Stream, events: Sender<Event>) -> std::io::Result<()> {
-    let mut writer_stream = stream.try_clone()?;
-    let (writer, outgoing) = mpsc::channel::<Outgoing>();
-    // 書き込みは専用のスレッドで行う。遅いクライアントにメインスレッドを止めさせないため
-    thread::Builder::new()
-        .name(format!("conn-{conn}-write"))
-        .spawn(move || {
-            for out in outgoing {
-                match out {
-                    Outgoing::Bytes(bytes) => {
-                        if writer_stream.write_all(&bytes).is_err() {
-                            break;
-                        }
-                    }
-                    Outgoing::Close => break,
-                }
-            }
-            // 読み取りのスレッドも終わらせ、Disconnectedを届けさせる
-            writer_stream.shutdown();
-        })?;
+    let drained = events.clone();
+    let writer = ConnWriter::spawn(conn, stream.try_clone()?, move || {
+        let _ = drained.send(Event::Drained { conn });
+    })?;
     if events.send(Event::Connected { conn, writer }).is_err() {
         return Ok(());
     }
@@ -186,7 +190,12 @@ impl Timers {
 struct Loop {
     host: JsHost,
     info: ServerInfo,
+    /// 端末のスレッドがメインループへ知らせるための口
+    events: Sender<Event>,
     connections: HashMap<u64, Connection>,
+    terminals: HashMap<String, Terminal>,
+    /// 接続とチャネル番号から、そのチャネルに流している端末
+    channels: HashMap<(u64, u32), String>,
     timers: Timers,
 }
 
@@ -228,12 +237,29 @@ impl Loop {
             }
             Event::Frame { conn, frame } => self.frame(conn, frame),
             Event::Disconnected { conn } => {
+                self.channels.retain(|(c, _), _| *c != conn);
+                for t in self.terminals.values() {
+                    t.detach_conn(conn);
+                }
                 if let Some(c) = self.connections.remove(&conn)
                     && c.ready
                 {
                     self.host.disconnected(conn);
                     self.apply_commands();
                 }
+            }
+            Event::Drained { conn } => {
+                for t in self.terminals.values() {
+                    t.drained(conn);
+                }
+            }
+            Event::Terminal { id, notice } => {
+                if matches!(notice, Notice::Exit(_)) {
+                    self.terminals.remove(&id);
+                    self.channels.retain(|_, t| *t != id);
+                }
+                self.host.terminal(&id, &notice.to_json().to_string());
+                self.apply_commands();
             }
         }
     }
@@ -251,25 +277,23 @@ impl Loop {
             match answer {
                 Answer::Welcome { message, client } => {
                     c.ready = true;
-                    send_control(&c.writer, &message.to_string());
+                    c.writer
+                        .send(CONTROL_CHANNEL, message.to_string().as_bytes());
                     eprintln!("[niwaterm-server] connection {conn}: {client} attached");
                     self.host.connected(conn, &client);
                     self.apply_commands();
                 }
                 Answer::Reject(message) => {
                     eprintln!("[niwaterm-server] connection {conn}: rejected: {message}");
-                    send_control(&c.writer, &message.to_string());
-                    let _ = c.writer.send(Outgoing::Close);
+                    c.writer
+                        .send(CONTROL_CHANNEL, message.to_string().as_bytes());
+                    c.writer.close();
                 }
             }
             return;
         }
         if frame.channel != CONTROL_CHANNEL {
-            // 端末のストリームはまだ無い
-            eprintln!(
-                "[niwaterm-server] connection {conn}: frame on unknown channel {}",
-                frame.channel
-            );
+            self.stream(conn, frame);
             return;
         }
         match String::from_utf8(frame.payload) {
@@ -281,38 +305,149 @@ impl Loop {
         }
     }
 
+    /// 端末のストリームのチャネルに届いたもの（入力・送り直しの依頼）
+    fn stream(&mut self, conn: u64, frame: frame::Frame) {
+        let Some(terminal) = self
+            .channels
+            .get(&(conn, frame.channel))
+            .and_then(|id| self.terminals.get(id))
+        else {
+            // detachやシェルの終了と行き違いに届いたもの
+            return;
+        };
+        match ClientMessage::decode(&frame.payload) {
+            Ok(ClientMessage::Input(data)) => terminal.input(data),
+            Ok(ClientMessage::Resync) => terminal.resync(conn, frame.channel),
+            Err(e) => eprintln!(
+                "[niwaterm-server] connection {conn}: channel {}: {e}",
+                frame.channel
+            ),
+        }
+    }
+
     fn apply_commands(&mut self) {
         for command in self.host.drain() {
             match command {
                 Command::Send { conn, text } => {
                     if let Some(c) = self.connections.get(&conn) {
-                        send_control(&c.writer, &text);
+                        c.writer.send(CONTROL_CHANNEL, text.as_bytes());
                     }
                 }
                 Command::Close { conn } => {
                     if let Some(c) = self.connections.get(&conn) {
-                        let _ = c.writer.send(Outgoing::Close);
+                        c.writer.close();
                     }
                 }
                 Command::SetTimer { id, ms } => self.timers.set(id, Duration::from_millis(ms)),
                 Command::ClearTimer { id } => self.timers.clear(id),
+                Command::SpawnTerminal { id, options } => self.spawn_terminal(id, &options),
+                Command::KillTerminal { id } => {
+                    if let Some(t) = self.terminals.get(&id) {
+                        t.kill();
+                    }
+                }
+                Command::ResizeTerminal { id, cols, rows } => {
+                    if let Some(t) = self.terminals.get(&id) {
+                        t.resize(cols, rows);
+                    }
+                }
+                Command::AttachTerminal { conn, id, channel } => self.attach(conn, id, channel),
+                Command::DetachTerminal { conn, channel } => {
+                    if let Some(id) = self.channels.remove(&(conn, channel))
+                        && let Some(t) = self.terminals.get(&id)
+                    {
+                        t.detach(conn, channel);
+                    }
+                }
+            }
+        }
+    }
+
+    fn spawn_terminal(&mut self, id: String, options: &str) {
+        let result = if self.terminals.contains_key(&id) {
+            Err(format!("terminal {id} already exists"))
+        } else {
+            spawn_options(options).and_then(|options| {
+                let events = self.events.clone();
+                let name = id.clone();
+                Terminal::spawn(id.clone(), options, move |notice| {
+                    let _ = events.send(Event::Terminal {
+                        id: name.clone(),
+                        notice,
+                    });
+                })
+            })
+        };
+        let event = match result {
+            Ok(terminal) => {
+                self.terminals.insert(id.clone(), terminal);
+                serde_json::json!({ "type": "spawned" })
+            }
+            Err(message) => serde_json::json!({ "type": "spawnFailed", "message": message }),
+        };
+        // 結果を待っているJSへ返す。ここで呼ぶので、JSの頼みごとをもう一度取り出す
+        self.host.terminal(&id, &event.to_string());
+        self.apply_commands();
+    }
+
+    fn attach(&mut self, conn: u64, id: String, channel: u32) {
+        let Some(c) = self.connections.get(&conn) else {
+            return;
+        };
+        if channel == CONTROL_CHANNEL {
+            return;
+        }
+        if let Some(old) = self.channels.remove(&(conn, channel))
+            && let Some(t) = self.terminals.get(&old)
+        {
+            t.detach(conn, channel);
+        }
+        match self.terminals.get(&id) {
+            Some(t) => {
+                t.attach(channel, c.writer.clone());
+                self.channels.insert((conn, channel), id);
+            }
+            // JSが知る前にシェルが終わっていた
+            None => {
+                c.writer.send(channel, &ServerMessage::Exit(None).encode());
             }
         }
     }
 }
 
-fn send_control(writer: &Sender<Outgoing>, text: &str) {
-    if text.len() > frame::MAX_PAYLOAD {
-        eprintln!(
-            "[niwaterm-server] dropped a control message of {} bytes",
-            text.len()
-        );
-        return;
-    }
-    let _ = writer.send(Outgoing::Bytes(frame::encode(
-        CONTROL_CHANNEL,
-        text.as_bytes(),
-    )));
+/// JSから届いた起動オプション（js/host.d.tsの`SpawnTerminalOptions`）
+fn spawn_options(text: &str) -> Result<SpawnOptions, String> {
+    let v: Value = serde_json::from_str(text).map_err(|e| format!("bad spawn options: {e}"))?;
+    let size = |key: &str| -> Result<u16, String> {
+        v[key]
+            .as_u64()
+            .and_then(|n| u16::try_from(n).ok())
+            .filter(|n| *n > 0)
+            .ok_or_else(|| format!("{key} must be a positive integer"))
+    };
+    let strings = |value: &Value| -> Option<Vec<String>> {
+        value
+            .as_array()?
+            .iter()
+            .map(|s| s.as_str().map(str::to_owned))
+            .collect()
+    };
+    Ok(SpawnOptions {
+        shell: v["shell"].as_str().map(str::to_owned),
+        argv: strings(&v["argv"]).filter(|a| !a.is_empty()),
+        cols: size("cols")?,
+        rows: size("rows")?,
+        cwd: v["cwd"].as_str().map(str::to_owned),
+        env: v["env"]
+            .as_object()
+            .map(|env| {
+                env.iter()
+                    .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        max_scrollback: v["scrollback"].as_u64(),
+    })
 }
 
 #[cfg(test)]

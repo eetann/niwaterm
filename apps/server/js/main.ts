@@ -2,6 +2,7 @@
 // グローバルの口を整え、Rust側が出来事を伝える`__niwaServer`を置く
 
 import { createRpc, type Handler } from "./rpc";
+import { createTerminals } from "./terminals";
 import { createTimers } from "./timers";
 
 const timers = createTimers(__host);
@@ -21,8 +22,11 @@ Object.assign(globalThis, {
   clearInterval: timers.clear,
 });
 
+const terminals = createTerminals(__host);
+
 const handlers: Record<string, Handler> = {
   ping: () => ({ pong: true }),
+  ...terminals.handlers,
 };
 
 const rpc = createRpc({
@@ -36,4 +40,5 @@ globalThis.__niwaServer = {
   message: rpc.message,
   disconnected() {},
   timer: timers.fire,
+  terminal: terminals.event,
 };

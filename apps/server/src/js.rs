@@ -30,6 +30,30 @@ pub enum Command {
     ClearTimer {
         id: u64,
     },
+    /// シェルを起動する。`options`はJSON（js/host.d.tsの`SpawnTerminalOptions`）。
+    /// 結果は`__niwaServer.terminal(id, {type: "spawned" | "spawnFailed"})`で返す
+    SpawnTerminal {
+        id: String,
+        options: String,
+    },
+    KillTerminal {
+        id: String,
+    },
+    ResizeTerminal {
+        id: String,
+        cols: u16,
+        rows: u16,
+    },
+    /// 接続`conn`のチャネル`channel`へ端末のストリームを流す。同じチャネルに別の端末があれば外す
+    AttachTerminal {
+        conn: u64,
+        id: String,
+        channel: u32,
+    },
+    DetachTerminal {
+        conn: u64,
+        channel: u32,
+    },
 }
 
 pub struct JsHost {
@@ -43,6 +67,24 @@ pub struct JsHost {
 fn to_id(value: f64) -> u64 {
     if value.is_finite() && value > 0.0 {
         value as u64
+    } else {
+        0
+    }
+}
+
+/// 端末の桁数・行数。範囲外は1〜u16の上限へ寄せる（JS側で検証済みの値が来る）
+fn to_size(value: f64) -> u16 {
+    if value.is_finite() {
+        value.clamp(1.0, f64::from(u16::MAX)) as u16
+    } else {
+        1
+    }
+}
+
+/// 端末のストリームのチャネル番号。範囲外は0（制御チャネル）にし、イベントループが捨てる
+fn to_channel(value: f64) -> u32 {
+    if value.is_finite() && value >= 1.0 && value <= f64::from(u32::MAX) {
+        value as u32
     } else {
         0
     }
@@ -84,6 +126,52 @@ fn install_host(ctx: &Ctx<'_>, commands: &Rc<RefCell<Vec<Command>>>) -> rquickjs
         "clearTimer",
         Function::new(ctx.clone(), move |id: f64| {
             c.borrow_mut().push(Command::ClearTimer { id: to_id(id) });
+        })?,
+    )?;
+    let c = commands.clone();
+    host.set(
+        "spawnTerminal",
+        Function::new(ctx.clone(), move |id: String, options: String| {
+            c.borrow_mut().push(Command::SpawnTerminal { id, options });
+        })?,
+    )?;
+    let c = commands.clone();
+    host.set(
+        "killTerminal",
+        Function::new(ctx.clone(), move |id: String| {
+            c.borrow_mut().push(Command::KillTerminal { id });
+        })?,
+    )?;
+    let c = commands.clone();
+    host.set(
+        "resizeTerminal",
+        Function::new(ctx.clone(), move |id: String, cols: f64, rows: f64| {
+            c.borrow_mut().push(Command::ResizeTerminal {
+                id,
+                cols: to_size(cols),
+                rows: to_size(rows),
+            });
+        })?,
+    )?;
+    let c = commands.clone();
+    host.set(
+        "attachTerminal",
+        Function::new(ctx.clone(), move |conn: f64, id: String, channel: f64| {
+            c.borrow_mut().push(Command::AttachTerminal {
+                conn: to_id(conn),
+                id,
+                channel: to_channel(channel),
+            });
+        })?,
+    )?;
+    let c = commands.clone();
+    host.set(
+        "detachTerminal",
+        Function::new(ctx.clone(), move |conn: f64, channel: f64| {
+            c.borrow_mut().push(Command::DetachTerminal {
+                conn: to_id(conn),
+                channel: to_channel(channel),
+            });
         })?,
     )?;
     host.set(
@@ -160,6 +248,11 @@ impl JsHost {
 
     pub fn timer(&self, id: u64) {
         self.call("timer", (id as f64,));
+    }
+
+    /// 端末の出来事。`event`はJSON（js/host.d.tsの`TerminalEvent`）
+    pub fn terminal(&self, id: &str, event: &str) {
+        self.call("terminal", (id.to_owned(), event.to_owned()));
     }
 
     /// 溜まった頼みごとを受け取る

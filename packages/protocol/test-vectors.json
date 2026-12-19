@@ -24,5 +24,76 @@
       "payload": "61",
       "frame": "00000001ffffffff61"
     }
-  ]
+  ],
+  "terminal": {
+    "server": [
+      {
+        "name": "スナップショットの始まり",
+        "message": {
+          "kind": "snapshotBegin",
+          "seq": 258,
+          "length": 4096
+        },
+        "payload": "0100000000000001020000000000001000"
+      },
+      {
+        "name": "スナップショットの中身",
+        "message": {
+          "kind": "snapshotData",
+          "data": "47484f5354534e50"
+        },
+        "payload": "0247484f5354534e50"
+      },
+      {
+        "name": "u32を超える通し番号の出力",
+        "message": {
+          "kind": "output",
+          "seq": 4294967296,
+          "data": "68690d0a"
+        },
+        "payload": "03000000010000000068690d0a"
+      },
+      {
+        "name": "終了コード0",
+        "message": {
+          "kind": "exit",
+          "code": 0
+        },
+        "payload": "040100000000"
+      },
+      {
+        "name": "負の終了コード",
+        "message": {
+          "kind": "exit",
+          "code": -1
+        },
+        "payload": "0401ffffffff"
+      },
+      {
+        "name": "終了コードなし",
+        "message": {
+          "kind": "exit",
+          "code": null
+        },
+        "payload": "040000000000"
+      }
+    ],
+    "client": [
+      {
+        "name": "入力",
+        "message": {
+          "kind": "input",
+          "data": "6c730d"
+        },
+        "payload": "016c730d"
+      },
+      {
+        "name": "送り直しの依頼",
+        "message": {
+          "kind": "resync"
+        },
+        "payload": "02"
+      }
+    ]
+  }
 }

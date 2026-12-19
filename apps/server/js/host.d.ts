@@ -1,5 +1,33 @@
 // サーバーの内蔵QuickJSにRust側（apps/server/src/js.rs）が置く口
 
+/** `__host.spawnTerminal`へJSONで渡す起動オプション（apps/server/src/server.rsの`spawn_options`が読む） */
+interface SpawnTerminalOptions {
+  /** 起動コマンドそのもの。あればshellより優先する */
+  argv?: string[];
+  shell?: string;
+  cwd?: string;
+  /** シェルへ足す環境変数 */
+  env?: Record<string, string>;
+  cols: number;
+  rows: number;
+}
+
+/** 端末の出来事（apps/server/src/terminal.rsの`Notice::to_json`と、起動の結果） */
+type TerminalEvent =
+  | { type: "spawned" }
+  | { type: "spawnFailed"; message: string }
+  | { type: "title"; title: string }
+  | { type: "pwd"; pwd: string }
+  | { type: "bell" }
+  | {
+      type: "prompt";
+      kind: "promptStart" | "inputStart" | "outputStart" | "commandEnd";
+      command: string;
+      exitCode: number | null;
+    }
+  /** シェルが終わった。この端末の最後の出来事 */
+  | { type: "exit"; code: number | null };
+
 interface NiwaServerHost {
   /** 接続`conn`の制御チャネルへJSONの文字列を送る */
   send(conn: number, text: string): void;
@@ -8,6 +36,17 @@ interface NiwaServerHost {
   /** `ms`ミリ秒後に`__niwaServer.timer(id)`を呼ばせる。同じidは置き換える */
   setTimer(id: number, ms: number): void;
   clearTimer(id: number): void;
+  /**
+   * シェルを起動する。`options`は`SpawnTerminalOptions`のJSON。結果は`__niwaServer.terminal(id, …)`へ
+   * `spawned`か`spawnFailed`で届く
+   */
+  spawnTerminal(id: string, options: string): void;
+  /** シェルを止める。止まったら`exit`が届く */
+  killTerminal(id: string): void;
+  resizeTerminal(id: string, cols: number, rows: number): void;
+  /** 接続`conn`のチャネル`channel`へ、端末のスナップショットとそれ以降の出力を流す */
+  attachTerminal(conn: number, id: string, channel: number): void;
+  detachTerminal(conn: number, channel: number): void;
   log(level: "log" | "error", message: string): void;
 }
 
@@ -17,6 +56,8 @@ interface NiwaServerEntry {
   message(conn: number, text: string): void;
   disconnected(conn: number): void;
   timer(id: number): void;
+  /** 端末の出来事。`text`は`TerminalEvent`のJSON */
+  terminal(id: string, text: string): void;
 }
 
 declare const __host: NiwaServerHost;
