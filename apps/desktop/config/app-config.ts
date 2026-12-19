@@ -17,7 +17,28 @@ import {
   type ResolvedConfig,
   resolveConfig,
 } from "../../../packages/core/config-resolve";
+import {
+  type ComponentKind,
+  componentValuesOf,
+  GUI_COMPONENT_VALUES,
+  type RemoteCall,
+  remoteComponentEvaluator,
+  type RemoteHandles,
+  remoteHandlesOf,
+} from "../../../packages/core/config-remote";
 import { buildConfigSummary, type ConfigSummary } from "../../../packages/core/config-summary";
+import {
+  type ComponentEvaluator,
+  createStatusBar,
+  type CreateStatusBarOptions,
+  resolvedStatusBarConfigOf,
+  type StatusBarHandle,
+} from "../../../packages/core/status-bar";
+import {
+  createSidebarToolbar,
+  resolvedSidebarToolbarConfigOf,
+  type SidebarToolbarHandle,
+} from "../../../packages/core/sidebar-toolbar";
 import { type CreateNiwaApiDeps, isNiwa } from "../../../packages/core/niwa-api";
 import type { HostPlatform } from "../../../packages/core/host-platform";
 import type { NiwaUiHost } from "../../../packages/core/niwa-ui";
@@ -63,6 +84,11 @@ export interface AppConfigOptions {
   openCommandTemplate?: (templateId: string) => void;
   /** `niwa.ui`のダイアログ・トーストを出す実体 */
   ui?: NiwaUiHost;
+  /**
+   * サーバーへの呼び出し。あれば設定の関数（キー割り当て・ホバーボタン・ステータスバー等）はサーバーの設定VMで
+   * 動かし、この設定VMは関数を除いた定義を描くのに使う（packages/core/config-remote.ts）
+   */
+  server?: RemoteCall | null;
 }
 
 export interface AppConfig {
@@ -79,6 +105,15 @@ export interface AppConfig {
   watch(): () => void;
   /** 設定ファイルを今すぐ読み直す（見張りを始める前は何もしない） */
   reload(): void;
+  /** ステータスバーの評価器。サーバーへ繋いでいればサーバーが評価する */
+  createStatusBar(next: ResolvedConfig, opts: CreateStatusBarOptions): StatusBarHandle;
+  /** サイドバーのツールバーの評価器。サーバーへ繋いでいればサーバーが評価する */
+  createSidebarToolbar(
+    next: ResolvedConfig,
+    opts: Omit<CreateStatusBarOptions, "hidden">,
+  ): SidebarToolbarHandle;
+  /** サーバーから回ってくる、部品の評価した値（`gui.component.values`）の受け口 */
+  serverHandlers: Record<string, (params: unknown) => Promise<unknown>>;
 }
 
 export function createAppConfig(options: AppConfigOptions): AppConfig {
@@ -97,6 +132,46 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
     },
   };
   const rememberedValues = options.rememberedValues ?? createMemoryRememberedValuesStore();
+  const server = options.server ?? null;
+  // 帯を張るホバーボタンの答えがサーバーから届いた回数。描画が読み、届いたら引き直させる
+  const hoverAnswers = signal(0);
+  const remoteHandles = (local: ResolvedConfig, call: RemoteCall): RemoteHandles => {
+    const handles = remoteHandlesOf(local, call, {
+      onHoverButtonsAnswered: () => hoverAnswers.update((n) => n + 1),
+      log: (message) => console.error(`[config] ${message}`),
+    });
+    const hover = handles.hoverButtonsHandle;
+    return {
+      ...handles,
+      hoverButtonsHandle: {
+        ...hover,
+        activeIdsByTab: (contexts) => {
+          hoverAnswers();
+          return hover.activeIdsByTab(contexts);
+        },
+      },
+    };
+  };
+  /** サーバーで評価する部品の、値を受け取る先（最後に作った評価器のもの） */
+  const componentSenders: Partial<Record<ComponentKind, CreateStatusBarOptions["send"]>> = {};
+  function remoteEvaluator(
+    call: RemoteCall,
+    kind: ComponentKind,
+    components: readonly { id: string }[],
+    opts: Omit<CreateStatusBarOptions, "hidden"> & { hidden?: boolean },
+  ): ComponentEvaluator {
+    componentSenders[kind] = opts.send;
+    return remoteComponentEvaluator(
+      call,
+      {
+        kind,
+        itemIds: components.map((c) => c.id),
+        homeDirOf: opts.homeDirOf,
+        hidden: opts.hidden ?? false,
+      },
+      (message) => console.error(`[${kind}] ${message}`),
+    );
+  }
   const notify =
     options.sendNotification ??
     ((n: NiwaNotifyOptions) => console.log(`[notify] ${n.title ?? ""}: ${n.body ?? ""}`));
@@ -112,7 +187,7 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
   let lastConfig: unknown = null;
 
   function resolve(config: unknown): ResolvedConfig {
-    return resolveConfig(config as Parameters<typeof resolveConfig>[0], null, {
+    const local = resolveConfig(config as Parameters<typeof resolveConfig>[0], null, {
       host,
       detectedShellProfiles: detected,
       niwaApi: {
@@ -137,6 +212,7 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
       rememberedValues,
       openCommandTemplate: (id) => options.openCommandTemplate?.(id),
     });
+    return server === null ? local : { ...local, ...remoteHandles(local, server) };
   }
 
   const resolved = signal<ResolvedConfig>(resolve(null));
@@ -265,5 +341,29 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
       };
     },
     reload: () => reloadNow(),
+    createStatusBar(next, opts) {
+      if (server === null) return createStatusBar(next.statusBar, next.niwa, opts);
+      const definition = next.statusBar;
+      return {
+        ...remoteEvaluator(server, "statusBar", definition.components, opts),
+        resolved: () => resolvedStatusBarConfigOf(definition),
+      };
+    },
+    createSidebarToolbar(next, opts) {
+      if (server === null) return createSidebarToolbar(next.sidebarToolbar, next.niwa, opts);
+      const definition = next.sidebarToolbar;
+      return {
+        ...remoteEvaluator(server, "sidebarToolbar", definition.components, opts),
+        resolved: () => resolvedSidebarToolbarConfigOf(definition),
+      };
+    },
+    serverHandlers: {
+      [GUI_COMPONENT_VALUES]: async (params) => {
+        const received = componentValuesOf(params);
+        if (received === null) throw new Error(`${GUI_COMPONENT_VALUES}: malformed params`);
+        componentSenders[received.kind]?.(received.windowId, received.values);
+        return null;
+      },
+    },
   };
 }

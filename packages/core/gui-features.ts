@@ -20,7 +20,6 @@ export type GuiFeatures = Pick<
   | "listKeybindings"
   | "getConfigSummary"
   | "setSidebarView"
-  | "listHoverButtons"
   | "revealHoverButton"
   | "statusBarOps"
 >;
@@ -41,7 +40,6 @@ export const GUI_METHODS = {
   keybindings: "gui.keybindings",
   configSummary: "gui.configSummary",
   sidebarView: "gui.sidebarView",
-  hoverButtons: "gui.hoverButtons",
   revealHoverButton: "gui.revealHoverButton",
   statusBarRefresh: "gui.statusBar.refresh",
   statusBarToggle: "gui.statusBar.toggle",
@@ -77,7 +75,6 @@ export function remoteGuiFeatures(call: GuiCall): GuiFeatures {
     listKeybindings: () => ask(GUI_METHODS.keybindings),
     getConfigSummary: () => ask(GUI_METHODS.configSummary),
     setSidebarView: (viewId, windowId) => ask(GUI_METHODS.sidebarView, { viewId, windowId }),
-    listHoverButtons: (tabId) => ask(GUI_METHODS.hoverButtons, { tabId }),
     revealHoverButton: (tabId, position) => ask(GUI_METHODS.revealHoverButton, { tabId, position }),
     statusBarOps: {
       refresh: (itemId) => ask(GUI_METHODS.statusBarRefresh, { itemId: itemId ?? null }),
@@ -129,7 +126,6 @@ export function guiFeatureHandlers(
       await features.setSidebarView(p["viewId"] as string, p["windowId"] as WindowId | null);
       return null;
     },
-    [GUI_METHODS.hoverButtons]: async (params) => features.listHoverButtons(tabIdOf(params)),
     [GUI_METHODS.revealHoverButton]: async (params) => {
       await features.revealHoverButton(
         tabIdOf(params),

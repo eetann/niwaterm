@@ -40,7 +40,6 @@ function recordingFeatures() {
       sections: [],
     }),
     setSidebarView: record("sidebar", undefined),
-    listHoverButtons: async (...args) => record("hoverButtons", [])(...args),
     revealHoverButton: record("reveal", undefined),
     statusBarOps: {
       refresh: record("refresh", { ok: true as const }),
@@ -82,7 +81,6 @@ describe("remoteGuiFeatures", () => {
     expect((await remote.listKeybindings()).repeatTimeoutMs).toBe(500);
     expect((await remote.getConfigSummary()).configFile).toBe("c");
     await remote.setSidebarView("notes", null);
-    expect(await remote.listHoverButtons("tab-1")).toEqual([]);
     await remote.revealHoverButton("tab-1", null);
     expect(await remote.statusBarOps.refresh(undefined)).toEqual({ ok: true });
     expect(await remote.statusBarOps.refresh("git")).toEqual({ ok: true });
@@ -103,7 +101,6 @@ describe("remoteGuiFeatures", () => {
       ["keybindings"],
       ["summary"],
       ["sidebar", "notes", null],
-      ["hoverButtons", "tab-1"],
       ["reveal", "tab-1", null],
       ["refresh", undefined],
       ["refresh", "git"],

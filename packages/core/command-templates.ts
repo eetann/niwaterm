@@ -65,8 +65,16 @@ export interface CommandTemplatesHandle {
   prepare(id: string, ctx: CommandTemplateContext): Promise<PreparedCommandTemplate | null>;
   /**
    * モーダルで送られた値からコマンドを組み立てる。空の欄があれば組み立てない。
-   * 組み立てられたらrememberLastValuesのテンプレートは値を覚える
+   * 組み立てられたらrememberLastValuesのテンプレートは値を覚える。サーバーへ頼むときは答えを待つ
    */
+  submit(
+    id: string,
+    values: Record<string, string>,
+  ): CommandTemplateSubmitResult | Promise<CommandTemplateSubmitResult>;
+}
+
+/** 手元の設定VMで組み立てるもの。答えをすぐ返す */
+export interface LocalCommandTemplatesHandle extends CommandTemplatesHandle {
   submit(id: string, values: Record<string, string>): CommandTemplateSubmitResult;
 }
 
@@ -191,7 +199,7 @@ export function createCommandTemplates(
   defs: CommandTemplateDef[],
   niwa: Niwa,
   store: RememberedValuesStore,
-): CommandTemplatesHandle {
+): LocalCommandTemplatesHandle {
   const byId = new Map(defs.map((def) => [def.id, def]));
 
   return {

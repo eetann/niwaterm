@@ -13,7 +13,6 @@ import type {
 } from "@niwaterm/config";
 import { cleanup, computed, effect, signal, Text, untracked, View } from "nsh";
 import {
-  createSidebarToolbar,
   resolvedSidebarToolbarConfigOf,
   type SidebarToolbarHandle,
 } from "../../../packages/core/sidebar-toolbar";
@@ -53,7 +52,7 @@ export function useSidebarToolbar(
 
   effect(() => {
     const next = config.resolved();
-    const created = createSidebarToolbar(next.sidebarToolbar, next.niwa, {
+    const created = config.createSidebarToolbar(next, {
       send: (_windowId, v) => values.set(v),
       homeDirOf,
     });

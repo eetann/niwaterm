@@ -6,10 +6,12 @@ import type { ShellProfile } from "@niwaterm/config";
 import { type GuiCall, remoteGuiFeatures } from "../../../packages/core/gui-features";
 import {
   createIpcHandler,
+  type HoverButtonListEntry,
   type IpcHandler,
   type IpcRequest,
   type IpcResponse,
 } from "../../../packages/core/ipc-handler";
+import type { TabId } from "../../../packages/core/tile-layout";
 import type { LayoutSource } from "../../../packages/core/layout-presets";
 import type { WindowOps } from "../../../packages/core/window-manager";
 import type { WindowManager } from "./model";
@@ -24,6 +26,8 @@ export interface ServerIpcOptions {
   gui: GuiCall;
   getShellProfiles(): ShellProfile[];
   getLayoutSource(): LayoutSource;
+  /** `niwa tab hover list`。ホバーボタンの関数はサーバーの設定VMで動く */
+  listHoverButtons(tabId: TabId): Promise<HoverButtonListEntry[]>;
 }
 
 function stringRecord(value: unknown, name: string): Record<string, string> {
@@ -87,6 +91,7 @@ export function createServerIpc(options: ServerIpcOptions): {
     captureScreenshot: null,
     getShellProfiles: options.getShellProfiles,
     getLayoutSource: options.getLayoutSource,
+    listHoverButtons: options.listHoverButtons,
     windowOps,
   });
   return {

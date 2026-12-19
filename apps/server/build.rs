@@ -5,7 +5,13 @@ use std::{env, path::PathBuf, process::Command};
 fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let out = PathBuf::from(env::var("OUT_DIR").unwrap()).join("server.js");
-    for dir in ["js", "../../packages/protocol/src"] {
+    // main.tsが読み込む先（モデル・設定の解決・プロトコル）も変わればまとめ直す
+    for dir in [
+        "js",
+        "../../packages/protocol/src",
+        "../../packages/core",
+        "../../packages/config/src",
+    ] {
         println!("cargo:rerun-if-changed={}", manifest.join(dir).display());
     }
 

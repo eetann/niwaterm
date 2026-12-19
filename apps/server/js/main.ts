@@ -4,6 +4,9 @@
 import { timers } from "./globals";
 
 import type { NiwatermConfig } from "@niwaterm/config";
+import { listHoverButtons } from "../../../packages/core/hover-buttons";
+import { createTextRememberedValuesStore } from "../../../packages/core/command-templates";
+import { createServerConfig } from "../../../packages/core/config-remote";
 import { remoteGuiNiwa } from "../../../packages/core/gui-niwa";
 import { createShellRunner, detectShellProfiles } from "../../../packages/core/process-run";
 import { createLayoutSource, type ProjectConfigHost } from "../../../packages/core/project-config";
@@ -18,6 +21,9 @@ import { createProcesses } from "./processes";
 import { createRpc, type Handler } from "../../../packages/protocol/src/rpc";
 import { createServerSessions } from "./session";
 import { createTerminals } from "./terminals";
+
+/** コマンドテンプレートの前回入力値の保存先（状態ディレクトリ。GUIだけのときと同じ名前） */
+const REMEMBERED_VALUES_FILE = "command-template-values.json";
 
 const options = JSON.parse(__host.options) as ServerOptions;
 const terminals = createTerminals(__host);
@@ -70,8 +76,23 @@ const niwa = createServerNiwa({
   runShell,
   gui: guiNiwa,
   fileExists: (path) => __host.fileExists(path),
+  rememberedValues:
+    options.stateDir === null
+      ? undefined
+      : createTextRememberedValuesStore({
+          read: () => __host.readStateFile(REMEMBERED_VALUES_FILE) ?? null,
+          write: (text) => __host.writeStateFile(REMEMBERED_VALUES_FILE, text),
+          log: (message) => __host.log("error", `[commandTemplates] ${message}`),
+        }),
   reload: () => config.reload(),
   log: __host.log,
+});
+
+// 設定の関数（キー割り当て・ホバーボタン・ステータスバー等）を、GUIから頼まれてこのサーバーの設定VMで動かす
+const serverConfig = createServerConfig({
+  resolved: () => niwa.resolved(),
+  gui: gui.call,
+  log: (message) => __host.log("error", `[config] ${message}`),
 });
 
 const config = loadServerConfig(
@@ -83,6 +104,7 @@ const config = loadServerConfig(
     niwa: niwa.vmHost,
     onLoad(loaded) {
       model.setConfig(niwa.apply(loaded as NiwatermConfig | null));
+      serverConfig.rebuild();
     },
   },
   watchUserConfig,
@@ -91,7 +113,10 @@ const config = loadServerConfig(
 // Windowsで見つけたPowerShell・WSLのディストロを、設定のshell.profilesと合わせて並べる
 if (options.platform === "win32") {
   void detectShellProfiles(processes.run, (message) => __host.log("log", message)).then(
-    (profiles) => model.setConfig(niwa.setDetectedShellProfiles(profiles)),
+    (profiles) => {
+      model.setConfig(niwa.setDetectedShellProfiles(profiles));
+      serverConfig.rebuild();
+    },
   );
 }
 
@@ -102,6 +127,7 @@ const ipc = createServerIpc({
   gui: gui.call,
   getShellProfiles: () => niwa.resolved().shellProfiles,
   getLayoutSource: () => createLayoutSource(niwa.resolved().layouts, projectConfigHost),
+  listHoverButtons: (tabId) => listHoverButtons(niwa.resolved(), model.manager, tabId),
 });
 
 const handlers: Record<string, Handler> = {
@@ -110,6 +136,7 @@ const handlers: Record<string, Handler> = {
   ...gui.handlers,
   ...ipc.handlers,
   ...guiNiwa.handlers,
+  ...serverConfig.handlers,
   "config.status": () => config.status(),
   "model.snapshot": () => model.snapshot(),
   "model.call": (params) => model.call(params),

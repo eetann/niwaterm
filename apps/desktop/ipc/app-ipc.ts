@@ -7,8 +7,8 @@ import type { GuiFeatures } from "../../../packages/core/gui-features";
 import { createIpcHandler, type IpcHandler } from "../../../packages/core/ipc-handler";
 import type { WindowOps } from "../../../packages/core/window-manager";
 import type { WorkspaceManager } from "../../../packages/core/workspace-manager";
+import { listHoverButtons } from "../../../packages/core/hover-buttons";
 import { buildKeybindList } from "../../../packages/core/keybind-list";
-import { hoverButtonContextOf, type TabContextSource } from "../../../packages/core/tab-context";
 import { revealedHover } from "../ui/hover-buttons";
 import type { StatusBarOps } from "../../../packages/core/ipc-handler";
 import type { AppConfig } from "../config/app-config";
@@ -18,8 +18,6 @@ import { createLayoutSource } from "../config/project-config";
 import { createNshBrowserBridge } from "../browser/browser-bridge";
 
 export interface GuiFeaturesOptions {
-  /** ホバーボタンの対象のタブを引くモデル */
-  model: TabContextSource;
   config: AppConfig;
   statusBarOps: StatusBarOps;
   sidebar: SidebarState;
@@ -30,7 +28,7 @@ export interface GuiFeaturesOptions {
 }
 
 export function createGuiFeatures(options: GuiFeaturesOptions): GuiFeatures {
-  const { model, config } = options;
+  const { config } = options;
   return {
     getCustomViews: () => config.resolved().customViews,
     activateWindow: (windowId) => options.activateWindow(windowId),
@@ -42,21 +40,6 @@ export function createGuiFeatures(options: GuiFeaturesOptions): GuiFeatures {
     listKeybindings: () => buildKeybindList(config.resolved().keybindings),
     getConfigSummary: () => config.summary(),
     setSidebarView: (viewId) => options.sidebar.show(viewId),
-    listHoverButtons: async (tabId) => {
-      const { hoverButtons, hoverButtonsHandle } = config.resolved();
-      const ctx = hoverButtonContextOf(model, tabId);
-      const activeIds = new Set(hoverButtonsHandle.activeIdsByTab([ctx])[tabId] ?? []);
-      const entries = [];
-      for (const button of hoverButtons) {
-        if (!activeIds.has(button.id)) continue;
-        entries.push({
-          id: button.id,
-          position: button.position,
-          items: await hoverButtonsHandle.build(ctx, button.id),
-        });
-      }
-      return entries;
-    },
     revealHoverButton: (tabId, position) =>
       revealedHover.set(position === null ? null : { tabId, position }),
     statusBarOps: options.statusBarOps,
@@ -91,6 +74,7 @@ export function createAppIpcHandler(options: AppIpcOptions): IpcHandler {
     captureScreenshot: null,
     getShellProfiles: () => config.resolved().shellProfiles,
     getLayoutSource: () => createLayoutSource(config.resolved().layouts),
+    listHoverButtons: (tabId) => listHoverButtons(config.resolved(), workspaceManager, tabId),
     windowOps,
   });
 }

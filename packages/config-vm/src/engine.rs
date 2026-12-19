@@ -355,6 +355,7 @@ impl Engine {
         let vm = self.new_vm(&files)?;
         self.shared.begin(self.limits.load);
         let result = vm.ctx.with(|ctx| -> Result<Json, String> {
+            anchor_stack(&ctx);
             let promise = caught(&ctx, Module::import(&ctx, module_name(entry)))?;
             let namespace = match settle_promise(&ctx, &promise) {
                 Settled::Done(v) => v,
@@ -396,6 +397,7 @@ impl Engine {
         self.shared.begin(self.limits.call);
         let next_task = self.next_task + 1;
         let (outcome, pending) = vm.ctx.with(|ctx| {
+            anchor_stack(&ctx);
             let Some(f) = vm.functions.get(&ctx, id) else {
                 return (
                     Outcome::Failed("この関数は古い設定のもので、もう呼べません".to_owned()),
@@ -480,9 +482,20 @@ impl Engine {
     }
 }
 
+/// 設定VMへ入るたびに、スタックの上限をこの位置から数え直す。QuickJSは上限を実行時を作った位置から数え、
+/// rquickjsは（`parallel`を使わない限り）入るたびに数え直さない。アプリ側のJSの深い所から呼ばれると
+/// （サーバーの`ipc.request`を経た呼び出しなど）、入った時点で既に上限を越えて`Maximum call stack size exceeded`になる
+fn anchor_stack(ctx: &Ctx<'_>) {
+    // SAFETY: ctxは生きている設定VMの文脈で、その実行時を同じスレッドで使っている間に呼ぶ
+    unsafe {
+        rquickjs::qjs::JS_UpdateStackTop(rquickjs::qjs::JS_GetRuntime(ctx.as_raw().as_ptr()));
+    }
+}
+
 /// `vm`の中で問い合わせ`request`を決着させ、続きを進めて、決着した呼び出しを返す
 fn settle_in(vm: &Vm, request: u64, result: &Result<Json, String>) -> Vec<(u64, Outcome)> {
     vm.ctx.with(|ctx| {
+        anchor_stack(&ctx);
         let settle: rquickjs::Result<Function> = ctx.globals().get("__settle");
         if let Ok(settle) = settle {
             let (ok, value) = match result {

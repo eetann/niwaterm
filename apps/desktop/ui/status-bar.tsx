@@ -11,11 +11,7 @@ import type {
 } from "@niwaterm/config";
 import { cleanup, computed, effect, signal, Text, untracked, View } from "nsh";
 import type { StatusBarOps } from "../../../packages/core/ipc-handler";
-import {
-  createStatusBar,
-  resolvedStatusBarConfigOf,
-  type StatusBarHandle,
-} from "../../../packages/core/status-bar";
+import { resolvedStatusBarConfigOf, type StatusBarHandle } from "../../../packages/core/status-bar";
 import { statusBarContextOf } from "../../../packages/core/tab-context";
 import type { AppConfig } from "../config/app-config";
 import type { AppState } from "../layout/app-state";
@@ -67,7 +63,7 @@ export function useStatusBar(
   // 設定を読み直したら作り直す
   effect(() => {
     const next = config.resolved();
-    const created = createStatusBar(next.statusBar, next.niwa, {
+    const created = config.createStatusBar(next, {
       send: (_windowId, v) => values.set(v),
       homeDirOf,
       hidden: untracked(hidden),

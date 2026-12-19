@@ -345,6 +345,7 @@ function App(props: { remote: RemoteModelConnection | null }) {
   }
   const appConfig = createAppConfig({
     manager: app.local,
+    server: props.remote?.client.call ?? null,
     sendNotification: (n) => notifier.send(n),
     platform: hostPlatform(),
     configDir: AppInfo.configDir(),
@@ -385,7 +386,6 @@ function App(props: { remote: RemoteModelConnection | null }) {
   const refocusRequest = signal(0);
   const refocusTerminal = () => refocusRequest.set(untracked(refocusRequest) + 1);
   const guiFeatures = createGuiFeatures({
-    model: app.manager,
     config: appConfig,
     statusBarOps: statusBar.ops,
     sidebar,
@@ -396,6 +396,7 @@ function App(props: { remote: RemoteModelConnection | null }) {
   if (props.remote !== null) {
     const remote = props.remote;
     serveGui(remote, {
+      ...appConfig.serverHandlers,
       ...guiFeatureHandlers(guiFeatures),
       ...guiNiwaHandlers(
         {

@@ -367,19 +367,27 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
     const current = templateDialog();
     const handle = options.config?.resolved().commandTemplates;
     if (!current || !handle) return;
-    const result = handle.submit(current.id, values);
-    if (!result.ok) {
-      console.error(`[commandTemplates] ${current.id}: ${result.error}`);
-      return;
-    }
-    closeTemplate();
-    if (action === "copy") {
-      copyToClipboard(result.text);
-      return;
-    }
-    if (current.tabId === null) return;
-    app.manager.handlePaste(current.tabId, result.text);
-    if (action === "run") app.manager.handleInput(current.tabId, "\r");
+    Promise.resolve(handle.submit(current.id, values)).then(
+      (result) => {
+        if (!result.ok) {
+          console.error(`[commandTemplates] ${current.id}: ${result.error}`);
+          return;
+        }
+        // 答えを待つ間に閉じた・別のテンプレートを開いたなら、送らない
+        if (templateDialog() !== current) return;
+        closeTemplate();
+        if (action === "copy") {
+          copyToClipboard(result.text);
+          return;
+        }
+        if (current.tabId === null) return;
+        app.manager.handlePaste(current.tabId, result.text);
+        if (action === "run") app.manager.handleInput(current.tabId, "\r");
+      },
+      (err: unknown) => {
+        console.error(`[commandTemplates] ${current.id}を組み立てられませんでした: ${String(err)}`);
+      },
+    );
   };
 
   const open = (request: UiRequest) => {

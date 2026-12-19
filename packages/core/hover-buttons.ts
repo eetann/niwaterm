@@ -17,7 +17,10 @@ import type {
   ResolvedHoverButtonHandle,
   UiContent,
 } from "@niwaterm/config";
+import type { HoverButtonListEntry } from "./ipc-handler";
 import { contentOf } from "./status-bar";
+import { hoverButtonContextOf, type TabContextSource } from "./tab-context";
+import type { TabId } from "./tile-layout";
 
 /** 関数を含む解決済みの1エントリ。webviewへ渡せない部分をbun側に残すための型 */
 export interface HoverButtonGroup {
@@ -196,4 +199,24 @@ export function createHoverButtons(groups: HoverButtonGroup[], niwa: Niwa): Hove
       }
     },
   };
+}
+
+/** `niwa tab hover list`の答え。タブ`tabId`で今帯を張るボタンと、その項目を並べる */
+export async function listHoverButtons(
+  config: { hoverButtons: ResolvedHoverButtonConfig[]; hoverButtonsHandle: HoverButtonsHandle },
+  source: TabContextSource,
+  tabId: TabId,
+): Promise<HoverButtonListEntry[]> {
+  const ctx = hoverButtonContextOf(source, tabId);
+  const activeIds = new Set(config.hoverButtonsHandle.activeIdsByTab([ctx])[tabId] ?? []);
+  const entries: HoverButtonListEntry[] = [];
+  for (const button of config.hoverButtons) {
+    if (!activeIds.has(button.id)) continue;
+    entries.push({
+      id: button.id,
+      position: button.position,
+      items: await config.hoverButtonsHandle.build(ctx, button.id),
+    });
+  }
+  return entries;
 }

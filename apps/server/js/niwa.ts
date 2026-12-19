@@ -4,7 +4,10 @@
 // 設定を読み直すたびに`niwa`を作り直すので、設定VMへは呼ばれた時点の`niwa`を渡す。
 
 import type { NiwatermConfig, ShellProfile } from "@niwaterm/config";
-import { createMemoryRememberedValuesStore } from "../../../packages/core/command-templates";
+import {
+  createMemoryRememberedValuesStore,
+  type RememberedValuesStore,
+} from "../../../packages/core/command-templates";
 import { type ResolvedConfig, resolveConfig } from "../../../packages/core/config-resolve";
 import type { RemoteGuiNiwa } from "../../../packages/core/gui-niwa";
 import type { HostPlatform } from "../../../packages/core/host-platform";
@@ -20,6 +23,8 @@ export interface ServerNiwaOptions {
   manager: WindowManager;
   runShell: CreateNiwaApiDeps["runShell"];
   gui: RemoteGuiNiwa;
+  /** コマンドテンプレートの前回入力値の覚え先。省略するとサーバーが動いている間だけ覚える */
+  rememberedValues?: RememberedValuesStore;
   fileExists(path: string): boolean;
   /** 設定ファイルを読み直す */
   reload(): void;
@@ -46,8 +51,7 @@ function dirname(path: string): string {
 
 export function createServerNiwa(options: ServerNiwaOptions): ServerNiwa {
   const configDir = options.configEntry === null ? null : dirname(options.configEntry);
-  // 前回入力値は覚えておく先がまだ無いので、サーバーが動いている間だけ覚える
-  const rememberedValues = createMemoryRememberedValuesStore();
+  const rememberedValues = options.rememberedValues ?? createMemoryRememberedValuesStore();
   let detected: ShellProfile[] = [];
   let lastConfig: NiwatermConfig | null = null;
 
