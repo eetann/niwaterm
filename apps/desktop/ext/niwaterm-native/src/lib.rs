@@ -5,7 +5,7 @@ mod config_types;
 mod config_vm;
 mod custom_view_server;
 mod foreground;
-mod ipc_server;
+mod http;
 mod keyboard_layout;
 mod paths;
 mod server_conn;
@@ -25,7 +25,6 @@ fn native(registry: &mut Registry) {
         .register::<terminal_pane::TerminalPane>()
         .class::<config_vm::ConfigVm>()
         .class::<config_vm::ConfigWatcher>()
-        .class::<ipc_server::IpcServer>()
         .class::<server_conn::ServerConnection>()
         .class::<session::TermSession>()
         .class::<shell_run::ShellRun>()
@@ -43,7 +42,7 @@ impl AppInfo {
         paths::APP_VARIANT.to_owned()
     }
 
-    /// IPCソケット・ui-state.jsonなどの置き場所。
+    /// サーバーのソケット・ui-state.jsonなどの置き場所。
     pub fn state_dir() -> String {
         paths::with_process_env(|env| paths::state_dir(env, paths::APP_VARIANT))
             .to_string_lossy()
@@ -55,15 +54,6 @@ impl AppInfo {
         paths::with_process_env(paths::config_dir)
             .to_string_lossy()
             .into_owned()
-    }
-
-    /// CLIが接続するIPCソケットのパス。
-    pub fn socket_path() -> String {
-        paths::with_process_env(|env| {
-            paths::socket_path(&paths::state_dir(env, paths::APP_VARIANT))
-        })
-        .to_string_lossy()
-        .into_owned()
     }
 
     /// 環境変数`NIWATERM_SERVER_SOCKET`で指定された、繋ぐサーバーのソケット。指定が無ければnull。
@@ -92,25 +82,11 @@ impl AppInfo {
                 paths::config_dir(env),
             )
         });
-        let cli_env = ipc_server::cli_connection_env()
-            .into_iter()
-            .map(|(key, value)| {
-                // サーバーはこのGUIより長く残ることがあり、ブリッジのポートは起動のたびに変わる。
-                // 空にしておけば、CLIは今のポートをポートファイルから読む
-                let value = if key == "NIWATERM_BRIDGE_PORT" {
-                    String::new()
-                } else {
-                    value
-                };
-                (key, value)
-            })
-            .collect();
         server_launch::launch(&server_launch::LaunchOptions {
             socket: std::path::Path::new(&socket),
             state_dir: &state_dir,
             config: &config_dir.join("niwaterm.config.ts"),
             app_variant: paths::APP_VARIANT,
-            cli_env,
         })
     }
 

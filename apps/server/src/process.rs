@@ -10,9 +10,14 @@ use niwaterm_term::pty;
 use serde_json::{Value, json};
 
 /// `options`（`{ argv, cwd?, env? }`のJSON）で起動し、終わったら結果のJSON
-/// （`{ exitCode, stdout, stderr }`か`{ error }`）を`done`へ渡す。`done`は別のスレッドから呼ばれる
-pub fn spawn(options: &str, done: impl FnOnce(String) + Send + 'static) {
-    let child = match start(options) {
+/// （`{ exitCode, stdout, stderr }`か`{ error }`）を`done`へ渡す。`done`は別のスレッドから呼ばれる。
+/// `base_env`は`options`の`env`より先に足す（同じ名前なら`options`が勝つ）
+pub fn spawn(
+    options: &str,
+    base_env: &[(String, String)],
+    done: impl FnOnce(String) + Send + 'static,
+) {
+    let child = match start(options, base_env) {
         Ok(child) => child,
         Err(error) => {
             done(json!({ "error": error }).to_string());
@@ -37,7 +42,7 @@ pub fn spawn(options: &str, done: impl FnOnce(String) + Send + 'static) {
     }
 }
 
-fn start(options: &str) -> Result<std::process::Child, String> {
+fn start(options: &str, base_env: &[(String, String)]) -> Result<std::process::Child, String> {
     let options: Value =
         serde_json::from_str(options).map_err(|e| format!("bad process options: {e}"))?;
     let argv: Vec<String> = options["argv"]
@@ -51,11 +56,16 @@ fn start(options: &str) -> Result<std::process::Child, String> {
     let Some((program, args)) = argv.split_first() else {
         return Err("argv must not be empty".into());
     };
-    let extra: Vec<(String, String)> = options["env"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
+    let extra: Vec<(String, String)> = base_env
+        .iter()
+        .cloned()
+        .chain(
+            options["env"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned()))),
+        )
         .collect();
     let cwd = options["cwd"]
         .as_str()
@@ -97,7 +107,7 @@ mod tests {
 
     fn run(options: Value) -> Value {
         let (tx, rx) = mpsc::channel();
-        spawn(&options.to_string(), move |result| {
+        spawn(&options.to_string(), &[], move |result| {
             let _ = tx.send(result);
         });
         let text = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();

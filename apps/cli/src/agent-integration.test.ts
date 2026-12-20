@@ -7,6 +7,7 @@ import { agentState, agentTranscript } from "./agent-hook";
 import { mergeAgentHooks, setupAgent } from "./agent-setup";
 import codexHooks from "../../../contrib/agent-integration/codex-cli/hooks.json";
 import claudeHooks from "../../../contrib/agent-integration/claude-code/hooks.json";
+import { serveServerStub } from "./server-stub";
 
 const entry = join(import.meta.dir, "index.ts");
 
@@ -53,7 +54,7 @@ async function startIpcStub(
     },
   };
   if (isWsl()) {
-    const server = Bun.serve({ port: 0, hostname: "127.0.0.1", ...handler });
+    const server = serveServerStub({ port: 0, hostname: "127.0.0.1", ...handler });
     return {
       env: { NIWATERM_BRIDGE_PORT: String(server.port), NIWATERM_APP_VARIANT: "niwaterm-test" },
       stop: async () => {
@@ -62,8 +63,8 @@ async function startIpcStub(
     };
   }
   const dir = await mkdtemp(join(tmpdir(), "niwaterm-agent-ipc-test-"));
-  const socketPath = join(dir, "niwaterm.sock");
-  const server = Bun.serve({ unix: socketPath, ...handler });
+  const socketPath = join(dir, "server.sock");
+  const server = serveServerStub({ unix: socketPath, ...handler });
   return {
     env: { NIWATERM_SOCKET: socketPath },
     stop: async () => {

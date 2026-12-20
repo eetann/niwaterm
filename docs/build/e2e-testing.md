@@ -42,9 +42,9 @@ $env:NIWA_E2E_WSL_DISTRO = "NixOS"; bun e2e/run.ts windows
 
 テストファイルごとに`niwa-e2e-*`という一時ディレクトリを作り、アプリを次の環境変数付きで起動する。
 
-- `NIWATERM_STATE_DIR` — IPCソケット・`workspaces.json`・ウィンドウ位置などの置き場所。既定ではアプリ名（`APP_VARIANT`）別の固定パスなので、同じwipを2つ立ち上げると奪い合う
+- `NIWATERM_STATE_DIR` — サーバーのソケット（`server.sock`）・`workspaces.json`・ウィンドウ位置などの置き場所。既定ではアプリ名（`APP_VARIANT`）別の固定パスなので、同じwipを2つ立ち上げると奪い合う
 - `NIWATERM_CONFIG_DIR` — 設定ディレクトリ。ハーネスが`niwaterm.config.ts`を書く
-- CLI側は`NIWATERM_SOCKET`で上のソケットを指す。起動元から`NIWATERM_*`は引き継がない（niwatermのタブ内から流しても、常用中のインスタンスへ繋がらないように）
+- CLI側は`NIWATERM_SOCKET`で上のサーバーのソケットを指す（GUIを通さずサーバーへ直接繋ぐ）。サーバーは`ping`にGUIより先に答えるので、起動待ちはGUIにしか答えられない`keybind list`が通るまで待つ。起動元から`NIWATERM_*`は引き継がない（niwatermのタブ内から流しても、常用中のインスタンスへ繋がらないように）
 
 開発用ホスト（`nsh run`）ではなくパッケージを起動するのは、テストごとに起動し直すアプリを、手元で動かしている開発サーバーとぶつけないため。止めるときは起動したPIDから子孫ごと止める。プロセス名や実行パスで探すと、同じパッケージで動いている手元のwipまで巻き込む。
 

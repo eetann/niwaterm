@@ -19,7 +19,7 @@ impl Env<'_> {
     }
 }
 
-/// IPCソケット・サーバーのソケット・workspaces.jsonなどの置き場所（workspaces.jsonはサーバーが書く）。NIWATERM_STATE_DIRはE2Eテストが起動ごとに
+/// サーバーのソケット・workspaces.jsonなどの置き場所（workspaces.jsonはサーバーが書く）。NIWATERM_STATE_DIRはE2Eテストが起動ごとに
 /// 使い捨てのディレクトリへ隔離するための口
 pub fn state_dir(env: &Env, variant: &str) -> PathBuf {
     if let Some(dir) = env.non_empty("NIWATERM_STATE_DIR") {
@@ -46,10 +46,6 @@ pub fn config_dir(env: &Env) -> PathBuf {
         return absolute(&dir);
     }
     env.home.join(".config").join("niwaterm")
-}
-
-pub fn socket_path(state_dir: &Path) -> PathBuf {
-    state_dir.join("niwaterm.sock")
 }
 
 // 相対パスはアプリのcwd基準になり予測しづらいが、CLI（config-dir.tsのresolve()）に合わせて受け付ける
@@ -130,13 +126,5 @@ mod tests {
     fn config_dir_override_wins() {
         let dir = resolve(&[("NIWATERM_CONFIG_DIR", "/cfg")], false, config_dir);
         assert_eq!(dir, std::path::absolute("/cfg").unwrap());
-    }
-
-    #[test]
-    fn socket_is_in_state_dir() {
-        assert_eq!(
-            socket_path(Path::new("/s")),
-            PathBuf::from("/s/niwaterm.sock")
-        );
     }
 }

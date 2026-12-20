@@ -18,7 +18,7 @@ use std::{
     sync::{Arc, Mutex, OnceLock},
 };
 
-use crate::ipc_server::http::{self, Response};
+use crate::http::{self, Response};
 
 struct Server {
     port: u16,

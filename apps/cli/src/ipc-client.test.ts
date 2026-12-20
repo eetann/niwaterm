@@ -6,6 +6,7 @@ import {
   toAppAccessiblePath,
   verifyAppVariant,
 } from "./ipc-client";
+import { serveServerStub } from "./server-stub";
 
 const TCP: IpcEndpoint = { kind: "tcp", hosts: ["127.0.0.1"], port: 1234 };
 const UNIX: IpcEndpoint = { kind: "unix", path: "/tmp/niwaterm.sock" };
@@ -76,7 +77,7 @@ describe("verifyAppVariant", () => {
 describe("pingNiwaterm", () => {
   test("ポートを別インスタンスが掴んでいたら接続失敗にする", async () => {
     const expectedHeaders: (string | null)[] = [];
-    const server = Bun.serve({
+    const server = serveServerStub({
       hostname: "127.0.0.1",
       port: 0,
       fetch: (req) => {

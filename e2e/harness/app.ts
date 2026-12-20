@@ -123,7 +123,8 @@ export async function launchApp(options: LaunchOptions = {}): Promise<TestApp> {
   };
   writeConfig(typeof options.config === "function" ? options.config(root) : (options.config ?? {}));
 
-  const socket = join(stateDir, "niwaterm.sock");
+  // CLIはGUIを通さず、GUIが状態ディレクトリで起動したサーバーへ直接繋ぐ
+  const socket = join(stateDir, "server.sock");
   const niwa = createNiwa(socket, configDir);
   const startTimeoutMs = options.startTimeoutMs ?? 60_000;
   const env = { ...options.env };
@@ -212,6 +213,11 @@ async function waitUntilReady(niwa: Niwa, root: string, timeoutMs: number): Prom
   await waitFor(async () => (await niwa.run(["ping"])).code === 0, {
     timeoutMs,
     message: `niwatermが起動しませんでした（ログ: ${join(root, "app.log")}）`,
+  });
+  // pingはサーバーが答えるので、GUIが繋いで名乗る前から通る。GUIにしか答えられない呼び出しで待つ
+  await waitFor(async () => (await niwa.run(["keybind", "list"])).code === 0, {
+    timeoutMs,
+    message: `GUIがサーバーに繋がりませんでした（ログ: ${join(root, "app.log")}）`,
   });
   // 起動直後の最初のタブはPTYの起動がwebviewのサイズ確定を待つため、captureできるまで待つ
   const tabId = await waitFor(

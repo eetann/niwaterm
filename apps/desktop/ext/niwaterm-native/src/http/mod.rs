@@ -1,4 +1,4 @@
-//! CLIが送ってくるHTTP/1.1の読み書き。相手はniwa CLI（Bunのfetch）だけなので、
+//! カスタムビューを配るHTTPサーバー（custom_view_server.rs）のHTTP/1.1の読み書き。
 //! 1接続1リクエストに絞り、応答には`connection: close`を付けて接続を閉じる。
 
 use std::{
@@ -6,10 +6,10 @@ use std::{
     io::{self, BufRead, Read, Write},
 };
 
-/// リクエスト行とヘッダの上限。CLIのヘッダは数百バイトなので、超えたら壊れた接続とみなす
+/// リクエスト行とヘッダの上限。超えたら壊れた接続とみなす
 const MAX_HEAD: usize = 64 * 1024;
 
-/// 本文の上限。`tab send-keys`・`popup open`の本文でも数KBなので、余裕を持たせて打ち切る
+/// 本文の上限。カスタムビューへのリクエストに本文はほぼ無いので、余裕を持たせて打ち切る
 const MAX_BODY: usize = 64 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -213,3 +213,6 @@ pub fn write_response(w: &mut impl Write, res: &Response) -> io::Result<()> {
     w.write_all(&res.body)?;
     w.flush()
 }
+
+#[cfg(test)]
+mod tests;

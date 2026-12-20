@@ -61,11 +61,9 @@ export interface CreateNiwaApiDeps {
   /** ホットリロードでの変化を反映するため、呼び出し毎に評価する */
   getShellProfiles: () => ShellProfile[];
   /**
-   * niwa.shell.runで実行するコマンドへ自動で環境変数として渡す、niwaterm CLIの接続先情報
-   * （NIWATERM_SOCKET/NIWATERM_BRIDGE_PORT）。ipc-server.tsがniwa-api.tsに依存しているため
-   * ここでは直接importできず、呼び出し元（config.ts）から注入する。tab.new/tab.respawn/
-   * popup.open相当のPTY起動では自動付与済みだが、shell.runはPTYを使わないため同様に必要
-   * （詳細: .mywork/work-logs/2026-08-22-tab-respawn-command-non-login-shell-path-issue.md）
+   * niwa.shell.runで実行するコマンドへ足す環境変数。niwaterm CLIの接続先（NIWATERM_SOCKET等）は
+   * 子プロセスを起動する側（サーバーのapps/server/src/process.rs・GUIのRust拡張のShellRun）が
+   * 足すので、ここで渡すのはそれ以外のもの
    */
   getShellRunEnv: () => Record<string, string>;
   /**

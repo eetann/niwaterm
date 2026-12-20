@@ -251,8 +251,9 @@ WSLディストロからは、Windows側アプリが開いているUnix domain s
 DrvFsはNTFS上にソケット等の特殊ファイルを表現できないため、これはWSL自体の制約であり、
 niwaterm固有の問題ではない。
 
-この制約を回避するため、Rust拡張のIPCサーバー（`apps/desktop/ext/niwaterm-native/src/ipc_server/`）は
-Windows限定で、Unix domain socketに加えて**WSL用のTCPブリッジ**も追加でlistenする:
+この制約を回避するため、サーバー（`apps/server/src/bridge.rs`）は
+Windows限定で（GUIが`--bridge`を付けて起動する）、Unix domain socketに加えて**WSL用のTCPブリッジ**も追加でlistenする。
+TCPの上でもUnix domain socketと同じフレーム・制御チャネルで話す:
 
 - **待受先**: `0.0.0.0`ではなく、ループバック(`127.0.0.1`)と、WSL用Hyper-V仮想アダプタ
   （`vEthernet (WSL)`等、名前に`wsl`を含むもの）のIPv4アドレスに限定する。
@@ -263,14 +264,14 @@ Windows限定で、Unix domain socketに加えて**WSL用のTCPブリッジ**も
 - **ポート**: 固定せずOSに割り当てさせる。固定ポートは他アプリと
   衝突しうるうえ、WSL2のミラーモードではWSL側のエフェメラルポート範囲と重なるとbindすらできない
   （[WSLミラーモードでTCPブリッジがlistenできず、CLIが繋がらない](/known-issues/wsl-mirrored-mode-breaks-tcp-bridge.md)参照）。
-  割り当てられた実ポートは、Unix domain socketと同じディレクトリの`bridge-port`ファイルへ書き出す。
+  割り当てられた実ポートは、状態ディレクトリ（`server.sock`と同じ場所）の`bridge-port`ファイルへ書き出す。
   複数アドレスでlistenする場合も番号は揃える（CLIが1つのポートだけ見れば済むようにするため）
 - **接続元(WSL側)の判定**: `apps/cli/src/ipc-client.ts`が`/proc/version`の内容で
   WSL上かどうかを判定し、WSL上であればループバック→`/proc/net/route`のデフォルトゲートウェイ
   （＝NATモードでのWindowsホスト側アダプタのIP）の順にTCP接続を試す。ゲートウェイIPは
   WSL VM再起動のたびに変わりうるため、実行のたびに動的に読み直す（キャッシュしない）。
   ポート番号は、niwatermが起動したPTY内であれば`NIWATERM_BRIDGE_PORT`環境変数
-  （自インスタンスの値）を優先し、未設定なら上記の`bridge-port`ファイルを読む
+  （サーバーが渡す自インスタンスの値）を優先し、未設定なら上記の`bridge-port`ファイルを読む
   （ソケットと違いただのregular fileなので、DrvFs越しでもWSLから読める）。
   ファイルの場所はcmd.exeで`%APPDATA%`を解決してから`wslpath`でLinuxパスへ変換して求める
 - **接続先インスタンスの切り替え**: `bridge-port`ファイル（およびUnix domain socket）を
@@ -291,8 +292,8 @@ Windows限定で、Unix domain socketに加えて**WSL用のTCPブリッジ**も
   （`NIWATERM_SOCKET`が無ければ、渡した`NIWATERM_TAB_ID`は外さずに残す）。
   さらにCLIはTCPブリッジ越しのリクエストに狙っているアプリ名を載せ、別インスタンスは処理せずに断る
   （`x-niwaterm-expected-app-variant`ヘッダ。応答のアプリ名だけを確かめると、弾いた時点で別インスタンスが処理済みになるため）。
-  実際にどちらへ繋がったかは、`ping`が返すpidをWindows側のプロセス一覧
-  （`Get-Process`の`MainWindowTitle`が`niwaterm-wip`/`niwaterm-daily`）と突き合わせて確認する
+  実際にどちらへ繋がったかは、`ping`が返すpid（サーバーのプロセス）をWindows側のプロセス一覧と突き合わせ、
+  そのプロセスのコマンドラインの`--app-variant`（`niwaterm-wip`/`niwaterm-daily`）で確認する
 
 macOS・Windows実機（PowerShell等、WSL外）からの接続はUnix domain socketのみを使う。
 WSL判定に該当しない限りTCPブリッジ側は使われない。

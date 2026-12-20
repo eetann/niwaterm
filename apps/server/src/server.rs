@@ -7,8 +7,13 @@
 use std::{
     cmp::Reverse,
     collections::{BinaryHeap, HashMap},
+    net::TcpListener,
     path::PathBuf,
-    sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+        mpsc::{self, Receiver, RecvTimeoutError, Sender},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -17,6 +22,7 @@ use niwaterm_term::SpawnOptions;
 use serde_json::Value;
 
 use crate::{
+    bridge,
     conn::ConnWriter,
     frame::{self, CONTROL_CHANNEL},
     handshake::{self, Answer, ServerInfo},
@@ -47,6 +53,8 @@ pub struct Options {
     pub state_dir: Option<PathBuf>,
     /// CLIへの応答で名乗るアプリ名（`niwaterm-wip`など）。CLIは狙ったインスタンスか確かめる
     pub app_variant: String,
+    /// WSLから繋ぐためのTCPブリッジも待ち受ける（[`bridge`]）。実ポートは状態ディレクトリの`bridge-port`へ書く
+    pub bridge: bool,
     pub info: ServerInfo,
     /// サーバーのJS（バンドル済み）
     pub script: String,
@@ -100,15 +108,47 @@ pub fn run(options: Options, ready: impl FnOnce()) -> Result<(), String> {
     let listener = Listener::bind(&options.socket)
         .map_err(|e| format!("cannot listen on {}: {e}", options.socket.display()))?;
     let _socket_file = SocketFile(options.socket.clone());
+    let bridge = if options.bridge {
+        let port_file = options
+            .state_dir
+            .as_ref()
+            .map(|d| d.join(bridge::PORT_FILE));
+        bridge::listen(port_file.as_deref(), &mut |m| {
+            eprintln!("[niwaterm-server] {m}")
+        })
+    } else {
+        None
+    };
+    let cli_env = cli_env(&options, bridge.as_ref().map(|b| b.port));
     let (events, rx) = mpsc::channel();
-    let accept_events = events.clone();
-    thread::Builder::new()
-        .name("accept".into())
-        .spawn(move || accept_loop(&listener, &accept_events))
-        .map_err(|e| e.to_string())?;
+    let next_conn = Arc::new(AtomicU64::new(0));
+    {
+        let events = events.clone();
+        let next_conn = next_conn.clone();
+        thread::Builder::new()
+            .name("accept".into())
+            .spawn(move || accept_loop(|| listener.accept(), &next_conn, &events))
+            .map_err(|e| e.to_string())?;
+    }
+    for tcp in bridge.iter().flat_map(|b| &b.listeners) {
+        let tcp: TcpListener = tcp.try_clone().map_err(|e| e.to_string())?;
+        let events = events.clone();
+        let next_conn = next_conn.clone();
+        thread::Builder::new()
+            .name("accept-tcp".into())
+            .spawn(move || {
+                accept_loop(
+                    || tcp.accept().map(|(s, _)| Stream::from(s)),
+                    &next_conn,
+                    &events,
+                );
+            })
+            .map_err(|e| e.to_string())?;
+    }
     ready();
     Loop {
         host,
+        cli_env,
         info: options.info,
         events,
         connections: HashMap::new(),
@@ -130,17 +170,43 @@ impl Drop for SocketFile {
     }
 }
 
-fn accept_loop(listener: &Listener, events: &Sender<Event>) {
-    let mut next = 0u64;
+/// タブのシェルや子プロセスへ渡す、niwa CLIの接続先をこのサーバーへ固定する環境変数
+/// （wipとdailyを同時に動かしたときの混線を防ぐ）。apps/cli/src/ipc-client.tsが読む
+fn cli_env(options: &Options, bridge_port: Option<u16>) -> Vec<(String, String)> {
+    let socket = std::path::absolute(&options.socket).unwrap_or_else(|_| options.socket.clone());
+    vec![
+        (
+            "NIWATERM_SOCKET".to_owned(),
+            socket.to_string_lossy().into_owned(),
+        ),
+        (
+            "NIWATERM_BRIDGE_PORT".to_owned(),
+            bridge_port.map(|p| p.to_string()).unwrap_or_default(),
+        ),
+        (
+            "NIWATERM_APP_VARIANT".to_owned(),
+            options.app_variant.clone(),
+        ),
+    ]
+}
+
+/// unix domain socketとTCPブリッジの待ち受けで、接続の番号を通しで振る
+fn accept_loop(
+    mut accept: impl FnMut() -> std::io::Result<Stream>,
+    next_conn: &AtomicU64,
+    events: &Sender<Event>,
+) {
     loop {
-        let stream = match listener.accept() {
+        let stream = match accept() {
             Ok(s) => s,
             Err(e) => {
                 eprintln!("[niwaterm-server] accept failed: {e}");
+                // 失敗し続ける待ち受け（ソケットを消された等）でCPUを使い切らない
+                thread::sleep(Duration::from_millis(10));
                 continue;
             }
         };
-        next += 1;
+        let next = next_conn.fetch_add(1, Ordering::Relaxed) + 1;
         if let Err(e) = spawn_connection(next, stream, events.clone()) {
             eprintln!("[niwaterm-server] cannot start connection {next}: {e}");
         }
@@ -223,6 +289,8 @@ impl Timers {
 
 struct Loop {
     host: JsHost,
+    /// 子プロセスへ足す環境変数（[`cli_env`]）。JSが渡す環境変数のほうが勝つ
+    cli_env: Vec<(String, String)>,
     info: ServerInfo,
     /// 端末のスレッドがメインループへ知らせるための口
     events: Sender<Event>,
@@ -434,7 +502,7 @@ impl Loop {
                 Command::AttachTerminal { conn, id, channel } => self.attach(conn, id, channel),
                 Command::RunProcess { id, options } => {
                     let events = self.events.clone();
-                    process::spawn(&options, move |result| {
+                    process::spawn(&options, &self.cli_env, move |result| {
                         let _ = events.send(Event::Process { id, result });
                     });
                 }
@@ -453,7 +521,8 @@ impl Loop {
         let result = if self.terminals.borrow().contains_key(&id) {
             Err(format!("terminal {id} already exists"))
         } else {
-            spawn_options(options).and_then(|options| {
+            spawn_options(options).and_then(|mut options| {
+                options.env.splice(0..0, self.cli_env.iter().cloned());
                 let events = self.events.clone();
                 let name = id.clone();
                 Terminal::spawn(id.clone(), options, move |notice| {

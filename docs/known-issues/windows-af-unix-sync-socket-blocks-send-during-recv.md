@@ -22,9 +22,6 @@ stdにWindowsのAF_UNIXが無いため、Winsockの`WSASocketW`で直接ソケ�
 
 `socket()`で作るソケットは既定でoverlappedなので、`WSASocketW`に自分でフラグを渡すときだけ踏む。
 
-GUIのCLI向けIPC（`apps/desktop/ext/niwaterm-native/src/ipc_server/listener.rs`）も同じくフラグを付けていないが、
-1リクエストを読んでから応答を書くHTTPで、読み取りと書き込みが重ならないため表に出ていない。
-
 ## 対処
 
 `WSASocketW`に`WSA_FLAG_OVERLAPPED`を付ける（`packages/protocol/rust/src/socket.rs`）。`accept`で受けた接続は

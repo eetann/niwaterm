@@ -1,11 +1,13 @@
 //! クライアントを待ち受けるunix domain socket。macOSはstd、WindowsはWinsockのAF_UNIX
-//! （stdに無いため直接呼ぶ）。
+//! （stdに無いため直接呼ぶ）。WSLのディストロからはWindowsのunix domain socketへ繋げないので、
+//! サーバーはTCPでも受け、受けた接続も同じ[`Stream`]として扱う。
 //!
 //! 1つの接続を読み取りのスレッドと書き込みのスレッドで分けて使うため、[`Stream::try_clone`]で
 //! 同じソケットを2つ持てるようにしている。
 
 use std::{
     io::{self, Read, Write},
+    net::TcpStream,
     path::Path,
 };
 
@@ -49,88 +51,106 @@ impl Listener {
     pub fn accept(&self) -> io::Result<Stream> {
         #[cfg(unix)]
         {
-            self.inner.accept().map(|(s, _)| Stream { inner: s })
+            self.inner.accept().map(|(s, _)| Stream {
+                inner: Inner::Unix(s),
+            })
         }
         #[cfg(windows)]
         {
             self.inner.accept().map(|s| Stream {
-                inner: std::sync::Arc::new(s),
+                inner: Inner::Unix(std::sync::Arc::new(s)),
             })
         }
     }
 }
 
-/// 1つの接続
+/// 1つの接続。unix domain socketか、WSLから繋ぐためのTCP（サーバーのブリッジ）
 pub struct Stream {
+    inner: Inner,
+}
+
+enum Inner {
     #[cfg(unix)]
-    inner: std::os::unix::net::UnixStream,
+    Unix(std::os::unix::net::UnixStream),
     #[cfg(windows)]
-    inner: std::sync::Arc<win::UnixSocket>,
+    Unix(std::sync::Arc<win::UnixSocket>),
+    Tcp(TcpStream),
+}
+
+impl From<TcpStream> for Stream {
+    fn from(stream: TcpStream) -> Self {
+        // 制御の呼び出しは小さなフレームを1つずつ送るので、溜めずにすぐ流す
+        let _ = stream.set_nodelay(true);
+        Self {
+            inner: Inner::Tcp(stream),
+        }
+    }
 }
 
 impl Stream {
     pub fn connect(path: &Path) -> io::Result<Self> {
         #[cfg(unix)]
         {
-            std::os::unix::net::UnixStream::connect(path).map(|inner| Self { inner })
+            std::os::unix::net::UnixStream::connect(path).map(|s| Self {
+                inner: Inner::Unix(s),
+            })
         }
         #[cfg(windows)]
         {
             win::UnixSocket::connect(path).map(|s| Self {
-                inner: std::sync::Arc::new(s),
+                inner: Inner::Unix(std::sync::Arc::new(s)),
             })
         }
     }
 
     /// 同じソケットをもう1つ持つ。読み取りと書き込みを別々のスレッドで使うため
     pub fn try_clone(&self) -> io::Result<Self> {
-        #[cfg(unix)]
-        {
-            self.inner.try_clone().map(|inner| Self { inner })
-        }
-        #[cfg(windows)]
-        {
-            Ok(Self {
-                inner: self.inner.clone(),
-            })
-        }
+        let inner = match &self.inner {
+            #[cfg(unix)]
+            Inner::Unix(s) => Inner::Unix(s.try_clone()?),
+            #[cfg(windows)]
+            Inner::Unix(s) => Inner::Unix(s.clone()),
+            Inner::Tcp(s) => Inner::Tcp(s.try_clone()?),
+        };
+        Ok(Self { inner })
     }
 
     /// 送受信を止める。もう一方のスレッドで待っている読み取りも終わる
     pub fn shutdown(&self) {
-        #[cfg(unix)]
-        {
-            let _ = self.inner.shutdown(std::net::Shutdown::Both);
-        }
-        #[cfg(windows)]
-        {
-            self.inner.shutdown();
+        match &self.inner {
+            #[cfg(unix)]
+            Inner::Unix(s) => {
+                let _ = s.shutdown(std::net::Shutdown::Both);
+            }
+            #[cfg(windows)]
+            Inner::Unix(s) => s.shutdown(),
+            Inner::Tcp(s) => {
+                let _ = s.shutdown(std::net::Shutdown::Both);
+            }
         }
     }
 }
 
 impl Read for Stream {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        #[cfg(unix)]
-        {
-            self.inner.read(buf)
-        }
-        #[cfg(windows)]
-        {
-            self.inner.recv(buf)
+        match &mut self.inner {
+            #[cfg(unix)]
+            Inner::Unix(s) => s.read(buf),
+            #[cfg(windows)]
+            Inner::Unix(s) => s.recv(buf),
+            Inner::Tcp(s) => s.read(buf),
         }
     }
 }
 
 impl Write for Stream {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        #[cfg(unix)]
-        {
-            self.inner.write(buf)
-        }
-        #[cfg(windows)]
-        {
-            self.inner.send(buf)
+        match &mut self.inner {
+            #[cfg(unix)]
+            Inner::Unix(s) => s.write(buf),
+            #[cfg(windows)]
+            Inner::Unix(s) => s.send(buf),
+            Inner::Tcp(s) => s.write(buf),
         }
     }
 

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { IpcEndpoint } from "./ipc-client";
 import { createTargetResolver } from "./resolve-target";
+import { type ServerStub, serveServerStub } from "./server-stub";
 
 const FAKE_TARGET = {
   workspaceId: "workspace-0",
@@ -16,17 +17,17 @@ describe("createTargetResolver", () => {
   let dir: string;
   let socketPath: string;
   let endpoint: IpcEndpoint;
-  let server: ReturnType<typeof Bun.serve> | null;
+  let server: ServerStub | null;
   /** サーバーが受け取った?tabId=の値。未指定はnullが積まれる */
   let receivedTabIds: (string | null)[];
   const originalEnvTabId = process.env["NIWATERM_TAB_ID"];
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "niwaterm-resolve-target-test-"));
-    socketPath = join(dir, "niwaterm.sock");
+    socketPath = join(dir, "server.sock");
     endpoint = { kind: "unix", path: socketPath };
     receivedTabIds = [];
-    server = Bun.serve({
+    server = serveServerStub({
       unix: socketPath,
       fetch: (req) => {
         receivedTabIds.push(new URL(req.url).searchParams.get("tabId"));

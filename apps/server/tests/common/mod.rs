@@ -103,7 +103,11 @@ pub struct Client {
 
 impl Client {
     pub fn connect(socket: &Path) -> Self {
-        let stream = Stream::connect(socket).unwrap();
+        Self::from_stream(Stream::connect(socket).unwrap())
+    }
+
+    /// 繋いだ接続（TCPブリッジなど）から作る
+    pub fn from_stream(stream: Stream) -> Self {
         let mut reader = stream.try_clone().unwrap();
         let (tx, frames) = mpsc::channel();
         let paused = Arc::new(AtomicBool::new(false));
@@ -132,10 +136,14 @@ impl Client {
 
     /// helloを送ってwelcomeを受ける
     pub fn attach(socket: &Path) -> Self {
-        let mut client = Self::connect(socket);
-        client.send(&hello(Value::Null));
-        assert_eq!(client.receive().unwrap()["type"], "welcome");
-        client
+        Self::connect(socket).handshake()
+    }
+
+    /// helloを送ってwelcomeを受ける
+    pub fn handshake(mut self) -> Self {
+        self.send(&hello(Value::Null));
+        assert_eq!(self.receive().unwrap()["type"], "welcome");
+        self
     }
 
     /// ソケットから読むのを止める・再開する（読み取りの途中のフレームは読み切る）
@@ -235,6 +243,11 @@ pub const TEST_SHELL: &str = if cfg!(windows) {
 
 /// `shell.default`を[`TEST_SHELL`]にした設定ファイルと状態ディレクトリを渡してサーバーを起動する
 pub fn start_with_shell(dir: &TempDir) -> Server {
+    start_with_shell_and(dir, &[])
+}
+
+/// [`start_with_shell`]に`args`を足して起動する
+pub fn start_with_shell_and(dir: &TempDir, args: &[&std::ffi::OsStr]) -> Server {
     let config = dir.0.join("niwaterm.config.ts");
     std::fs::write(
         &config,
@@ -242,12 +255,17 @@ pub fn start_with_shell(dir: &TempDir) -> Server {
     )
     .unwrap();
     let state = dir.0.join("state");
-    start_with(&[
-        "--config".as_ref(),
-        config.as_os_str(),
-        "--state-dir".as_ref(),
-        state.as_os_str(),
-    ])
+    start_with(
+        &[
+            "--config".as_ref(),
+            config.as_os_str(),
+            "--state-dir".as_ref(),
+            state.as_os_str(),
+        ]
+        .into_iter()
+        .chain(args.iter().copied())
+        .collect::<Vec<_>>(),
+    )
 }
 
 /// モデルを呼ぶ。答えの`result`を返す

@@ -118,15 +118,14 @@ Windowsでは新しいConPTY（`conpty.dll`＋`OpenConsole.exe`）を同梱し�
 - GUIを閉じるときにサーバーを残すかは設定の`server.onGuiClose`で決まる。残したサーバーには次に起動したGUIが繋ぎ直すので、サーバーを作り直したら`mise run stop`で止めてから起動する（`stop`はこのワークツリーの`apps/`配下のプロセスを止めるので、サーバーも止まる）
 - **Windowsの`nsh run`（`mise run start`）では、閉じるときにサーバーを残せない**。WSLから起動した`nsh run`は抜けるのを許さないジョブオブジェクトの中にいて、GUIが終わるとサーバーも道連れになる。残す動きはエクスプローラーから起動したパッケージ版で確かめる
 
-## CLIとのIPC
+## CLIの接続
 
-`niwa` CLIからの接続は、Rust拡張の`IpcServer`（`ext/niwaterm-native/src/ipc_server/`）が受ける。nshの`net`は接続する側しか無いため、待ち受けはRust側で持つ。HTTPを読んだら`ipc/ipc-server.ts`がサーバーの`ipc.request`へ中継し（`server/ipc-relay.ts`）、サーバーの`packages/core/ipc-handler.ts`の答えを書き戻す。
+`niwa` CLIはGUIを通さず、サーバーの`server.sock`へ直接繋ぐ。GUIと同じフレームでhelloを送り、要求は制御チャネルの`ipc.request`で投げる（`apps/cli/src/server-connection.ts`）。答えるのはサーバーの`packages/core/ipc-handler.ts`で、GUIにしか無い機能はサーバーがattach中のGUIへ回す。GUIが繋がっていなければ、その機能だけがエラーになる。
 
-- 待ち受けるソケットは`paths.rs`の`socket_path`。Windowsでは加えて、WSLから繋ぐためのTCPブリッジ（ループバックとWSL用アダプタのIPv4、OSが割り当てたポート）を立て、実ポートを状態ディレクトリの`bridge-port`へ書く（[Windowsの手順](./windows-build.md)の「WSLディストロからniwaterm CLIを使う」）
-- WindowsのAF_UNIXはRustの標準ライブラリに無いため、Winsockを直接呼ぶ
+- Windowsでは、GUIがサーバーを`--bridge`付きで起動する。サーバーはWSLから繋ぐためのTCPブリッジ（ループバックとWSL用アダプタのIPv4、OSが割り当てたポート）を立て、実ポートを状態ディレクトリの`bridge-port`へ書く（`apps/server/src/bridge.rs`。[Windowsの手順](./windows-build.md)の「WSLディストロからniwaterm CLIを使う」）
+- WindowsのAF_UNIXはRustの標準ライブラリに無いため、Winsockを直接呼ぶ（`packages/protocol/rust/src/socket.rs`）
 - 待ち時間の上限は無い。`popup open --wait`はポップアップが閉じるまで答えないため
-- 同じアプリ名のインスタンスは同じソケットを使うので、同時には動かせない。後から起動した側はCLIからの接続を受けられない（ログに`[ipc]`のエラーが出る）
-- タブのシェルには`NIWATERM_SOCKET`・`NIWATERM_APP_VARIANT`を渡し、CLIの接続先をこのインスタンスへ固定する。タブはサーバーが持つので、GUIがサーバーを起動するときにこれらを渡す。サーバーはGUIより長く残ることがあるため`NIWATERM_BRIDGE_PORT`は空にし、WSLのCLIは`bridge-port`から今のポートを読む
+- タブのシェルには、サーバーが自分の`NIWATERM_SOCKET`・`NIWATERM_BRIDGE_PORT`・`NIWATERM_APP_VARIANT`を渡し、CLIの接続先をこのインスタンスへ固定する。GUIが動かす子プロセス（シェルのプロファイル探しなど）には、GUIが同じソケットを渡す（ブリッジのポートは空にし、WSLのCLIには`bridge-port`を読ませる）
 - バンドルするソースに生のNULバイトがあるとnshのビルドが落ちる（`String contained internal null bytes`）。文字列の中では`\0`と書く
 
 ## wip/dailyの棲み分け

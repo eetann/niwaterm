@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { IpcEndpoint } from "../ipc-client";
 import { openWorktree, resolveWorktreeLayout } from "./open";
+import { serveServerStub } from "../server-stub";
 
 /** failAndExitのprocess.exitを例外へ差し替えて、終了したことをテストから観測する */
 function expectExit(fn: () => void): void {
@@ -75,10 +76,10 @@ async function startFakeApp(
   stop: () => void;
 }> {
   const dir = await mkdtemp(join(tmpdir(), "niwaterm-worktree-open-"));
-  const socketPath = join(dir, "niwaterm.sock");
+  const socketPath = join(dir, "server.sock");
   const requests: { path: string; body: unknown }[] = [];
   let applyCalls = 0;
-  const server = Bun.serve({
+  const server = serveServerStub({
     unix: socketPath,
     fetch: async (req) => {
       const path = new URL(req.url).pathname;
@@ -404,7 +405,7 @@ describe("openWorktreeのboard-switch", () => {
   /** board-switchでopenWorktreeを呼び、アプリへ送ったリクエストと標準エラー出力を返す */
   async function runBoardSwitch(scenario: SwitchScenario) {
     const dir = await mkdtemp(join(tmpdir(), "niwaterm-worktree-switch-"));
-    const socketPath = join(dir, "niwaterm.sock");
+    const socketPath = join(dir, "server.sock");
     const requests: { path: string; body: unknown }[] = [];
     const workspaces = scenario.existingBoard
       ? [
@@ -431,7 +432,7 @@ describe("openWorktreeのboard-switch", () => {
           },
         ]
       : [];
-    const server = Bun.serve({
+    const server = serveServerStub({
       unix: socketPath,
       fetch: async (req) => {
         const url = new URL(req.url);

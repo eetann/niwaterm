@@ -1,19 +1,20 @@
-// niwatermアプリのIPCサーバーへの接続。
-// ソケットパスの解決ロジックはアプリ側のapps/desktop/ext/niwaterm-native/src/paths.rs・ipc_server/と
+// niwatermのサーバー（apps/server、ADR 0011）への接続。GUIと同じフレームの制御チャネルで繋ぎ、
+// CLIの要求は`ipc.request`で投げる（server-connection.ts）。
+// ソケットパスの解決ロジックはアプリ側のapps/desktop/ext/niwaterm-native/src/paths.rs・server_launch.rsと
 // 同じ内容だが、CLIはRust拡張を使えないため、意図的に重複させている。
 // 片方だけ変更すると接続できなくなるため、変更時は必ず両方を揃えること。
 //
-// WSL(NixOS等)からは、Windows側アプリのUnix domain socketへ直接接続できない
+// WSL(NixOS等)からは、Windows側のUnix domain socketへ直接接続できない
 // （9p/drvfs越しにソケットファイルとして扱えず、Linux側から見るとただの空のregular fileに
-// なるため。実機検証済み）。そのためWSL上ではアプリのIPCサーバー（ipc_server/）が追加でlistenしている
-// TCPブリッジへ接続する。
+// なるため。実機検証済み）。そのためWSL上ではサーバーが追加でlistenしている
+// TCPブリッジ（apps/server/src/bridge.rs）へ接続する。
 //
 // 開発中ビルド(niwaterm-wip)と普段遣いビルド(niwaterm-daily)を同時に動かすと
-// ソケットパス・ブリッジポートがアプリ名別に分かれる（paths.rs・ipc_server/参照）。
-// niwatermが起動するPTY内では自インスタンスのNIWATERM_SOCKET/NIWATERM_BRIDGE_PORTが
-// 環境変数として渡るため、それを最優先で使う。未設定（niwatermのタブ外から叩いた場合等）は
+// ソケットパス・ブリッジポートがアプリ名別に分かれる。
+// niwatermのタブの中では、サーバーが自分のNIWATERM_SOCKET/NIWATERM_BRIDGE_PORTを
+// 環境変数として渡すため、それを最優先で使う。未設定（niwatermのタブ外から叩いた場合等）は
 // 普段遣いインスタンスを見に行く。ソケットパスはアプリ名から決まるが、TCPブリッジのポートは
-// OS任せの動的割り当てなので、アプリが書き出したポートファイルを読んで解決する。
+// OS任せの動的割り当てなので、サーバーが書き出したポートファイルを読んで解決する。
 //
 // ディレクトリ名に使うのはアプリ名（APP_VARIANT、"niwaterm-daily"）そのもので、余計な
 // サフィックスを付けると実在しないパスを見に行き、NIWATERM_SOCKET未設定の呼び出しが常に
@@ -22,6 +23,8 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { IpcCallParams } from "../../../packages/protocol/src/ipc";
+import { requestServer, type ServerAddress, ServerUnreachableError } from "./server-connection";
 
 /**
  * NIWATERM_SOCKET/NIWATERM_BRIDGE_PORT未設定時に見に行くインスタンス。既定は普段遣いのビルド。
@@ -43,9 +46,9 @@ function appSupportDir(): string {
   return join(homedir(), "Library", "Application Support", defaultAppVariant());
 }
 
-/** NIWATERM_SOCKET未設定時のフォールバック（普段遣いインスタンス相当の固定パス） */
+/** NIWATERM_SOCKET未設定時のフォールバック（普段遣いインスタンスのサーバーが待ち受けるソケット） */
 export function ipcSocketPath(): string {
-  return join(appSupportDir(), "niwaterm.sock");
+  return join(appSupportDir(), "server.sock");
 }
 
 /**
@@ -70,8 +73,8 @@ function windowsAppDataFromWsl(): string | null {
 }
 
 /**
- * niwatermアプリが書き出したTCPブリッジのポートファイルを読む
- * （apps/desktop/ext/niwaterm-native/src/ipc_server/のBRIDGE_PORT_FILE参照）。
+ * niwatermのサーバーが書き出したTCPブリッジのポートファイルを読む
+ * （apps/server/src/bridge.rsのPORT_FILE参照）。
  * ブリッジのポートは他アプリとの衝突を避けるためOSに割り当てさせており固定値がないため、
  * NIWATERM_BRIDGE_PORTが渡っていない場合（niwatermのタブ外から叩いた場合）はこれで解決する。
  * ソケットと違いただのregular fileなので、DrvFs越しでもWSLから読める。
@@ -216,8 +219,8 @@ export function toAppAccessiblePath(endpoint: IpcEndpoint, path: string): string
   return `\\\\wsl.localhost\\${distro}${path.replaceAll("/", "\\")}`;
 }
 
-function ipcUrl(endpoint: IpcEndpoint, path: string): string {
-  if (endpoint.kind === "tcp") return `http://${endpoint.hosts[0]}:${endpoint.port}${path}`;
+/** 要求のパスとクエリ。HTTPのURLの形で組み、`ipc.request`へ載せるときにパスとクエリへ分ける */
+function ipcUrl(_endpoint: IpcEndpoint, path: string): string {
   return `http://localhost${path}`;
 }
 
@@ -234,22 +237,26 @@ function withScopeHeader(init: RequestInit): RequestInit {
   return { ...init, headers };
 }
 
-/** BunのfetchはWeb標準のRequestInitにない`unix`を追加でサポートするため、その分だけ型を広げる */
-function ipcFetchInit(
-  endpoint: IpcEndpoint,
-  init: RequestInit = {},
-): RequestInit & { unix?: string } {
-  const scoped = withScopeHeader(init);
-  if (endpoint.kind === "unix") return { ...scoped, unix: endpoint.path };
-  return scoped;
+function ipcFetchInit(_endpoint: IpcEndpoint, init: RequestInit = {}): RequestInit {
+  return withScopeHeader(init);
 }
 
-/**
- * ipcUrl()が組み立てたURLへ接続する。TCPブリッジは接続先ホストの候補が複数あり
- * （wslBridgeHosts参照）、どれが有効かは実際に繋いでみないと分からないため、
- * 接続に失敗したらURLのホスト部分だけ差し替えて順に試す。
- * 全候補で失敗したら最後のエラーをそのまま投げ、呼び出し側のcatchでdescribeError()に渡す
- */
+/** ipcUrl()のURLとRequestInitを、`ipc.request`のparamsへ直す */
+function toIpcCallParams(url: string, init: RequestInit): IpcCallParams {
+  const target = new URL(url);
+  const headers: Record<string, string> = {};
+  new Headers(init.headers).forEach((value, key) => {
+    headers[key] = value;
+  });
+  return {
+    method: init.method ?? "GET",
+    path: target.pathname,
+    query: Object.fromEntries(target.searchParams),
+    headers,
+    body: typeof init.body === "string" ? init.body : "",
+  };
+}
+
 /**
  * IPCリクエストのタイムアウト。アプリが起動していない・終了後の古い接続先情報が残っている
  * 場合に無限に待たないための保険。WSLのミラーモードでは、誰もlistenしていないポートへの接続が
@@ -311,32 +318,28 @@ export function setIpcTimeoutMs(ms: number): void {
   ipcTimeoutMs = ms;
 }
 
+/**
+ * サーバーへ要求を投げる。TCPブリッジは接続先ホストの候補が複数あり（wslBridgeHosts参照）、
+ * どれが有効かは実際に繋いでみないと分からないため、接続に失敗したら次のホストを試す。
+ * 全候補で失敗したら最後のエラーをそのまま投げ、呼び出し側のcatchでdescribeError()に渡す
+ */
 async function ipcFetch(
   endpoint: IpcEndpoint,
   url: string,
-  init: RequestInit & { unix?: string },
+  init: RequestInit,
   timeoutMs: number | null = ipcTimeoutMs,
 ): Promise<Response> {
   if (endpoint.kind === "unavailable") throw new Error(endpoint.reason);
-  const requestInit = { ...init, ...withExpectedAppVariant(endpoint, init) };
-  // 候補を順に試すため、AbortSignalはホストごとに作り直す（使い回すと2つ目に渡る時点で
-  // 1つ目の待ち時間を消化済みになる）
-  const timeoutSignal = () => (timeoutMs === null ? undefined : AbortSignal.timeout(timeoutMs));
-  if (endpoint.kind === "unix" || endpoint.hosts.length <= 1) {
-    const res = await fetch(url, { ...requestInit, signal: timeoutSignal() });
-    verifyAppVariant(endpoint, res);
-    return res;
-  }
+  const params = toIpcCallParams(url, withExpectedAppVariant(endpoint, init));
+  const addresses: ServerAddress[] =
+    endpoint.kind === "unix"
+      ? [{ unix: endpoint.path }]
+      : endpoint.hosts.map((hostname) => ({ hostname, port: endpoint.port }));
   let lastError: unknown;
-  for (const host of endpoint.hosts) {
-    const target = new URL(url);
-    target.hostname = host;
+  for (const address of addresses) {
     let res: Response;
     try {
-      res = await fetch(target.toString(), {
-        ...requestInit,
-        signal: timeoutSignal(),
-      });
+      res = await requestServer(address, params, timeoutMs);
     } catch (err) {
       lastError = err;
       continue;
@@ -353,7 +356,7 @@ async function ipcFetch(
  * タイムアウトを外した状態で1つ目が無応答だと2つ目へ移れず永久に止まる
  * （ミラーモードでは誰もlistenしていないポートへの接続が接続拒否ではなく無応答になる）。
  * pingは通常のタイムアウト付きで投げられるので、これで生きているホストを先に確定させる。
- * unix socketは接続先が死んでいればfetchが即座に失敗するため絞り込みは不要
+ * unix socketは接続先が死んでいれば繋ぐのが即座に失敗するため絞り込みは不要
  */
 async function pinReachableHost(endpoint: IpcEndpoint): Promise<IpcEndpoint> {
   if (endpoint.kind !== "tcp") return endpoint;
@@ -369,18 +372,16 @@ async function pinReachableHost(endpoint: IpcEndpoint): Promise<IpcEndpoint> {
 
 /**
  * 接続失敗の原因をわかりやすい文言に差し替える。
- * unix socket: ソケット未存在・プロセス不在・不正ファイルいずれも
- * err.code === "FailedToOpenSocket" になる（Bunのfetch実装、実機確認済み）。
- * デフォルトの文言("Was there a typo in the url or port?")はunix socket用途では
- * わかりにくいため、原因（アプリ未起動の可能性）を示す文言に差し替える。
+ * unix socket: ソケット未存在・プロセス不在・不正ファイルはどれも繋げない（ServerUnreachableError）ので、
+ * 原因（サーバー未起動の可能性）を示す文言にする。
  * tcp（WSLブリッジ）: 接続拒否・タイムアウトいずれもWindows側アプリ未起動、または
  * 古いバージョンでTCPブリッジ自体が存在しない可能性を示す文言にする。
  */
 function describeError(endpoint: IpcEndpoint, err: unknown): string {
   if (endpoint.kind === "unavailable") return endpoint.reason;
   if (endpoint.kind === "unix") {
-    if (err instanceof Error && (err as { code?: string }).code === "FailedToOpenSocket") {
-      return "アプリが起動していない可能性があります。`mise run start`で起動してから再実行してください";
+    if (err instanceof ServerUnreachableError) {
+      return `niwatermのサーバー（${endpoint.path}）へ繋げませんでした。niwatermが起動していない可能性があります。起動してから再実行してください`;
     }
     return String(err);
   }

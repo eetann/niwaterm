@@ -2,7 +2,6 @@ import type { StatusBarContext } from "@niwaterm/config";
 import { cleanup, effect, Image, mount, openUrl, setTheme, signal, untracked, View } from "nsh";
 import { Application, displays, Window, type WindowRef } from "nsh/desktop";
 import { AppInfo } from "niwaterm-native";
-import { platform } from "process";
 import {
   APPLY_STARTUP_LAYOUT,
   type ApplyAndBindStartupLayoutResult,
@@ -17,7 +16,6 @@ import { createAppConfig, hostClipboard, type AppConfig } from "./config/app-con
 import { createGuiFeatures } from "./ipc/app-ipc";
 import { createNotifier } from "./ui/notifier";
 import { setCopiedWindowSource } from "./terminal/clipboard";
-import { serveIpc } from "./ipc/ipc-server";
 import {
   connectRemoteModel,
   createRemoteAppState,
@@ -44,7 +42,6 @@ import { WindowResizeEdges } from "./ui/window-resize-edges";
 import { guiFeatureHandlers } from "../../packages/core/gui-features";
 import { guiNiwaHandlers } from "../../packages/core/gui-niwa";
 import type { Handler } from "../../packages/protocol/src/rpc";
-import { createIpcRelay } from "./server/ipc-relay";
 import { decideGuiClose, GUI_CLOSE_DIALOG } from "./server/gui-close";
 import { connectOrLaunchServer } from "./server/server-launch";
 import { SERVER_SHUTDOWN } from "../../packages/protocol/src/lifecycle";
@@ -98,26 +95,6 @@ function newWindowSize(): { width: number; height: number } {
     }));
   const { width, height } = defaultWindowFrame(workAreas);
   return { width, height };
-}
-
-/**
- * CLI（niwa）からの接続を受け、要求をサーバーへ中継する（CLIはGUIのソケットへ繋いでくるため）。
- * アプリを閉じるとソケットと`bridge-port`を消す
- */
-function useIpcServer(remote: RemoteModelConnection): void {
-  const log = (message: string) => console.log(`[ipc] ${message}`);
-  try {
-    const serving = serveIpc({
-      socketPath: AppInfo.socketPath(),
-      bridge: platform === "windows",
-      handler: createIpcRelay((method, params) => remote.client.call(method, params)),
-      log,
-    });
-    cleanup(() => serving.close());
-  } catch (err) {
-    // 同じアプリ名のインスタンスが既に動いているなど。CLIが使えないだけで、ターミナルは使える
-    console.error(`[ipc] CLIからの接続を受けられません: ${String(err)}`);
-  }
 }
 
 /** サーバーから回ってくるGUIの機能の呼び出しに答え始める */
@@ -264,7 +241,6 @@ function App(props: { remote: RemoteModelConnection }) {
     sendNotification: (n) => notifier.send(n),
     activateWindow,
   });
-  useIpcServer(remote);
   serveGui(remote, {
     ...appConfig.serverHandlers,
     ...guiFeatureHandlers(guiFeatures),

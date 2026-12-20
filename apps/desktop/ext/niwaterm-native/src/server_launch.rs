@@ -50,8 +50,33 @@ pub struct LaunchOptions<'a> {
     pub state_dir: &'a Path,
     pub config: &'a Path,
     pub app_variant: &'a str,
-    /// タブのシェルへ渡すCLIの接続先（[`crate::ipc_server::cli_connection_env`]）
-    pub cli_env: Vec<(String, String)>,
+}
+
+/// このGUIが繋ぐサーバーのソケット。環境変数`NIWATERM_SERVER_SOCKET`で指定でき、無ければ状態ディレクトリの`server.sock`
+pub fn current_socket() -> PathBuf {
+    match std::env::var_os("NIWATERM_SERVER_SOCKET").filter(|s| !s.is_empty()) {
+        Some(socket) => PathBuf::from(socket),
+        None => crate::paths::with_process_env(|env| {
+            socket_path(&crate::paths::state_dir(env, crate::paths::APP_VARIANT))
+        }),
+    }
+}
+
+/// GUIが動かす子プロセス（シェルのプロファイル探しなど）へ渡す、niwa CLIの接続先をこのインスタンスの
+/// サーバーへ固定する環境変数（wipとdailyを同時に動かしたときの混線を防ぐ）。タブのシェルにはサーバーが
+/// 自分で同じものを渡す。ブリッジのポートは空にし、WSLのCLIには今のポートを`bridge-port`から読ませる
+pub fn cli_connection_env() -> Vec<(String, String)> {
+    vec![
+        (
+            "NIWATERM_SOCKET".to_owned(),
+            current_socket().to_string_lossy().into_owned(),
+        ),
+        ("NIWATERM_BRIDGE_PORT".to_owned(), String::new()),
+        (
+            "NIWATERM_APP_VARIANT".to_owned(),
+            crate::paths::APP_VARIANT.to_owned(),
+        ),
+    ]
 }
 
 /// サーバーを起動する。待ち受けを始めるのは待たない（呼び出し元が繋げるまで試す）
@@ -80,10 +105,9 @@ pub fn launch(options: &LaunchOptions) -> Result<(), String> {
         .stdin(Stdio::null())
         .stdout(log)
         .stderr(log_err);
-    // サーバーのタブのシェルはサーバーの環境変数を引き継ぐ。CLIの接続先はここで決める
-    // （GUIの起動元から引き継いだ別のインスタンスの値を残さない）
-    for (key, value) in &options.cli_env {
-        command.env(key, value);
+    // WSLのCLIはWindowsのunix domain socketへ繋げないので、TCPでも待ち受けさせる
+    if cfg!(windows) {
+        command.arg("--bridge");
     }
     command.env_remove("NIWATERM_SERVER_SOCKET");
     spawn_detached(&mut command).map_err(|e| format!("{}を起動できません: {e}", exe.display()))

@@ -36,7 +36,7 @@ impl ShellRun {
             return Err("argv must not be empty".into());
         };
         // タブ（session.rs）と同じく、中で叩くniwa CLIの接続先をこのインスタンスへ固定する
-        let mut extra = crate::ipc_server::cli_connection_env();
+        let mut extra = crate::server_launch::cli_connection_env();
         extra.extend(
             options
                 .get("env")
