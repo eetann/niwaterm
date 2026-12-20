@@ -1,19 +1,15 @@
-// コア（packages/core/board.ts等）の`TerminalSession`を、Rust拡張の`TermSession`で作る。
-// PTYとエミュレータはRust側が持ち、ここは出力の待ち受けと、コアへの通知の受け渡しだけをする。
+// サーバーの端末の複製（Rust拡張の`TermSession`、ADR 0012）を、コアの`TerminalSession`として扱う。
+// エミュレータはRust側が持ち、ここは出力の待ち受けと、選択・コピーモードなど手元で行う操作の受け渡しをする。
 // 描画は`TerminalPane`が`TermSession.id()`で同じセッションを引いて行う。
 
 import { Clipboard, signal } from "nsh";
 import { TermSession } from "niwaterm-native";
 import { decodePwdReport } from "../../../packages/core/pwd-report";
-import { appendCommandArgs, shellCommand } from "../../../packages/core/shell-command";
 import type {
   TerminalRenderState,
   TerminalSession,
   TerminalSessionCallbacks,
-  TerminalSessionOptions,
 } from "../../../packages/core/terminal-session";
-import { applyWslCdArg } from "../../../packages/core/wsl-cwd";
-import { hostPlatform } from "../host-platform";
 import type { AttachedTerminal } from "../server/server-client";
 import { copyToClipboard } from "./clipboard";
 import { type CopyModeStatus, createCopyMode } from "./copy-mode";
@@ -28,11 +24,6 @@ const INITIAL_COMMAND_QUIET_MS = 150;
  * 短くしすぎると、起動の遅いシェルではプロンプト表示前に流してしまう
  */
 const INITIAL_COMMAND_TIMEOUT_MS = 5000;
-/**
- * WSLのタブの上限。止まっているディストロ（VMごと止まっている場合も）の起動は数十秒かかり、
- * その間wsl.exeは何も出力しないため、通常の上限ではプロンプトが出る前に流してしまう
- */
-const WSL_INITIAL_COMMAND_TIMEOUT_MS = 60_000;
 /**
  * 静穏後もbracketed paste（DEC 2004）が無効なままのときに、有効化を待ち直す上限。
  * シェルはこれを行編集の開始時に有効化するため、有効＝コマンドを受け取れる状態という合図になる。
@@ -132,32 +123,6 @@ const defaultHost: NshSessionHost = {
   copy: copyToClipboard,
 };
 
-/** 手元のPTYでシェルを起動する */
-export function createNshSession(
-  opts: TerminalSessionOptions,
-  host: NshSessionHost = defaultHost,
-): TerminalSession {
-  const argv = shellCommand(opts.shell, hostPlatform());
-  const cwd = applyWslCdArg(argv, opts.cwd, hostPlatform());
-  const initialCommandTimeoutMs =
-    argv[0]?.toLowerCase() === "wsl.exe"
-      ? WSL_INITIAL_COMMAND_TIMEOUT_MS
-      : INITIAL_COMMAND_TIMEOUT_MS;
-  appendCommandArgs(argv, opts.command, opts.captureStdoutTo);
-  const native = new TermSession({
-    argv,
-    cols: opts.cols,
-    rows: opts.rows,
-    cwd,
-    env: opts.env,
-    maxScrollback: opts.maxScrollback,
-  });
-  return wrapNative(native, opts, host, {
-    initialCommandTimeoutMs,
-    close: () => native.close(),
-  });
-}
-
 /**
  * サーバーの端末へattachした複製を、コアの`TerminalSession`として扱う（ADR 0012）。描画・選択・
  * コピーモードは手元の複製で動き、入力はサーバーへ送る。閉じるとサーバーから外す（シェルは止めない）。
@@ -178,7 +143,7 @@ export function createReplicaSession(
 
 interface NativeBehavior {
   initialCommandTimeoutMs: number;
-  /** 閉じる（PTYならシェルを止め、複製ならサーバーから外す） */
+  /** 閉じる（サーバーから外す。シェルは止めない） */
   close(): void;
 }
 

@@ -19,7 +19,7 @@ pub fn socket_path(state_dir: &Path) -> PathBuf {
 }
 
 /// サーバーの実行ファイル。`NIWATERM_SERVER_EXE`で指定でき、無ければGUIの実行ファイルの隣
-/// （パッケージ版はここに同梱する）。開発中のビルドはリポジトリのapps/server/target/を見る
+/// （パッケージ版はここに同梱する）。開発中のビルドはリポジトリのapps/server/target/debug/を見る
 fn executable() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("NIWATERM_SERVER_EXE").filter(|p| !p.is_empty()) {
         return Some(PathBuf::from(path));
@@ -30,17 +30,14 @@ fn executable() -> Option<PathBuf> {
     beside.filter(|p| p.is_file()).or_else(dev_build)
 }
 
-/// リポジトリでビルドしたサーバー。`mise run start`はdebugでビルドするが、手元でreleaseを作ることも
-/// あるので新しい方を使う
+/// リポジトリでビルドしたサーバー（`mise run start`がdebugでビルドする）。releaseはlibghostty-vtを
+/// 実行ファイルの隣にしか探さないので、リポジトリのtarget/からは動かない
 #[cfg(debug_assertions)]
 fn dev_build() -> Option<PathBuf> {
-    let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../server/target");
-    ["debug", "release"]
-        .iter()
-        .map(|profile| target.join(profile).join(EXE_NAME))
-        .filter_map(|p| Some((p.metadata().ok()?.modified().ok()?, p)))
-        .max_by_key(|(modified, _)| *modified)
-        .map(|(_, p)| p)
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../server/target/debug")
+        .join(EXE_NAME);
+    path.is_file().then_some(path)
 }
 
 #[cfg(not(debug_assertions))]

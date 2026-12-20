@@ -1,26 +1,20 @@
-import type { NiwaNotifyOptions, StatusBarContext } from "@niwaterm/config";
+import type { StatusBarContext } from "@niwaterm/config";
 import { cleanup, effect, Image, mount, openUrl, setTheme, signal, untracked, View } from "nsh";
 import { Application, displays, Window, type WindowRef } from "nsh/desktop";
 import { AppInfo } from "niwaterm-native";
 import { platform } from "process";
-import { resolveBoardNewTabCwd } from "../../packages/core/board-worktree";
 import {
   APPLY_STARTUP_LAYOUT,
   type ApplyAndBindStartupLayoutResult,
-  applyStartupLayouts,
 } from "../../packages/core/board-startup";
-import { resolveBoard, resolveTerminal } from "../../packages/core/config-resolve";
-import { decideResumeCommand, isBoardResumeEnabled } from "../../packages/core/resume-command";
+import { resolveTerminal } from "../../packages/core/config-resolve";
 import { defaultWindowFrame } from "../../packages/core/window-frame";
-import { bellEventOf } from "../../packages/core/tab-context";
-import { createTextRememberedValuesStore } from "../../packages/core/command-templates";
-import { createDirExistenceCache } from "../../packages/core/dir-existence";
+import { createMemoryRememberedValuesStore } from "../../packages/core/command-templates";
 import { createWslHomeResolver } from "../../packages/core/wsl-home";
 import { lookupWslHome } from "./terminal/wsl-home-lookup";
 import type { TabId } from "../../packages/core/tile-layout";
 import { createAppConfig, hostClipboard, type AppConfig } from "./config/app-config";
-import { createLayoutSource } from "./config/project-config";
-import { createAppIpcHandler, createGuiFeatures } from "./ipc/app-ipc";
+import { createGuiFeatures } from "./ipc/app-ipc";
 import { createNotifier } from "./ui/notifier";
 import { setCopiedWindowSource } from "./terminal/clipboard";
 import { serveIpc } from "./ipc/ipc-server";
@@ -36,17 +30,10 @@ import { createUiDialogs } from "./ui/ui-dialog";
 import { setLayoutKeystroke } from "./keys/keystroke";
 import { useKeybindings } from "./keys/use-keybindings";
 import { hostPlatform } from "./host-platform";
-import { createAppState, type AppState, type AppStates } from "./layout/app-state";
+import type { AppStates } from "./layout/app-state";
 import { BoardView } from "./layout/BoardView";
-import { popupCaptureFiles } from "./terminal/popup-capture-files";
 import { detectShellProfiles } from "./terminal/shell-profiles";
 import { setTerminalColors } from "./terminal/session";
-import {
-  createStateSaver,
-  loadPersistedState,
-  PERSISTED_BACKUP_FILE,
-  PERSISTED_FILE,
-} from "./layout/persistence";
 import { themeFromAppearance } from "./theme/app-theme";
 import { backgroundLayerOf } from "./theme/background";
 import { themeRevision } from "./ui/icons";
@@ -54,7 +41,7 @@ import { StatusBar, useStatusBar } from "./ui/status-bar";
 import { createSidebarState } from "./ui/sidebar-state";
 import { SIDEBAR_TOOLBAR_HEIGHT, useSidebarToolbar } from "./ui/sidebar-toolbar";
 import { WindowResizeEdges } from "./ui/window-resize-edges";
-import { type GuiFeatures, guiFeatureHandlers } from "../../packages/core/gui-features";
+import { guiFeatureHandlers } from "../../packages/core/gui-features";
 import { guiNiwaHandlers } from "../../packages/core/gui-niwa";
 import type { Handler } from "../../packages/protocol/src/rpc";
 import { createIpcRelay } from "./server/ipc-relay";
@@ -69,9 +56,6 @@ const focusedWindows = new Set<string>(["main"]);
 
 /** 開いているOSウィンドウ。キーはWindowManagerのウィンドウid */
 const windowRefs = new Map<string, WindowRef>();
-
-/** コマンドテンプレートの前回入力値の保存先（状態ディレクトリ） */
-const REMEMBERED_VALUES_FILE = "command-template-values.json";
 
 /** UIと端末の配色を設定の`appearance`へ追従させる */
 function useAppTheme(config: AppConfig): void {
@@ -117,34 +101,16 @@ function newWindowSize(): { width: number; height: number } {
 }
 
 /**
- * CLI（niwa）からの接続を受ける。アプリを閉じるとソケットと`bridge-port`を消す。
- * サーバーへ繋いでいるときは、受けた要求をサーバーへ中継する（CLIはGUIのソケットへ繋いでくるため）
+ * CLI（niwa）からの接続を受け、要求をサーバーへ中継する（CLIはGUIのソケットへ繋いでくるため）。
+ * アプリを閉じるとソケットと`bridge-port`を消す
  */
-function useIpcServer(
-  app: AppStates,
-  remote: RemoteModelConnection | null,
-  config: AppConfig,
-  features: GuiFeatures,
-): void {
+function useIpcServer(remote: RemoteModelConnection): void {
   const log = (message: string) => console.log(`[ipc] ${message}`);
-  const handler =
-    app.local !== null
-      ? createAppIpcHandler({
-          appVariant: variant,
-          pid: AppInfo.pid(),
-          windowManager: app.local,
-          config,
-          features,
-        })
-      : remote !== null
-        ? createIpcRelay((method, params) => remote.client.call(method, params))
-        : null;
-  if (handler === null) return;
   try {
     const serving = serveIpc({
       socketPath: AppInfo.socketPath(),
       bridge: platform === "windows",
-      handler,
+      handler: createIpcRelay((method, params) => remote.client.call(method, params)),
       log,
     });
     cleanup(() => serving.close());
@@ -160,37 +126,6 @@ function serveGui(remote: RemoteModelConnection, handlers: Record<string, Handle
     // 名乗れなくても描画と入力は使える。CLIのフォント・通知などGUIの機能だけが使えない
     console.error(`[server] GUIとして名乗れませんでした: ${String(err)}`);
   });
-}
-
-/**
- * 起動時レイアウト（restoreMode: "layout"）のBoardをプリセットで組み直す。返り値は済んだか。
- * 済むまでBoardを描かない。描くとタブの大きさが分かってPTYが起動し、プリセットのcommandを取りこぼすため
- */
-function useStartupLayouts(
-  app: AppState,
-  config: AppConfig,
-  notify: (options: NiwaNotifyOptions) => void,
-): () => boolean {
-  // サーバーへ繋いでいるときは、起動時レイアウトを適用しない（サーバーのモデルへはまだ組めない）
-  if (app.local === null) return () => true;
-  const ready = signal(false);
-  const resolved = config.resolved();
-  applyStartupLayouts(
-    app.local,
-    resolved.shellProfiles,
-    createLayoutSource(resolved.layouts),
-    resolved.resume.allow,
-    (error) => {
-      console.error(`[layout] ${error.title}: ${error.body}`);
-      notify(error);
-    },
-  )
-    .catch((err: unknown) => {
-      console.error(`[layout] 起動時レイアウトを適用できませんでした: ${String(err)}`);
-      notify({ title: "起動時レイアウトを適用できませんでした", body: String(err) });
-    })
-    .finally(() => ready.set(true));
-  return ready;
 }
 
 /** 設定ファイルをエディタで書くための型定義を設定ディレクトリへ置く。設定の読み込みには関係しない */
@@ -209,89 +144,32 @@ function syncConfigTypes(): void {
 // 設定の記号のキー（`:`など）を、US配列ではなく実際のキーボード配列のキーへ割り当てる
 setLayoutKeystroke((symbol) => AppInfo.keystrokeForChar(symbol));
 
-/** `remote`はサーバーへの接続。あればモデルはサーバーのものを描き、状態の保存・復元はサーバーが行う（ADR 0011） */
-function App(props: { remote: RemoteModelConnection | null }) {
-  const persisted: ReturnType<typeof loadPersistedState> =
-    props.remote === null ? loadPersistedState() : { kind: "none" };
-  // WorkspaceManagerと設定はお互いを引くので、設定は後から作ってここで受け取る
+/**
+ * `remote`はサーバーへの接続。モデルと端末はサーバーが持ち、GUIはその状態を描いて操作を送る。
+ * 状態の保存・復元もサーバーが行う（ADR 0011）
+ */
+function App(props: { remote: RemoteModelConnection }) {
+  const remote = props.remote;
+  // 設定はアプリの状態の後に作るので、呼ばれた時点のものを引く
   let config: AppConfig | null = null;
-  const resolved = () => config?.resolved() ?? null;
-  // 描き直すたびに問い合わせるので、statは裏で間隔を空けて回す（dir-existence.ts）
-  const worktreeExistence = createDirExistenceCache({
-    onChange: () => app.refresh(),
-    dirExists: async (path) => AppInfo.dirExists(path),
-  });
-  cleanup(() => worktreeExistence.dispose());
   const isFocused = (windowId: string) =>
     focusedWindows.has(windowId === app.manager.mainWindowId ? "main" : windowId);
-  const app: AppStates =
-    props.remote !== null
-      ? createRemoteAppState({
-          connection: props.remote,
-          getMaxScrollback: () => (resolved()?.terminal ?? resolveTerminal(null)).scrollback,
-          isWindowFocused: isFocused,
-          onDisconnected: (error) => {
-            // モデルも端末もサーバーにあるので、繋がっていないGUIでは何もできない
-            const exiting = props.remote?.exiting() ?? null;
-            if (exiting !== null) {
-              console.log(`[server] サーバーが止まったので終わります（${exiting.reason}）`);
-              Application.quit();
-              return;
-            }
-            console.error(`[server] ${error}`);
-            Application.quit();
-          },
-          log: (message) => console.log(`[server] ${message}`),
-        })
-      : createAppState({
-          restoreFrom: persisted.kind === "restored" ? persisted.state : null,
-          persist: persisted.kind === "unreadable" ? undefined : createStateSaver(),
-          isWindowFocused: isFocused,
-          popupCaptureFiles,
-          configured: {
-            getDefaultShell: () => resolved()?.defaultShell,
-            getDefaultCwd: () => resolved()?.workspaceDefaultCwd,
-            getNewTabCwd: (worktreePath) => {
-              const mode = resolved()?.board.newTabCwd;
-              if (mode === undefined) return undefined;
-              return resolveBoardNewTabCwd(mode, worktreePath, (p) => AppInfo.dirExists(p));
-            },
-            getBoardNaming: () => (resolved()?.board ?? resolveBoard(null)).naming,
-            getMaxScrollback: () => (resolved()?.terminal ?? resolveTerminal(null)).scrollback,
-            resolveResumeCommand: (command, override) => {
-              const resume = resolved()?.resume;
-              if (!resume || !isBoardResumeEnabled(override, resume.enabled)) return null;
-              const decision = decideResumeCommand(command, resume.allow);
-              return decision.ok ? decision.command : null;
-            },
-            isWorktreeMissing: (worktreePath) => worktreeExistence.isMissing(worktreePath),
-            onBell: (tabId) => {
-              const current = resolved();
-              if (!current) return;
-              const windowId = app.manager.windowIdOfTab(tabId);
-              const event = bellEventOf(
-                app.manager,
-                tabId,
-                windowId !== null && isFocused(windowId),
-              );
-              if (!event) return;
-              if (!current.bellHandler) {
-                current.runDefaultBell(event);
-                return;
-              }
-              Promise.resolve(current.bellHandler(event)).catch((err: unknown) => {
-                console.error(`[config] bell handler failed: ${String(err)}`);
-              });
-            },
-          },
-          onAllWorkspacesClosed: () => {
-            try {
-              Application.quit();
-            } catch (err) {
-              console.error(`[app] 終了できませんでした: ${String(err)}`);
-            }
-          },
-        });
+  const app: AppStates = createRemoteAppState({
+    connection: remote,
+    getMaxScrollback: () => (config?.resolved().terminal ?? resolveTerminal(null)).scrollback,
+    isWindowFocused: isFocused,
+    onDisconnected: (error) => {
+      // モデルも端末もサーバーにあるので、繋がっていないGUIでは何もできない
+      const exiting = remote.exiting();
+      if (exiting !== null) {
+        console.log(`[server] サーバーが止まったので終わります（${exiting.reason}）`);
+      } else {
+        console.error(`[server] ${error}`);
+      }
+      Application.quit();
+    },
+    log: (message) => console.log(`[server] ${message}`),
+  });
   cleanup(() => app.dispose());
   setCopiedWindowSource(() => app.manager.getFocusedWindowId());
   // キーバインド・設定に頼まれたダイアログと、それを開くウィンドウ（頼まれた時点でフォーカスしていたもの）
@@ -341,35 +219,16 @@ function App(props: { remote: RemoteModelConnection | null }) {
       activateWindow(app.manager.windowIdOfTab(tabId as TabId));
     },
   });
-  // 復元が普段どおりに進まなかったことは気づいてもらう必要がある。バックアップから拾った場合は
-  // 直前の変更が落ちている可能性があり、読めなかった場合はこの起動のあいだレイアウトを保存しない
-  if (persisted.kind === "restored" && persisted.fromBackup) {
-    console.error(`[layout] 前回の状態をバックアップから復元しました: ${PERSISTED_BACKUP_FILE}`);
-    notifier.send({
-      title: "前回の状態をバックアップから復元しました",
-      body: `${PERSISTED_FILE}が読めなかったため、1世代前の控えから復元しました`,
-    });
-  } else if (persisted.kind === "unreadable") {
-    console.error(`[layout] 前回の状態を読めないため、保存を止めます: ${persisted.reason}`);
-    notifier.send({
-      title: "前回の状態を復元できません",
-      body: `上書きを防ぐため、この起動ではレイアウトを保存しません: ${persisted.reason}`,
-    });
-  }
   const appConfig = createAppConfig({
-    manager: app.local,
-    server: props.remote?.client.call ?? null,
+    server: remote.client.call,
     sendNotification: (n) => notifier.send(n),
     platform: hostPlatform(),
     configDir: AppInfo.configDir(),
     packageEntry: AppInfo.configPackageEntry(),
     detectShellProfiles: hostPlatform() === "win32" ? detectShellProfiles : undefined,
     fileExists: (path) => AppInfo.fileExists(path),
-    rememberedValues: createTextRememberedValuesStore({
-      read: () => AppInfo.readStateFile(REMEMBERED_VALUES_FILE),
-      write: (text) => AppInfo.writeStateFile(REMEMBERED_VALUES_FILE, text),
-      log: (message) => console.error(`[commandTemplates] ${message}`),
-    }),
+    // コマンドテンプレートの入力値はサーバーが覚える（入力値を確かめて送る文字列を作るのはサーバー）
+    rememberedValues: createMemoryRememberedValuesStore(),
     openCommandTemplate: (templateId) => openUi({ kind: "commandTemplate", templateId }),
     ui: niwaUi,
     // CLIの接続先（NIWATERM_SOCKET・NIWATERM_BRIDGE_PORT等）はRust拡張のShellRunが入れる
@@ -405,29 +264,26 @@ function App(props: { remote: RemoteModelConnection | null }) {
     sendNotification: (n) => notifier.send(n),
     activateWindow,
   });
-  useIpcServer(app, props.remote, appConfig, guiFeatures);
-  if (props.remote !== null) {
-    const remote = props.remote;
-    serveGui(remote, {
-      ...appConfig.serverHandlers,
-      ...guiFeatureHandlers(guiFeatures),
-      ...guiNiwaHandlers(
-        {
-          clipboard: hostClipboard,
-          openLinkExternal: (url) => void openUrl(url),
-          openCommandTemplate: (templateId) => openUi({ kind: "commandTemplate", templateId }),
-          ui: niwaUi,
-          isWindowFocused: isFocused,
-        },
-        // ダイアログの入力の変化。サーバーは知らせを受けないので、呼び出しで返して答えは捨てる
-        (method, params) => {
-          remote.client.call(method, params).catch((err: unknown) => {
-            console.error(`[server] ${method}: ${String(err)}`);
-          });
-        },
-      ),
-    });
-  }
+  useIpcServer(remote);
+  serveGui(remote, {
+    ...appConfig.serverHandlers,
+    ...guiFeatureHandlers(guiFeatures),
+    ...guiNiwaHandlers(
+      {
+        clipboard: hostClipboard,
+        openLinkExternal: (url) => void openUrl(url),
+        openCommandTemplate: (templateId) => openUi({ kind: "commandTemplate", templateId }),
+        ui: niwaUi,
+        isWindowFocused: isFocused,
+      },
+      // ダイアログの入力の変化。サーバーは知らせを受けないので、呼び出しで返して答えは捨てる
+      (method, params) => {
+        remote.client.call(method, params).catch((err: unknown) => {
+          console.error(`[server] ${method}: ${String(err)}`);
+        });
+      },
+    ),
+  });
   const quit = () => {
     app.dispose();
     Application.quit();
@@ -439,11 +295,6 @@ function App(props: { remote: RemoteModelConnection | null }) {
    * 閉じるのをやめたらfalseを返す
    */
   const requestQuit = async (): Promise<boolean> => {
-    const remote = props.remote;
-    if (remote === null) {
-      quit();
-      return true;
-    }
     if (untracked(closing)) return false;
     closing.set(true);
     const choice = await decideGuiClose(
@@ -503,7 +354,6 @@ function App(props: { remote: RemoteModelConnection | null }) {
       keys.reset();
     }
   };
-  const ready = useStartupLayouts(app, appConfig, (n) => notifier.send(n));
   const appearance = appConfig.appearance;
   // タイトルバーを隠すと、移動はサイドバーのツールバーのドラッグで行う
   const titleBarHidden = () => appearance().titleBar === "hidden";
@@ -585,7 +435,7 @@ function App(props: { remote: RemoteModelConnection | null }) {
                 )}
               </If>
               <View class="flex-1">
-                <If when={ready() && shown()}>
+                <If when={shown()}>
                   {() => (
                     <BoardView
                       app={app.forWindow(windowId())}
@@ -595,14 +445,11 @@ function App(props: { remote: RemoteModelConnection | null }) {
                       fontFamily={() => appearance().fontFamily}
                       holdInput={keys.awaiting}
                       shellProfiles={() => appConfig.resolved().shellProfiles}
-                      applyStartupLayout={
-                        props.remote === null
-                          ? undefined
-                          : (input) =>
-                              props.remote!.client.call(
-                                APPLY_STARTUP_LAYOUT,
-                                input,
-                              ) as Promise<ApplyAndBindStartupLayoutResult>
+                      applyStartupLayout={(input) =>
+                        remote.client.call(
+                          APPLY_STARTUP_LAYOUT,
+                          input,
+                        ) as Promise<ApplyAndBindStartupLayoutResult>
                       }
                       config={appConfig}
                       sidebarVisible={sidebar.visible}

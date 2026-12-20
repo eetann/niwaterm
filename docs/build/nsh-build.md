@@ -113,14 +113,14 @@ Windowsでは新しいConPTY（`conpty.dll`＋`OpenConsole.exe`）を同梱し�
 
 タブのプロセスとワークスペースのモデルは、GUIとは別のプロセスのサーバー（`apps/server/`、ADR 0011）が持つ。GUIは起動するとまず状態ディレクトリの`server.sock`へ繋ぎ、いなければサーバーを起動してから繋ぐ（`ext/niwaterm-native/src/server_launch.rs`）。設定・状態のディレクトリとアプリ名はGUIと同じものを渡し、サーバーの出力は状態ディレクトリの`server.log`へ書く。
 
-- サーバーの実行ファイルは、GUIの実行ファイルの隣（`mise run package`がreleaseでビルドして置く）→（debugビルドのみ）`apps/server/target/`のdebug・releaseのうち新しい方の順に探す。`NIWATERM_SERVER_EXE`で指定もできる。`mise run start`は先に`apps/server`をdebugでビルドする
+- サーバーの実行ファイルは、GUIの実行ファイルの隣（`mise run package`がreleaseでビルドして置く）→（debugビルドのみ）`apps/server/target/debug/`の順に探す。release版のサーバーはlibghostty-vtを実行ファイルの隣にしか探さないので、リポジトリからは動かない。`NIWATERM_SERVER_EXE`で指定もできる。`mise run start`は先に`apps/server`をdebugでビルドする
 - 環境変数`NIWATERM_SERVER_SOCKET`を渡すと、そのソケットのサーバーへ繋ぎ、起動はしない（手で立てたサーバーを試すとき）
 - GUIを閉じるときにサーバーを残すかは設定の`server.onGuiClose`で決まる。残したサーバーには次に起動したGUIが繋ぎ直すので、サーバーを作り直したら`mise run stop`で止めてから起動する（`stop`はこのワークツリーの`apps/`配下のプロセスを止めるので、サーバーも止まる）
 - **Windowsの`nsh run`（`mise run start`）では、閉じるときにサーバーを残せない**。WSLから起動した`nsh run`は抜けるのを許さないジョブオブジェクトの中にいて、GUIが終わるとサーバーも道連れになる。残す動きはエクスプローラーから起動したパッケージ版で確かめる
 
 ## CLIとのIPC
 
-`niwa` CLIからの接続は、Rust拡張の`IpcServer`（`ext/niwaterm-native/src/ipc_server/`）が受ける。nshの`net`は接続する側しか無いため、待ち受けはRust側で持つ。HTTPを読んだら`ipc/ipc-server.ts`が`packages/core/ipc-handler.ts`へ渡し、その答えを書き戻す。
+`niwa` CLIからの接続は、Rust拡張の`IpcServer`（`ext/niwaterm-native/src/ipc_server/`）が受ける。nshの`net`は接続する側しか無いため、待ち受けはRust側で持つ。HTTPを読んだら`ipc/ipc-server.ts`がサーバーの`ipc.request`へ中継し（`server/ipc-relay.ts`）、サーバーの`packages/core/ipc-handler.ts`の答えを書き戻す。
 
 - 待ち受けるソケットは`paths.rs`の`socket_path`。Windowsでは加えて、WSLから繋ぐためのTCPブリッジ（ループバックとWSL用アダプタのIPv4、OSが割り当てたポート）を立て、実ポートを状態ディレクトリの`bridge-port`へ書く（[Windowsの手順](./windows-build.md)の「WSLディストロからniwaterm CLIを使う」）
 - WindowsのAF_UNIXはRustの標準ライブラリに無いため、Winsockを直接呼ぶ

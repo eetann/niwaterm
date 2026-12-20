@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { createAppState } from "./app-state";
+import { createLocalAppState } from "./fixtures/local-app-state";
 import { fakeSession } from "./fixtures/fake-session";
 import { tabAgentDot } from "./TabBar";
 
@@ -7,7 +7,7 @@ import { tabAgentDot } from "./TabBar";
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 test("エージェントが作業中・確認待ちのタブだけ点を出し、待機中やエージェントの無いタブには出さない", async () => {
-  const app = createAppState({ createSession: fakeSession, onAllWorkspacesClosed() {} });
+  const app = createLocalAppState({ createSession: fakeSession });
   const tileId = app.manager.getFocusedTileId();
   if (!tileId) throw new Error("タイルがありません");
   const tabId = app.manager.getActiveTabId(tileId);

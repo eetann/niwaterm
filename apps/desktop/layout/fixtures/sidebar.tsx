@@ -3,23 +3,24 @@ import { mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { createAppConfig } from "../../config/app-config";
 import { hostPlatform } from "../../host-platform";
-import { createAppState } from "../app-state";
+import { createLocalAppState } from "./local-app-state";
 import { BoardView } from "../BoardView";
 import { useSidebarToolbar } from "../../ui/sidebar-toolbar";
 import { fakeSession } from "./fake-session";
+import { applyAndBindStartupLayout } from "../../../../packages/core/board-startup";
+import { createLayoutSource } from "../../config/project-config";
 
 function App() {
   // ポップアップなどで走らせたコマンド（cwdと一緒に）
   const lastCommand = signal("none");
-  const app = createAppState({
+  const app = createLocalAppState({
     createSession: (opts) => {
       if (opts.command !== undefined) lastCommand.set(`${opts.cwd ?? ""}$ ${opts.command}`);
       return fakeSession();
     },
-    onAllWorkspacesClosed() {},
   });
   const baseConfig = createAppConfig({
-    manager: app.local,
+    server: async () => null,
     platform: hostPlatform(),
     configDir: "",
     packageEntry: null,
@@ -63,6 +64,15 @@ function App() {
       <BoardView
         app={app}
         config={config}
+        // サーバーの代わりに手元のモデルへ適用する
+        applyStartupLayout={(input) =>
+          applyAndBindStartupLayout(
+            app.manager,
+            [],
+            createLayoutSource(config.resolved().layouts),
+            input,
+          )
+        }
         fontSize={() => null}
         lineHeight={() => null}
         holdInput={() => false}

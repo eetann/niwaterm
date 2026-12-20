@@ -324,7 +324,6 @@ export function createRemoteAppState(options: RemoteAppStateOptions): AppStates 
     if (cached) return cached;
     const state: AppState = {
       manager: managerOf(windowId),
-      local: null,
       view: () => views.get(windowId)?.() ?? EMPTY_VIEW,
       refresh: refreshViews,
       revision,
@@ -336,7 +335,6 @@ export function createRemoteAppState(options: RemoteAppStateOptions): AppStates 
 
   return {
     manager,
-    local: null,
     view: () => views.get(focusedWindow())?.() ?? EMPTY_VIEW,
     windows,
     forWindow,

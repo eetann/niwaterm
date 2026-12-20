@@ -29,20 +29,17 @@ import {
 import { buildConfigSummary, type ConfigSummary } from "../../../packages/core/config-summary";
 import {
   type ComponentEvaluator,
-  createStatusBar,
   type CreateStatusBarOptions,
   resolvedStatusBarConfigOf,
   type StatusBarHandle,
 } from "../../../packages/core/status-bar";
 import {
-  createSidebarToolbar,
   resolvedSidebarToolbarConfigOf,
   type SidebarToolbarHandle,
 } from "../../../packages/core/sidebar-toolbar";
 import { type CreateNiwaApiDeps, isNiwa } from "../../../packages/core/niwa-api";
 import type { HostPlatform } from "../../../packages/core/host-platform";
 import type { NiwaUiHost } from "../../../packages/core/niwa-ui";
-import type { WorkspaceManager } from "../../../packages/core/workspace-manager";
 import { copyToClipboard } from "../terminal/clipboard";
 import { runShellCommand } from "../terminal/shell-run";
 import { watchUserConfig } from "./user-config";
@@ -62,8 +59,6 @@ function clampFontSize(size: number): number {
 }
 
 export interface AppConfigOptions {
-  /** 手元で動かしているモデル。GUIがサーバーのクライアントのときはnull（設定の反映はサーバーのモデルが行う） */
-  manager: WorkspaceManager | null;
   platform: HostPlatform;
   configDir: string;
   packageEntry: string | null;
@@ -85,10 +80,11 @@ export interface AppConfigOptions {
   /** `niwa.ui`のダイアログ・トーストを出す実体 */
   ui?: NiwaUiHost;
   /**
-   * サーバーへの呼び出し。あれば設定の関数（キー割り当て・ホバーボタン・ステータスバー等）はサーバーの設定VMで
-   * 動かし、この設定VMは関数を除いた定義を描くのに使う（packages/core/config-remote.ts）
+   * サーバーへの呼び出し。設定の関数（キー割り当て・ホバーボタン・ステータスバー等）はサーバーの設定VMで
+   * 動かし、この設定VMは関数を除いた定義（キーの表・部品の並び・外観など）を描くのに使う
+   * （packages/core/config-remote.ts）
    */
-  server?: RemoteCall | null;
+  server: RemoteCall;
 }
 
 export interface AppConfig {
@@ -105,9 +101,9 @@ export interface AppConfig {
   watch(): () => void;
   /** 設定ファイルを今すぐ読み直す（見張りを始める前は何もしない） */
   reload(): void;
-  /** ステータスバーの評価器。サーバーへ繋いでいればサーバーが評価する */
+  /** ステータスバーの評価器。部品はサーバーが評価する */
   createStatusBar(next: ResolvedConfig, opts: CreateStatusBarOptions): StatusBarHandle;
-  /** サイドバーのツールバーの評価器。サーバーへ繋いでいればサーバーが評価する */
+  /** サイドバーのツールバーの評価器。部品はサーバーが評価する */
   createSidebarToolbar(
     next: ResolvedConfig,
     opts: Omit<CreateStatusBarOptions, "hidden">,
@@ -132,7 +128,7 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
     },
   };
   const rememberedValues = options.rememberedValues ?? createMemoryRememberedValuesStore();
-  const server = options.server ?? null;
+  const server = options.server;
   // 帯を張るホバーボタンの答えがサーバーから届いた回数。描画が読み、届いたら引き直させる
   const hoverAnswers = signal(0);
   const remoteHandles = (local: ResolvedConfig, call: RemoteCall): RemoteHandles => {
@@ -191,7 +187,8 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
       host,
       detectedShellProfiles: detected,
       niwaApi: {
-        workspaceManager: options.manager,
+        // モデルはサーバーにあり、モデルを触る設定の関数もサーバーで動く
+        workspaceManager: null,
         clipboard: hostClipboard,
         runShell: runShellCommand,
         now: () => Date.now(),
@@ -212,7 +209,7 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
       rememberedValues,
       openCommandTemplate: (id) => options.openCommandTemplate?.(id),
     });
-    return server === null ? local : { ...local, ...remoteHandles(local, server) };
+    return { ...local, ...remoteHandles(local, server) };
   }
 
   const resolved = signal<ResolvedConfig>(resolve(null));
@@ -223,10 +220,6 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
     const next = resolve(config);
     vmHost.niwa = next.niwa;
     resolved.set(next);
-    // 起動済みのタブはスクロールバックの上限を読み直さないため、ここで配って回る
-    options.manager?.applyMaxScrollback(next.terminal.scrollback);
-    // 自動名は付いた時点の方式で固定されるので、方式を変えた分をここで付け直す
-    options.manager?.refreshBoardAutoNames();
   }
 
   options.detectShellProfiles?.().then(
@@ -342,7 +335,6 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
     },
     reload: () => reloadNow(),
     createStatusBar(next, opts) {
-      if (server === null) return createStatusBar(next.statusBar, next.niwa, opts);
       const definition = next.statusBar;
       return {
         ...remoteEvaluator(server, "statusBar", definition.components, opts),
@@ -350,7 +342,6 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
       };
     },
     createSidebarToolbar(next, opts) {
-      if (server === null) return createSidebarToolbar(next.sidebarToolbar, next.niwa, opts);
       const definition = next.sidebarToolbar;
       return {
         ...remoteEvaluator(server, "sidebarToolbar", definition.components, opts),

@@ -19,7 +19,6 @@ import {
 } from "nsh";
 import { TerminalPane } from "niwaterm-native";
 import {
-  applyAndBindStartupLayout,
   type ApplyAndBindStartupLayoutInput,
   type ApplyAndBindStartupLayoutResult,
 } from "../../../packages/core/board-startup";
@@ -50,7 +49,6 @@ import {
 } from "../browser/BrowserLayer";
 import type { BrowserKeySink } from "../browser/BrowserTab";
 import type { AppConfig } from "../config/app-config";
-import { createLayoutSource } from "../config/project-config";
 import { paneLinksOf } from "../terminal/links";
 import { handleSelectionEnd, type SelectionEndHost } from "../terminal/select-actions";
 import { SIDEBAR_TOOLBAR_HEIGHT, type SidebarToolbarProps } from "../ui/sidebar-toolbar";
@@ -71,10 +69,7 @@ interface BoardViewProps {
   onHeldKey: (text: string | null) => void;
   /** 設定。ブラウザタブ（カスタムビュー）を描くのに使う。省略時はブラウザタブを描かない */
   config?: AppConfig;
-  /**
-   * レイアウトのプリセットを今すぐ適用し、起動時レイアウトにも紐づける（サーバーのモデルへ頼む）。
-   * 省略時は手元のモデルへ適用する
-   */
+  /** レイアウトのプリセットを今すぐ適用し、起動時レイアウトにも紐づける（サーバーのモデルへ頼む） */
   applyStartupLayout?: (
     input: ApplyAndBindStartupLayoutInput,
   ) => Promise<ApplyAndBindStartupLayoutResult>;
@@ -756,20 +751,12 @@ export function BoardView(props: BoardViewProps) {
           ...(cwd !== undefined ? { cwd } : {}),
           ...(entry.projectRoot ? { trust: true } : {}),
         };
-        const m = props.app.local;
-        const applying = props.applyStartupLayout
-          ? props.applyStartupLayout(input)
-          : m !== null
-            ? applyAndBindStartupLayout(
-                m,
-                props.shellProfiles?.() ?? [],
-                createLayoutSource(props.config?.resolved().layouts ?? {}),
-                input,
-              )
-            : Promise.resolve<ApplyAndBindStartupLayoutResult>({
-                ok: false,
-                error: "レイアウトを適用する先がありません",
-              });
+        const applying =
+          props.applyStartupLayout?.(input) ??
+          Promise.resolve<ApplyAndBindStartupLayoutResult>({
+            ok: false,
+            error: "レイアウトを適用する先がありません",
+          });
         applying.then(
           (result) => {
             if (!result.ok) showLayoutError(entry.name, entry.projectRoot, result.error);

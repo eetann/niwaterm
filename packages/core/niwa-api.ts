@@ -56,7 +56,7 @@ export interface CreateNiwaApiDeps {
   runShell: (command: string, opts: ShellRunOptions) => Promise<ShellRunResult>;
   /** 現在時刻（エポックからのミリ秒） */
   now: () => number;
-  /** 操作・参照するモデル。nullならモデルを触る関数は投げる（GUIがサーバーのクライアントのとき） */
+  /** 操作・参照するモデル。nullならモデルを触る関数は投げる（GUIの設定VM。モデルはサーバーにある） */
   workspaceManager: WorkspaceManager | null;
   /** ホットリロードでの変化を反映するため、呼び出し毎に評価する */
   getShellProfiles: () => ShellProfile[];
@@ -153,10 +153,10 @@ function isCopyModeOptions<T extends { mode?: string }>(
 }
 
 export function createNiwaApi(deps: CreateNiwaApiDeps): NiwaApiHandle {
-  /** モデルを触るniwa.*の関数が呼ぶ。モデルが無い（GUIがサーバーのクライアントのとき）なら投げる */
+  /** モデルを触るniwa.*の関数が呼ぶ。モデルが無い（GUIの設定VM）なら投げる */
   function workspaceManager(): WorkspaceManager {
     if (deps.workspaceManager === null) {
-      throw new Error("この操作はGUIがサーバーへ繋いでいる間はまだ使えません");
+      throw new Error("この操作はサーバーの設定VMでしか使えません");
     }
     return deps.workspaceManager;
   }

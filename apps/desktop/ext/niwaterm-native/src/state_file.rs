@@ -1,4 +1,4 @@
-//! 状態ディレクトリ（`paths::state_dir`）のファイルの読み書き。workspaces.jsonなどを扱う。
+//! 状態ディレクトリ（`paths::state_dir`）のファイルの読み書き。GUIの見た目の状態（ui-state.json）を扱う。
 //! nshのファイルAPIはアプリの領域の外へ
 //! 書けないため、Rust側で読み書きする。
 

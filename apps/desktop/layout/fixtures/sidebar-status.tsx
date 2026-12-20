@@ -4,17 +4,16 @@ import { mount, signal, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { createAppConfig } from "../../config/app-config";
 import { hostPlatform } from "../../host-platform";
-import { createAppState } from "../app-state";
+import { createLocalAppState } from "./local-app-state";
 import { BoardView } from "../BoardView";
 import { fakeSession } from "./fake-session";
 
 function App() {
-  const app = createAppState({
+  const app = createLocalAppState({
     createSession: () => fakeSession(),
-    onAllWorkspacesClosed() {},
   });
   const config = createAppConfig({
-    manager: app.local,
+    server: async () => null,
     platform: hostPlatform(),
     configDir: "",
     packageEntry: null,

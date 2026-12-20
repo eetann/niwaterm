@@ -19,7 +19,7 @@ impl Env<'_> {
     }
 }
 
-/// IPCソケット・workspaces.jsonなどの置き場所。NIWATERM_STATE_DIRはE2Eテストが起動ごとに
+/// IPCソケット・サーバーのソケット・workspaces.jsonなどの置き場所（workspaces.jsonはサーバーが書く）。NIWATERM_STATE_DIRはE2Eテストが起動ごとに
 /// 使い捨てのディレクトリへ隔離するための口
 pub fn state_dir(env: &Env, variant: &str) -> PathBuf {
     if let Some(dir) = env.non_empty("NIWATERM_STATE_DIR") {

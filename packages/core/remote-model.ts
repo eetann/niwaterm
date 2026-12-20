@@ -1,5 +1,5 @@
 // サーバーから届いたモデルの状態（ウィンドウごとの`AppRenderState`）だけで、WorkspaceManagerの読む関数に
-// 答える。GUIがサーバーのクライアントのとき、手元にモデルを持たずに描画・キー割り当てが状態を引くため。
+// 答える。GUIは手元にモデルを持たず、描画・キー割り当てがこれで状態を引く。
 // 答え方は手元のWorkspaceManagerと揃える（Board一覧の骨格に載っているものから組み立てる）
 
 import type { BoardStatusEntry } from "./workspace-manager";

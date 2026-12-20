@@ -1,8 +1,8 @@
-// GUIがモデル（Window・Workspace・Board・Tile・Tab）へ触る口。手元のWindowManager（単体モード）と、
-// サーバーのモデルを写したもの（クライアントモード、server/remote-manager.ts）の両方がこれを満たす。
+// GUIがモデル（Window・Workspace・Board・Tile・Tab）へ触る口。サーバーのモデルを写したもの
+// （server/remote-app-state.ts）がこれを満たす。テストでは手元のWindowManagerも満たす。
 //
-// クライアントモードでは、変える操作はサーバーへ送るだけで答えを待たないので、戻り値を使わせない
-// （`void`にする）。読むものは、サーバーから届いた状態から答えられるものだけを並べる。
+// 変える操作はサーバーへ送るだけで答えを待たないので、戻り値を使わせない（`void`にする）。
+// 読むものは、サーバーから届いた状態から答えられるものだけを並べる。
 
 import type { ModelReader } from "../../../packages/core/remote-model";
 import type { WindowId, WindowListEntry } from "../../../packages/core/window-manager";

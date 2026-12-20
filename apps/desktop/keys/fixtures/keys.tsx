@@ -4,7 +4,7 @@ import type { PopupRenderState } from "../../../../packages/core/popup";
 import { Window } from "nsh/desktop";
 import { createAppConfig } from "../../config/app-config";
 import { hostPlatform } from "../../host-platform";
-import { createAppState } from "../../layout/app-state";
+import { createLocalAppState } from "../../layout/fixtures/local-app-state";
 import type { UiRequest } from "../../layout/BoardDialogs";
 import { BoardView } from "../../layout/BoardView";
 import { fakeSession } from "../../layout/fixtures/fake-session";
@@ -19,9 +19,9 @@ function popupGeometryLabel(popup: PopupRenderState | null): string {
 }
 
 function App() {
-  const app = createAppState({ createSession: fakeSession, onAllWorkspacesClosed() {} });
+  const app = createLocalAppState({ createSession: fakeSession });
   const config = createAppConfig({
-    manager: app.local,
+    server: async () => null,
     platform: hostPlatform(),
     configDir: "",
     packageEntry: null,

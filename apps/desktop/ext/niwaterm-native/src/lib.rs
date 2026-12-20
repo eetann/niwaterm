@@ -43,7 +43,7 @@ impl AppInfo {
         paths::APP_VARIANT.to_owned()
     }
 
-    /// IPCソケット・workspaces.jsonなどの置き場所。
+    /// IPCソケット・ui-state.jsonなどの置き場所。
     pub fn state_dir() -> String {
         paths::with_process_env(|env| paths::state_dir(env, paths::APP_VARIANT))
             .to_string_lossy()
@@ -119,7 +119,7 @@ impl AppInfo {
         crate::vt::build_info().map(|info| info.version)
     }
 
-    /// 状態ディレクトリのファイル`name`（workspaces.jsonなど）を読む。無ければnull。
+    /// 状態ディレクトリのファイル`name`（ui-state.jsonなど）を読む。無ければnull。
     pub fn read_state_file(name: String) -> Result<Option<String>, String> {
         state_file::read(&state_file::state_dir(), &name)
     }
@@ -146,11 +146,6 @@ impl AppInfo {
             .unwrap_or_default()
     }
 
-    /// 一時ファイルを置くディレクトリ（`popup open --capture-stdout`の受け渡し）。
-    pub fn temp_dir() -> String {
-        std::env::temp_dir().to_string_lossy().into_owned()
-    }
-
     /// `path`の中身を文字列で読む（カスタムビューのHTML）。読めなければnull。
     pub fn read_text_file(path: String) -> Option<String> {
         std::fs::read_to_string(path).ok()
@@ -162,22 +157,10 @@ impl AppInfo {
         custom_view_server::url_for(std::path::Path::new(&path))
     }
 
-    /// `path`の中身を読んで消す。無ければnull。
-    pub fn take_file(path: String) -> Option<Vec<u8>> {
-        let bytes = std::fs::read(&path).ok();
-        let _ = std::fs::remove_file(&path);
-        bytes
-    }
-
     /// このアプリを前面のプロセスにする（Windowsのみ）。他のアプリが前面にいるときの`WindowRef.focus()`が
     /// OSに拒まれないよう、その直前に呼ぶ。
     pub fn take_foreground() {
         foreground::take();
-    }
-
-    /// アプリのプロセスID（`niwa ping`が返す）。
-    pub fn pid() -> f64 {
-        f64::from(std::process::id())
     }
 
     /// 文字`ch`を今のキーボード配列で打つキーの、nshが呼ぶ名前（`";"`・`"shift+;"`）。

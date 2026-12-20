@@ -1,6 +1,4 @@
 import { expect, test } from "nsh/test";
-import { createAppState } from "../layout/app-state";
-import { fakeSession } from "../layout/fixtures/fake-session";
 import { createAppConfig } from "./app-config";
 
 /** file: URLをパスへ（Windowsは`/C:/...`の先頭の`/`を落とす） */
@@ -16,9 +14,8 @@ function fixtureDir(name: string): string {
 const packageEntry = toPath(new URL("../../../packages/config/src/index.ts", import.meta.url));
 
 test("OSで見つけたシェルが、後から届いてもプロファイルに並ぶ", async () => {
-  const app = createAppState({ createSession: fakeSession, onAllWorkspacesClosed() {} });
   const config = createAppConfig({
-    manager: app.local,
+    server: async () => null,
     platform: "win32",
     configDir: "",
     packageEntry: null,
@@ -30,38 +27,11 @@ test("OSで見つけたシェルが、後から届いてもプロファイルに
   });
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(config.resolved().shellProfiles.map((p) => p.id)).toEqual(["powershell", "wsl-NixOS"]);
-  app.dispose();
 });
 
-test("キーバインドのハンドラからniwa.reloadConfigを待つと、読み直した後に続きが走る", async () => {
-  const app = createAppState({ createSession: fakeSession, onAllWorkspacesClosed() {} });
-  const notified: (string | undefined)[] = [];
-  const config = createAppConfig({
-    manager: app.local,
-    platform: "linux",
-    configDir: fixtureDir("reload"),
-    packageEntry,
-    getShellRunEnv: () => ({}),
-    sendNotification: (n) => notified.push(n.title),
-    fileExists: () => true,
-  });
-  const stop = config.watch();
-  const before = config.resolved();
-  const entry = before.keybindings.bindings?.["r"];
-  const ref = typeof entry === "object" && entry !== null && "id" in entry ? entry : null;
-  expect(ref !== null).toBe(true);
-
-  await before.runKeybindHandler(String(ref?.id));
-  expect(config.resolved() === before).toBe(false);
-  expect(notified).toEqual(["reloaded"]);
-  stop();
-  app.dispose();
-});
-
-test("サーバーへ繋いでいれば、設定の関数はサーバーへ頼み、部品の値はサーバーから受け取る", async () => {
+test("設定の関数はサーバーへ頼み、部品の値はサーバーから受け取る", async () => {
   const calls: Array<{ method: string; params: unknown }> = [];
   const config = createAppConfig({
-    manager: null,
     platform: "linux",
     configDir: fixtureDir("reload"),
     packageEntry,
