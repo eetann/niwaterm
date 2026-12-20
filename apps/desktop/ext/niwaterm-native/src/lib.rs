@@ -9,6 +9,7 @@ mod ipc_server;
 mod keyboard_layout;
 mod paths;
 mod server_conn;
+mod server_launch;
 mod session;
 mod shell_run;
 mod state_file;
@@ -65,12 +66,52 @@ impl AppInfo {
         .into_owned()
     }
 
-    /// 繋ぐサーバーのソケット（環境変数`NIWATERM_SERVER_SOCKET`）。指定が無ければnullで、
-    /// GUIだけで動く。
+    /// 環境変数`NIWATERM_SERVER_SOCKET`で指定された、繋ぐサーバーのソケット。指定が無ければnull。
+    /// 指定されたサーバーはGUIから起動しない。
     pub fn server_socket() -> Option<String> {
         std::env::var("NIWATERM_SERVER_SOCKET")
             .ok()
             .filter(|s| !s.is_empty())
+    }
+
+    /// 指定が無いときに繋ぐサーバーのソケット（状態ディレクトリ）。
+    pub fn default_server_socket() -> String {
+        paths::with_process_env(|env| {
+            server_launch::socket_path(&paths::state_dir(env, paths::APP_VARIANT))
+        })
+        .to_string_lossy()
+        .into_owned()
+    }
+
+    /// サーバーを`socket`で待ち受けるように起動する。状態・設定はこのGUIと同じものを使わせる。
+    /// 待ち受けを始めるのは待たないので、繋げるまで試す。
+    pub fn launch_server(socket: String) -> Result<(), String> {
+        let (state_dir, config_dir) = paths::with_process_env(|env| {
+            (
+                paths::state_dir(env, paths::APP_VARIANT),
+                paths::config_dir(env),
+            )
+        });
+        let cli_env = ipc_server::cli_connection_env()
+            .into_iter()
+            .map(|(key, value)| {
+                // サーバーはこのGUIより長く残ることがあり、ブリッジのポートは起動のたびに変わる。
+                // 空にしておけば、CLIは今のポートをポートファイルから読む
+                let value = if key == "NIWATERM_BRIDGE_PORT" {
+                    String::new()
+                } else {
+                    value
+                };
+                (key, value)
+            })
+            .collect();
+        server_launch::launch(&server_launch::LaunchOptions {
+            socket: std::path::Path::new(&socket),
+            state_dir: &state_dir,
+            config: &config_dir.join("niwaterm.config.ts"),
+            app_variant: paths::APP_VARIANT,
+            cli_env,
+        })
     }
 
     /// 端末の複製に使うlibghostty-vtの版（サーバーへのhelloで名乗る）。読み込めなければ例外。

@@ -43,6 +43,7 @@ export default defineConfig({
             "layouts",
             "layouts/project-local",
             "resume",
+            "closing",
           ],
         },
         { label: "ワークツリー", items: ["worktrees", "worktrees/hooks"] },

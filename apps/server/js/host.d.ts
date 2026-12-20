@@ -87,6 +87,10 @@ interface NiwaServerHost {
   dirExists(path: string): boolean;
   /** ファイルがあるか */
   fileExists(path: string): boolean;
+  /** 一時ファイルを置くディレクトリ（`popup open --capture-stdout`の受け渡し） */
+  tempDir(): string;
+  /** `path`の中身を読んで消す。無ければnull */
+  takeFile(path: string): number[] | null;
   /**
    * PTYを使わずに子プロセスを動かす。`options`はpackages/core/process-run.tsの`RunProcessOptions`のJSON。
    * 終わると`__niwaServer.process(id, …)`へ`{ exitCode, stdout, stderr }`か`{ error }`が届く

@@ -149,14 +149,14 @@ impl Session {
         Ok(())
     }
 
-    /// サーバーから届いた端末のストリームを複製へ当て、起きた出来事と、シェルが終わったなら
-    /// その終了コードを返す。通し番号が合わなければ`writer`で送り直しを頼む
+    /// サーバーから届いた端末のストリームを複製へ当て、起きた出来事を返す。
+    /// 通し番号が合わなければ`writer`で送り直しを頼む
     fn apply_stream(
         &mut self,
         replicator: &mut Replicator,
         channel: &Channel,
         payloads: &[Vec<u8>],
-    ) -> (Vec<JsonValue>, Option<Option<i32>>) {
+    ) -> Vec<JsonValue> {
         let mut events = Vec::new();
         for payload in payloads {
             match replicator.apply(payload) {
@@ -172,7 +172,9 @@ impl Session {
                         log::warn!("[server] failed to follow a resize: {e}");
                     }
                 }
-                Ok(Some(Update::Exit(code))) => return (events, Some(code)),
+                // 終了はサーバーのモデルが知らせる。サーバーは閉じるまで画面を残し、終了の案内などを
+                // 続けて送ってくるので、複製は流し込み続ける
+                Ok(Some(Update::Exit(_))) => {}
                 Err(e) => {
                     if replicator.request_resync() {
                         log::info!("[server] resyncing a terminal: {e}");
@@ -181,7 +183,7 @@ impl Session {
                 }
             }
         }
-        (events, None)
+        events
     }
 }
 
@@ -391,10 +393,9 @@ impl TermSession {
             let channel = s.channel.take()?;
             let result = s.with(|session| {
                 let mut events = std::mem::take(&mut session.pending);
-                let (more, exit) = session.apply_stream(&mut replicator, &channel, &payloads);
-                events.extend(more);
+                events.extend(session.apply_stream(&mut replicator, &channel, &payloads));
                 session.touch();
-                (events, exit)
+                (events, None)
             });
             s.channel = Some(channel);
             s.source = Some(Source::Server(rx, replicator));
@@ -833,8 +834,7 @@ mod tests {
             }
             .encode(),
         );
-        let (_, exit) = apply(&mut term, &mut replicator, &payloads);
-        assert_eq!(exit, None);
+        apply(&mut term, &mut replicator, &payloads);
         assert!(text().contains("restored\nmore"), "{}", text());
         assert_eq!(term.size(), vec![30.0, 8.0]);
         assert!(term.selected_text().is_none());
@@ -856,12 +856,13 @@ mod tests {
         assert!(sent.try_recv().is_err());
         assert!(!text().contains("late"));
 
-        let (_, exit) = apply(
+        // シェルが終わっても複製は閉じない（終了の案内が続けて届く）
+        apply(
             &mut term,
             &mut replicator,
             &[ServerMessage::Exit(Some(0)).encode()],
         );
-        assert_eq!(exit, Some(Some(0)));
+        assert!(get(term.id).is_some());
 
         // 入力はチャネルへ送る
         term.write("ls\r".into());

@@ -3,15 +3,27 @@
 
 import { timers } from "./globals";
 
-import type { NiwatermConfig } from "@niwaterm/config";
+import type { NiwaNotifyOptions, NiwatermConfig } from "@niwaterm/config";
+import {
+  APPLY_STARTUP_LAYOUT,
+  applyAndBindStartupLayout,
+  applyAndBindStartupLayoutInputOf,
+  applyStartupLayouts,
+} from "../../../packages/core/board-startup";
 import { listHoverButtons } from "../../../packages/core/hover-buttons";
 import { createTextRememberedValuesStore } from "../../../packages/core/command-templates";
 import { createServerConfig } from "../../../packages/core/config-remote";
+import { GUI_METHODS } from "../../../packages/core/gui-features";
 import { remoteGuiNiwa } from "../../../packages/core/gui-niwa";
 import { createShellRunner, detectShellProfiles } from "../../../packages/core/process-run";
 import { createLayoutSource, type ProjectConfigHost } from "../../../packages/core/project-config";
 import { watchUserConfig } from "../../../packages/core/user-config";
 import type { Notify } from "../../../packages/protocol/src/control";
+import {
+  SERVER_EXITING,
+  SERVER_SHUTDOWN,
+  type ServerExitingParams,
+} from "../../../packages/protocol/src/lifecycle";
 import { loadServerConfig, openConfigVm } from "./config";
 import { createGuiClients } from "./gui";
 import { createServerIpc } from "./ipc";
@@ -22,8 +34,14 @@ import { createRpc, type Handler } from "../../../packages/protocol/src/rpc";
 import { createServerSessions } from "./session";
 import { createTerminals } from "./terminals";
 
-/** コマンドテンプレートの前回入力値の保存先（状態ディレクトリ。GUIだけのときと同じ名前） */
+/** コマンドテンプレートの前回入力値の保存先（状態ディレクトリ） */
 const REMEMBERED_VALUES_FILE = "command-template-values.json";
+
+/**
+ * 起動時レイアウトを組む前に、設定の読み込みとシェルの検出を待つ上限。設定の関数がGUIの機能を待つ・
+ * WSLが起動に手間取るなどで終わらなくても、クライアントが描き始められるようにする
+ */
+const STARTUP_WAIT_MS = 5000;
 
 const options = JSON.parse(__host.options) as ServerOptions;
 const terminals = createTerminals(__host);
@@ -54,17 +72,41 @@ const model = createServerModel({
           write: (name, text) => __host.writeStateFile(name, text),
         },
   dirExists: (path) => __host.dirExists(path),
+  popupCaptureFiles: {
+    pathFor: (tabId) => {
+      const sep = options.platform === "win32" ? "\\" : "/";
+      return `${__host.tempDir().replace(/[\\/]+$/u, "")}${sep}niwaterm-popup-capture-${tabId}.out`;
+    },
+    // コマンドが始まる前に閉じた場合はファイルが無く、null
+    take: (path) => {
+      const bytes = __host.takeFile(path);
+      return bytes === null ? null : new Uint8Array(bytes);
+    },
+  },
   log: __host.log,
   onChanged() {
-    if (subscribers.size === 0) return;
-    const message: Notify = { type: "notify", method: "model.changed", params: model.snapshot() };
-    const text = JSON.stringify(message);
-    for (const conn of subscribers) __host.send(conn, text);
+    broadcast("model.changed", model.snapshot());
   },
-  // GUIだけのときと同じく、最後のタブを閉じたら終わる（常駐の仕方はサーバーの起動・停止の作りで決める）
-  onAllClosed: () => __host.exit(),
+  // 最後のタブを閉じたら終わる
+  onAllClosed: () => exitServer("allClosed"),
   onBell: (tabId) => void niwa.bell(tabId),
 });
+
+function broadcast(method: string, params: unknown): void {
+  if (subscribers.size === 0) return;
+  const message: Notify = { type: "notify", method, params };
+  const text = JSON.stringify(message);
+  for (const conn of subscribers) __host.send(conn, text);
+}
+
+/**
+ * 繋いでいるクライアントへ終わることを知らせてから止める。知らせが無いまま切れたら、
+ * クライアントはサーバーが落ちたものとして扱う
+ */
+function exitServer(reason: ServerExitingParams["reason"]): void {
+  broadcast(SERVER_EXITING, { reason } satisfies ServerExitingParams);
+  __host.exit();
+}
 
 const gui = createGuiClients((conn, method, params) => rpc.call(conn, method, params));
 const guiNiwa = remoteGuiNiwa(gui.call, (message) => __host.log("error", `[config] ${message}`));
@@ -111,14 +153,15 @@ const config = loadServerConfig(
 );
 
 // Windowsで見つけたPowerShell・WSLのディストロを、設定のshell.profilesと合わせて並べる
-if (options.platform === "win32") {
-  void detectShellProfiles(processes.run, (message) => __host.log("log", message)).then(
-    (profiles) => {
-      model.setConfig(niwa.setDetectedShellProfiles(profiles));
-      serverConfig.rebuild();
-    },
-  );
-}
+const shellsDetected: Promise<void> =
+  options.platform === "win32"
+    ? detectShellProfiles(processes.run, (message) => __host.log("log", message)).then(
+        (profiles) => {
+          model.setConfig(niwa.setDetectedShellProfiles(profiles));
+          serverConfig.rebuild();
+        },
+      )
+    : Promise.resolve();
 
 const ipc = createServerIpc({
   appVariant: options.appVariant,
@@ -130,6 +173,46 @@ const ipc = createServerIpc({
   listHoverButtons: (tabId) => listHoverButtons(niwa.resolved(), model.manager, tabId),
 });
 
+/** GUIが名乗る前に起きた、利用者へ知らせること。名乗ったGUIへまとめて送る */
+const pendingNotices: NiwaNotifyOptions[] = [];
+
+function notice(n: NiwaNotifyOptions): void {
+  __host.log("error", `[layout] ${n.title}: ${n.body ?? ""}`);
+  pendingNotices.push(n);
+}
+
+function flushNotices(): void {
+  for (const n of pendingNotices.splice(0)) {
+    gui.call(GUI_METHODS.notify, n).catch((err: unknown) => {
+      __host.log("error", `[layout] 知らせを送れませんでした: ${String(err)}`);
+    });
+  }
+}
+
+/**
+ * 起動時レイアウト（restoreMode: "layout"）のBoardを、設定を読み、シェルを見つけてからプリセットで組み直す
+ * （プリセットのタブはWSLのディストロのプロファイルを指せる）。済むまで`model.subscribe`に答えない。
+ * 先に描かれるとタブの大きさが届いてPTYが起動し、プリセットの組み直しで閉じられてcommandを取りこぼすため。
+ * 描き始めてから設定を解き直すと、ステータスバーなどの部品をもう一度評価することにもなる
+ */
+const startup: Promise<void> = Promise.race([
+  Promise.all([config.settled, shellsDetected.catch(() => {})]),
+  new Promise<void>((resolve) => setTimeout(resolve, STARTUP_WAIT_MS)),
+])
+  .then(() => {
+    const resolved = niwa.resolved();
+    return applyStartupLayouts(
+      model.manager,
+      resolved.shellProfiles,
+      createLayoutSource(resolved.layouts, projectConfigHost),
+      resolved.resume.allow,
+      notice,
+    );
+  })
+  .catch((err: unknown) => {
+    notice({ title: "起動時レイアウトを適用できませんでした", body: String(err) });
+  });
+
 const handlers: Record<string, Handler> = {
   ping: () => ({ pong: true }),
   ...terminals.handlers,
@@ -137,13 +220,39 @@ const handlers: Record<string, Handler> = {
   ...ipc.handlers,
   ...guiNiwa.handlers,
   ...serverConfig.handlers,
+  "gui.register": (params, ctx) => {
+    const result = gui.handlers["gui.register"]!(params, ctx);
+    flushNotices();
+    return result;
+  },
   "config.status": () => config.status(),
   "model.snapshot": () => model.snapshot(),
   "model.call": (params) => model.call(params),
   // 以降の変化を`model.changed`で受け取る。今の状態を返す
-  "model.subscribe": (_params, { conn }) => {
+  "model.subscribe": async (_params, { conn }) => {
+    await startup;
     subscribers.add(conn);
     return model.snapshot();
+  },
+  // サイドバーのメニューから選んだプリセットを、今すぐ適用して起動時レイアウトにも紐づける
+  [APPLY_STARTUP_LAYOUT]: (params) => {
+    const input = applyAndBindStartupLayoutInputOf(params);
+    if (input === null) throw new Error("expected { boardId, preset, cwd?, trust? }");
+    const resolved = niwa.resolved();
+    return applyAndBindStartupLayout(
+      model.manager,
+      resolved.shellProfiles,
+      createLayoutSource(resolved.layouts, projectConfigHost),
+      input,
+    );
+  },
+  // 答えを返してから、状態を保存して止まる
+  [SERVER_SHUTDOWN]: () => {
+    setTimeout(() => {
+      model.flush();
+      exitServer("shutdown");
+    }, 0);
+    return null;
   },
   "model.unsubscribe": (_params, { conn }) => {
     subscribers.delete(conn);

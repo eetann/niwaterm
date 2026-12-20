@@ -106,6 +106,8 @@ export interface ServerConfigOptions {
 
 export interface ServerConfig {
   status(): ConfigStatus;
+  /** 最初の読み込みが済んだ（読めなかった・設定ファイルが無いときも済んだものとする） */
+  settled: Promise<void>;
   /** 変化を待たずに今すぐ読み直す（設定ファイルが無ければ何もしない） */
   reload(): void;
 }
@@ -117,7 +119,11 @@ export function loadServerConfig(
   watch: typeof watchUserConfig,
 ): ServerConfig {
   const status: ConfigStatus = { entry: options.entry, loaded: false, error: null };
-  const idle: ServerConfig = { status: () => ({ ...status }), reload: () => {} };
+  const idle: ServerConfig = {
+    status: () => ({ ...status }),
+    settled: Promise.resolve(),
+    reload: () => {},
+  };
   const { entry, packageEntry } = options;
   if (entry === null) return idle;
   if (packageEntry === null) {
@@ -125,6 +131,10 @@ export function loadServerConfig(
     options.log("error", `[config] ${status.error}`);
     return idle;
   }
+  let settle = () => {};
+  const settled = new Promise<void>((resolve) => {
+    settle = resolve;
+  });
   const niwa = options.niwa;
   const watching = watch({
     entry,
@@ -142,11 +152,13 @@ export function loadServerConfig(
       status.loaded = config !== null;
       status.error = null;
       options.onLoad?.(config);
+      settle();
     },
     onError(message) {
       status.error = message;
       options.log("error", `[config] ${message}`);
+      settle();
     },
   });
-  return { status: () => ({ ...status }), reload: watching.reload };
+  return { status: () => ({ ...status }), settled, reload: watching.reload };
 }

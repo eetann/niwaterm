@@ -267,11 +267,13 @@ export function createServerConfig(options: ServerConfigOptions): ServerConfig {
       const windowId = p(params)["windowId"] as string;
       const ctx = p(params)["ctx"] as StatusBarContext;
       const homeDir = p(params)["homeDir"] as string;
-      const homeChanged = component.windows.get(windowId)?.homeDir !== homeDir;
+      const known = component.windows.get(windowId);
+      const homeChanged = known !== undefined && known.homeDir !== homeDir;
+      const ctxChanged = known === undefined || JSON.stringify(known.ctx) !== JSON.stringify(ctx);
       component.windows.set(windowId, { ctx, homeDir });
       component.evaluator?.update(windowId, ctx);
       // 状況が同じなら評価器は評価し直さないので、ホームだけ変わったときは明示して評価し直す
-      if (homeChanged) component.evaluator?.refresh();
+      if (homeChanged && !ctxChanged) component.evaluator?.refresh();
       return null;
     },
     [CONFIG_METHODS.componentResend]: (params) => {

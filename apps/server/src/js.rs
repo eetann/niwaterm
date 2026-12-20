@@ -304,6 +304,20 @@ fn install_host<'js>(
             std::path::Path::new(&path).is_file()
         })?,
     )?;
+    host.set(
+        "tempDir",
+        Function::new(ctx.clone(), || {
+            std::env::temp_dir().to_string_lossy().into_owned()
+        })?,
+    )?;
+    host.set(
+        "takeFile",
+        Function::new(ctx.clone(), |path: String| {
+            let bytes = std::fs::read(&path).ok();
+            let _ = std::fs::remove_file(&path);
+            bytes
+        })?,
+    )?;
     let c = commands.clone();
     host.set(
         "runProcess",

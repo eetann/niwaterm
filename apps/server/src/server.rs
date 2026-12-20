@@ -294,10 +294,6 @@ impl Loop {
                 }
             }
             Event::Terminal { id, notice } => {
-                if matches!(notice, Notice::Exit(_)) {
-                    self.terminals.borrow_mut().remove(&id);
-                    self.channels.retain(|_, t| *t != id);
-                }
                 self.host.terminal(&id, &notice.to_json().to_string());
                 self.apply_commands();
             }
@@ -399,10 +395,12 @@ impl Loop {
                 Command::SetTimer { id, ms } => self.timers.set(id, Duration::from_millis(ms)),
                 Command::ClearTimer { id } => self.timers.clear(id),
                 Command::SpawnTerminal { id, options } => self.spawn_terminal(id, &options),
+                // 閉じた端末。シェルが終わっていても、閉じられるまでは画面を残している
                 Command::KillTerminal { id } => {
-                    if let Some(t) = self.terminals.borrow().get(&id) {
+                    if let Some(t) = self.terminals.borrow_mut().remove(&id) {
                         t.kill();
                     }
+                    self.channels.retain(|_, t| *t != id);
                 }
                 Command::Terminal { id, op } => {
                     if let Some(t) = self.terminals.borrow().get(&id) {

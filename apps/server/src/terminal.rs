@@ -332,6 +332,9 @@ struct Runner {
 
 impl Runner {
     fn run(mut self, rx: &Receiver<Msg>) {
+        // シェルが終わっても、閉じられるまでは画面を残す（終了の案内を書き足し、画面を取れるように）
+        let mut exited = false;
+        let mut killed = false;
         loop {
             let msg = match self.ready.next_wake() {
                 Some(at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
@@ -362,8 +365,13 @@ impl Runner {
                         a.writer.send(a.channel, &payload);
                     }
                     (self.notify)(Notice::Exit(code));
-                    return;
+                    if killed {
+                        return;
+                    }
+                    exited = true;
+                    self.ready = ReadyQueue::default();
                 }
+                Msg::Input(_) | Msg::Paste(_) | Msg::RunWhenReady { .. } if exited => {}
                 Msg::Input(data) => self.session.send_bytes(&data),
                 Msg::Resize { cols, rows, cell } => {
                     if self.session.fit(cols, rows, cell) {
@@ -413,7 +421,12 @@ impl Runner {
                         }
                     }
                 }
-                Msg::Kill => self.session.kill(),
+                // 閉じた。シェルが動いていれば止め、終わるのを待ってから抜ける
+                Msg::Kill if exited => return,
+                Msg::Kill => {
+                    killed = true;
+                    self.session.kill();
+                }
             }
         }
     }

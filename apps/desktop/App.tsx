@@ -1,10 +1,14 @@
 import type { NiwaNotifyOptions, StatusBarContext } from "@niwaterm/config";
 import { cleanup, effect, Image, mount, openUrl, setTheme, signal, untracked, View } from "nsh";
-import { displays, Window, type WindowRef } from "nsh/desktop";
+import { Application, displays, Window, type WindowRef } from "nsh/desktop";
 import { AppInfo } from "niwaterm-native";
-import { exit, platform } from "process";
+import { platform } from "process";
 import { resolveBoardNewTabCwd } from "../../packages/core/board-worktree";
-import { applyStartupLayouts } from "../../packages/core/board-startup";
+import {
+  APPLY_STARTUP_LAYOUT,
+  type ApplyAndBindStartupLayoutResult,
+  applyStartupLayouts,
+} from "../../packages/core/board-startup";
 import { resolveBoard, resolveTerminal } from "../../packages/core/config-resolve";
 import { decideResumeCommand, isBoardResumeEnabled } from "../../packages/core/resume-command";
 import { defaultWindowFrame } from "../../packages/core/window-frame";
@@ -54,6 +58,9 @@ import { type GuiFeatures, guiFeatureHandlers } from "../../packages/core/gui-fe
 import { guiNiwaHandlers } from "../../packages/core/gui-niwa";
 import type { Handler } from "../../packages/protocol/src/rpc";
 import { createIpcRelay } from "./server/ipc-relay";
+import { decideGuiClose, GUI_CLOSE_DIALOG } from "./server/gui-close";
+import { connectOrLaunchServer } from "./server/server-launch";
+import { SERVER_SHUTDOWN } from "../../packages/protocol/src/lifecycle";
 
 const variant = AppInfo.variant();
 
@@ -225,8 +232,14 @@ function App(props: { remote: RemoteModelConnection | null }) {
           isWindowFocused: isFocused,
           onDisconnected: (error) => {
             // モデルも端末もサーバーにあるので、繋がっていないGUIでは何もできない
+            const exiting = props.remote?.exiting() ?? null;
+            if (exiting !== null) {
+              console.log(`[server] サーバーが止まったので終わります（${exiting.reason}）`);
+              Application.quit();
+              return;
+            }
             console.error(`[server] ${error}`);
-            exit(1);
+            Application.quit();
           },
           log: (message) => console.log(`[server] ${message}`),
         })
@@ -273,7 +286,7 @@ function App(props: { remote: RemoteModelConnection | null }) {
           },
           onAllWorkspacesClosed: () => {
             try {
-              exit(0);
+              Application.quit();
             } catch (err) {
               console.error(`[app] 終了できませんでした: ${String(err)}`);
             }
@@ -417,18 +430,62 @@ function App(props: { remote: RemoteModelConnection | null }) {
   }
   const quit = () => {
     app.dispose();
-    exit(0);
+    Application.quit();
   };
+  // 閉じ方を決めている間に、もう一度閉じようとしても聞き直さない
+  const closing = signal(false);
+  /**
+   * 利用者がniwatermを閉じようとした。サーバーを止めるか残すかを決めてから終わる。
+   * 閉じるのをやめたらfalseを返す
+   */
+  const requestQuit = async (): Promise<boolean> => {
+    const remote = props.remote;
+    if (remote === null) {
+      quit();
+      return true;
+    }
+    if (untracked(closing)) return false;
+    closing.set(true);
+    const choice = await decideGuiClose(
+      appConfig.resolved().server.onGuiClose,
+      () =>
+        uiDialogs.open(app.manager.getFocusedWindowId(), {
+          kind: "dialog",
+          tree: GUI_CLOSE_DIALOG,
+          onChange: () => {},
+        }).result,
+    );
+    if (choice === null) {
+      closing.set(false);
+      return false;
+    }
+    if (choice === "stop") {
+      // 止まるまで待たない。サーバーは答えを返してから保存して止まる
+      await remote.client.call(SERVER_SHUTDOWN).catch((err: unknown) => {
+        console.error(`[server] サーバーを止められませんでした: ${String(err)}`);
+      });
+    }
+    quit();
+    return true;
+  };
+  // macOSのCmd+Q・アプリのメニューの終了も同じく決めてから終わる
+  cleanup(
+    Application.on("quitRequest", () => {
+      void requestQuit().then((quitting) => {
+        if (!quitting) Application.cancelQuitRequest();
+      });
+    }),
+  );
   const keys = useKeybindings(
     app,
     appConfig,
     {
-      quit: () => quit(),
+      quit: () => void requestQuit(),
       openUi,
       newWindow: () => app.manager.newWindow(),
       closeWindow: () => {
         const windowId = app.manager.getFocusedWindowId();
-        if (windowId === app.manager.mainWindowId) quit();
+        if (windowId === app.manager.mainWindowId) void requestQuit();
         else app.manager.closeWindow(windowId);
       },
     },
@@ -490,6 +547,11 @@ function App(props: { remote: RemoteModelConnection | null }) {
                 : { style: "default" }
             }
             frame={frameless() ? "none" : "default"}
+            // メインウィンドウの閉じるボタンでは、サーバーの扱いを決めてから閉じる
+            closeOnPress={!isMain()}
+            onClosePress={() => {
+              if (isMain()) void requestQuit();
+            }}
             // 背景を透かすときは、ウィンドウ自体を透明にして地はwindowトークンで塗る
             transparent={appearance().backgroundOpacity < 1}
             ref={(ref) => {
@@ -533,6 +595,15 @@ function App(props: { remote: RemoteModelConnection | null }) {
                       fontFamily={() => appearance().fontFamily}
                       holdInput={keys.awaiting}
                       shellProfiles={() => appConfig.resolved().shellProfiles}
+                      applyStartupLayout={
+                        props.remote === null
+                          ? undefined
+                          : (input) =>
+                              props.remote!.client.call(
+                                APPLY_STARTUP_LAYOUT,
+                                input,
+                              ) as Promise<ApplyAndBindStartupLayoutResult>
+                      }
                       config={appConfig}
                       sidebarVisible={sidebar.visible}
                       sidebarView={sidebar.view}
@@ -579,17 +650,21 @@ function App(props: { remote: RemoteModelConnection | null }) {
   );
 }
 
-// 環境変数`NIWATERM_SERVER_SOCKET`でサーバーを指定されたら、繋いでモデルの今の状態を受け取ってから描き始める
-const serverSocket = AppInfo.serverSocket();
-if (serverSocket === null) {
-  mount(() => <App remote={null} />);
-} else {
-  connectRemoteModel(serverSocket, (message) => console.log(`[server] ${message}`)).then(
-    (remote) => mount(() => <App remote={remote} />),
-    (err: unknown) => {
-      // モデルも端末もサーバーにあるので、繋げなければ何も描けない
-      console.error(`[server] ${serverSocket}へ繋げません: ${String(err)}`);
-      exit(1);
-    },
-  );
-}
+// サーバーへ繋ぎ（いなければ起動し）、モデルの今の状態を受け取ってから描き始める
+const serverLog = (message: string) => console.log(`[server] ${message}`);
+connectOrLaunchServer({
+  specifiedSocket: () => AppInfo.serverSocket() ?? null,
+  defaultSocket: () => AppInfo.defaultServerSocket(),
+  launch: (socket) => AppInfo.launchServer(socket),
+  connect: (socket) => connectRemoteModel(socket, serverLog),
+  now: () => Date.now(),
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  log: serverLog,
+}).then(
+  (remote) => mount(() => <App remote={remote} />),
+  (err: unknown) => {
+    // モデルも端末もサーバーにあるので、繋げなければ何も描けない
+    console.error(`[server] サーバーへ繋げません: ${String(err)}`);
+    Application.quit();
+  },
+);

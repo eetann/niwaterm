@@ -10,6 +10,7 @@ import type { LinkConfig } from "./link";
 import type { MouseConfig } from "./mouse";
 import type { Niwa } from "./niwa";
 import type { ResumeConfig } from "./resume";
+import type { ServerConfig } from "./server";
 import type { ShellConfig } from "./shell";
 import type { SidebarConfig } from "./sidebar";
 import type { StatusBarConfig } from "./status-bar";
@@ -125,6 +126,12 @@ export interface NiwatermConfig {
    * 例: { allow: ["nvim", "claude", "lazygit"] }
    */
   resume?: ResumeConfig;
+  /**
+   * niwatermを閉じたときに、タブのプロセスを持つサーバーを止めるか残すか。残したサーバーには
+   * 次に起動したniwatermが繋ぎ直し、閉じる前のタブがそのまま動いている。既定は閉じるたびに聞く。
+   * 例: { onGuiClose: "keep" }
+   */
+  server?: ServerConfig;
   /**
    * サイドバーの表示設定。ワークスペース一覧のBoard行に出すステータスライン（Board名の下の行）へ
    * 並べる項目と順番を指定する。未指定ならフェーズ・エージェント状態の2つが出る（ブランチはbuiltin:branchを足すと出る）。

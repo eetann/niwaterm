@@ -1,6 +1,7 @@
-// サーバーのQuickJSに無いグローバル（console・タイマー）を置く。ほかのモジュールが読み込まれた時点で
+// サーバーのQuickJSに無いグローバル（console・タイマー・TextDecoder）を置く。ほかのモジュールが読み込まれた時点で
 // 使えるよう、main.tsが最初にimportする
 
+import { ServerTextDecoder } from "./text-decoder";
 import { createTimers } from "./timers";
 
 export const timers = createTimers(__host);
@@ -18,4 +19,5 @@ Object.assign(globalThis, {
   setInterval: timers.setInterval,
   clearTimeout: timers.clear,
   clearInterval: timers.clear,
+  TextDecoder: ServerTextDecoder,
 });

@@ -2,6 +2,7 @@ import { describe, expect, test } from "./testing";
 import type { LayoutsConfig } from "@niwaterm/config";
 import {
   applyAndBindStartupLayout,
+  applyAndBindStartupLayoutInputOf,
   applyStartupLayouts,
   type StartupLayoutError,
   changeBoardStartup,
@@ -537,5 +538,20 @@ describe("applyStartupLayouts", () => {
     const { run, errors } = setup({ preset: "empty", restoreMode: "layout", projectRoot });
     await run({});
     expect(errors[0]?.body).toContain(projectRoot);
+  });
+});
+
+describe("applyAndBindStartupLayoutInputOf", () => {
+  test("制御チャネルで届いた値を読み、形が違えばnull", () => {
+    expect(applyAndBindStartupLayoutInputOf({ boardId: "b", preset: "dev" })).toEqual({
+      boardId: "b",
+      preset: "dev",
+    });
+    expect(
+      applyAndBindStartupLayoutInputOf({ boardId: "b", preset: "dev", cwd: "/r", trust: true }),
+    ).toEqual({ boardId: "b", preset: "dev", cwd: "/r", trust: true });
+    expect(applyAndBindStartupLayoutInputOf({ boardId: "b" })).toBeNull();
+    expect(applyAndBindStartupLayoutInputOf({ boardId: "b", preset: "dev", trust: 1 })).toBeNull();
+    expect(applyAndBindStartupLayoutInputOf(null)).toBeNull();
   });
 });

@@ -10,6 +10,7 @@ import {
   defaultAppearance,
   defaultBoardConfig,
   defaultResumeConfig,
+  defaultServerConfig,
   defaultBrowserConfig,
   defaultLinkConfig,
   defaultMouseConfig,
@@ -23,6 +24,7 @@ import {
   type HoverButtonItemsFn,
   isHoverButtonPosition,
   isBoardNaming,
+  isServerOnGuiClose,
   isCopyModeAction,
   isCopyModeSearchAction,
   isKeybindAction,
@@ -56,6 +58,7 @@ import {
   type ResolvedAppearanceConfig,
   type ResolvedBoardConfig,
   type ResolvedResumeConfig,
+  type ResolvedServerConfig,
   type ResolvedBrowserConfig,
   type ResolvedCustomViewConfig,
   DEFAULT_HOVER_BUTTON_POSITION,
@@ -673,6 +676,23 @@ export function resolveResume(
     ),
     // 要素単位で落とす正規化なのでresolveFieldは通さない（board.phasesと同じ）
     allow: normalizeResumeAllow(user?.allow),
+  };
+}
+
+/** defaultServerConfigにユーザー設定をマージした最終値を返す（resolveAppearanceと同じper-field方針） */
+export function resolveServer(
+  userConfig: NiwatermConfig | null,
+  diag: ConfigDiagnostics = createConfigDiagnostics(),
+): ResolvedServerConfig {
+  return {
+    onGuiClose: resolveField(
+      diag,
+      "server",
+      "onGuiClose",
+      userConfig?.server?.onGuiClose,
+      defaultServerConfig.onGuiClose,
+      isServerOnGuiClose,
+    ),
   };
 }
 
@@ -1731,6 +1751,8 @@ export interface ResolvedConfig {
   board: ResolvedBoardConfig;
   /** 実行中だったコマンドの打ち直し */
   resume: ResolvedResumeConfig;
+  /** niwatermを閉じたときのサーバーの扱い */
+  server: ResolvedServerConfig;
   /** サイドバーのBoard行に出すステータスラインの構成 */
   sidebar: ResolvedSidebarConfig;
   terminal: ResolvedTerminalConfig;
@@ -1825,6 +1847,7 @@ export function resolveConfig(
     browser: resolveBrowser(userConfig, diag),
     board: resolveBoard(userConfig, diag),
     resume: resolveResume(userConfig, diag),
+    server: resolveServer(userConfig, diag),
     sidebar: resolveSidebar(userConfig),
     terminal: resolveTerminal(userConfig, diag),
     link,

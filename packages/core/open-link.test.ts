@@ -49,3 +49,10 @@ describe("isAllowedLinkUrl", () => {
     expect(isAllowedLinkUrl("")).toBe(false);
   });
 });
+
+describe("スキームの読み方", () => {
+  test("大文字・先頭の空白は許し、途中の改行で分けたスキームは弾く", () => {
+    expect(isBrowserTabUrl("  HTTPS://example.com")).toBe(true);
+    expect(isAllowedLinkUrl("java\nscript:alert(1)")).toBe(false);
+  });
+});

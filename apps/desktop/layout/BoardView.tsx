@@ -18,7 +18,11 @@ import {
   View,
 } from "nsh";
 import { TerminalPane } from "niwaterm-native";
-import { applyAndBindStartupLayout } from "../../../packages/core/board-startup";
+import {
+  applyAndBindStartupLayout,
+  type ApplyAndBindStartupLayoutInput,
+  type ApplyAndBindStartupLayoutResult,
+} from "../../../packages/core/board-startup";
 import type { LayoutListEntry } from "../../../packages/core/layout-presets";
 import { shortcutLabelForAction } from "../../../packages/core/shortcut-label";
 import { tileFrameInsets } from "../../../packages/core/tile-corner";
@@ -67,6 +71,13 @@ interface BoardViewProps {
   onHeldKey: (text: string | null) => void;
   /** 設定。ブラウザタブ（カスタムビュー）を描くのに使う。省略時はブラウザタブを描かない */
   config?: AppConfig;
+  /**
+   * レイアウトのプリセットを今すぐ適用し、起動時レイアウトにも紐づける（サーバーのモデルへ頼む）。
+   * 省略時は手元のモデルへ適用する
+   */
+  applyStartupLayout?: (
+    input: ApplyAndBindStartupLayoutInput,
+  ) => Promise<ApplyAndBindStartupLayoutResult>;
   /** 新しいタブのシェルの選択肢。省略時は既定のシェルだけ */
   shellProfiles?: () => ShellProfile[];
   /** サイドバーを出すか。省略時は出さない */
@@ -736,29 +747,30 @@ export function BoardView(props: BoardViewProps) {
       `レイアウト「${entry.name}」を適用しますか？`,
       description,
       () => {
-        const m = props.app.local;
-        if (m === null) {
-          showLayoutError(
-            entry.name,
-            entry.projectRoot,
-            "サーバーへ繋いでいる間はレイアウトを適用できません",
-          );
-          return;
-        }
-        const cwd = m.getBoardFocusedCwd(boardId);
+        const cwd = props.app.manager.getBoardFocusedCwd(boardId);
         // trustは同意を取ったときだけ付ける。一覧ではグローバル由来だったのに適用時にプロジェクト
         // ローカルと解決された食い違いを、コア側のゲートで弾かせるため
-        applyAndBindStartupLayout(
-          m,
-          props.shellProfiles?.() ?? [],
-          createLayoutSource(props.config?.resolved().layouts ?? {}),
-          {
-            boardId,
-            preset: entry.name,
-            ...(cwd !== undefined ? { cwd } : {}),
-            ...(entry.projectRoot ? { trust: true } : {}),
-          },
-        ).then(
+        const input: ApplyAndBindStartupLayoutInput = {
+          boardId,
+          preset: entry.name,
+          ...(cwd !== undefined ? { cwd } : {}),
+          ...(entry.projectRoot ? { trust: true } : {}),
+        };
+        const m = props.app.local;
+        const applying = props.applyStartupLayout
+          ? props.applyStartupLayout(input)
+          : m !== null
+            ? applyAndBindStartupLayout(
+                m,
+                props.shellProfiles?.() ?? [],
+                createLayoutSource(props.config?.resolved().layouts ?? {}),
+                input,
+              )
+            : Promise.resolve<ApplyAndBindStartupLayoutResult>({
+                ok: false,
+                error: "レイアウトを適用する先がありません",
+              });
+        applying.then(
           (result) => {
             if (!result.ok) showLayoutError(entry.name, entry.projectRoot, result.error);
           },

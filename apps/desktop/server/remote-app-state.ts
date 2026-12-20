@@ -31,6 +31,11 @@ import {
   type GuiWriteMethods,
 } from "../layout/gui-manager";
 import { createReplicaSession } from "../terminal/session";
+import {
+  SERVER_EXITING,
+  type ServerExitingParams,
+  serverExitingOf,
+} from "../../../packages/protocol/src/lifecycle";
 import type { Handler } from "../../../packages/protocol/src/rpc";
 import { connectServer, type ServerClient } from "./server-client";
 
@@ -357,6 +362,8 @@ export interface RemoteModelConnection {
    * クライアントとして名乗る。答えるにはアプリの状態・設定が要るので、繋いだ後で渡す
    */
   serveGui(handlers: Record<string, Handler>): Promise<void>;
+  /** サーバーが止まると知らせてきた理由。知らせが無ければnull（切れたならサーバーが落ちた） */
+  exiting(): ServerExitingParams | null;
 }
 
 /**
@@ -369,12 +376,17 @@ export async function connectRemoteModel(
 ): Promise<RemoteModelConnection> {
   let latest: ModelSnapshot | null = null;
   let listener: ((snapshot: ModelSnapshot) => void) | null = null;
+  let exiting: ServerExitingParams | null = null;
   // 呼び出しのたびに名前で引くので、後から足したものにも答える
   const served: Record<string, Handler> = {};
   const client = await connectServer(socketPath, {
     log,
     handlers: served,
     notify(method, params) {
+      if (method === SERVER_EXITING) {
+        exiting = serverExitingOf(params);
+        return;
+      }
       if (method !== "model.changed") return;
       if (!isModelSnapshot(params)) {
         log("model.changedの形が読めません");
@@ -402,5 +414,6 @@ export async function connectRemoteModel(
       Object.assign(served, handlers);
       await client.call("gui.register");
     },
+    exiting: () => exiting,
   };
 }

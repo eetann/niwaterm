@@ -118,6 +118,13 @@ export {
   type ResumeConfig,
 } from "./resume";
 export {
+  defaultServerConfig,
+  isServerOnGuiClose,
+  type ResolvedServerConfig,
+  type ServerConfig,
+  type ServerOnGuiClose,
+} from "./server";
+export {
   defaultSidebarConfig,
   formatSidebarBoardStatusSource,
   normalizeSidebarBoardStatus,

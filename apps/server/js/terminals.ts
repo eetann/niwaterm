@@ -18,13 +18,16 @@ export interface TerminalInfo {
   pwd: string;
 }
 
-/** 端末の出来事を受け取る。`exit`・`spawnFailed`が最後 */
+/** 端末の出来事を受け取る。`exit`・`spawnFailed`が最後。閉じた（`kill`した）後は何も届かない */
 export type TerminalListener = (event: TerminalEvent) => void;
 
 export interface Terminals {
   /** シェルを起動し、端末の番号を返す。起動の成否は`listener`へ`spawned`・`spawnFailed`で届く */
   spawn(options: SpawnTerminalOptions, listener: TerminalListener): string;
-  /** シェルを止める。止まったら`exit`が届く */
+  /**
+   * 端末を閉じる。シェルが動いていれば止める。シェルが終わっても閉じるまでは画面が残り、
+   * 案内の書き足し・画面の取得・attachができる
+   */
   kill(id: string): void;
   /** クライアントが呼ぶ制御の呼び出し */
   handlers: Record<string, Handler>;
@@ -75,7 +78,8 @@ export function createTerminals(host: TerminalHost): Terminals {
       return id;
     },
     kill(id) {
-      if (terminals.has(id)) host.killTerminal(id);
+      if (!terminals.delete(id)) return;
+      host.killTerminal(id);
     },
     handlers: {
       // 同じチャネルへattachし直すと、前の端末は外れる
@@ -94,7 +98,7 @@ export function createTerminals(host: TerminalHost): Terminals {
       const entry = terminals.get(id);
       if (entry === undefined) return;
       const event = JSON.parse(text) as TerminalEvent;
-      if (event.type === "exit" || event.type === "spawnFailed") terminals.delete(id);
+      if (event.type === "spawnFailed") terminals.delete(id);
       if (event.type === "title") entry.info.title = event.title;
       if (event.type === "pwd") entry.info.pwd = event.pwd;
       entry.listener(event);

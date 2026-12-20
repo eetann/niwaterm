@@ -27,17 +27,26 @@ describe("createTerminals", () => {
     expect(s.call("terminal.list")).toEqual([{ id, title: "vim", pwd: "file:///tmp" }]);
   });
 
-  test("終わった・起動に失敗した端末は一覧から外し、それ以降の出来事は渡さない", () => {
+  test("シェルが終わった端末は閉じるまで残り、閉じた後は出来事を渡さない", () => {
     const s = setup();
     const events: TerminalEvent[] = [];
     const a = s.terminals.spawn({ cols: 80, rows: 24 }, (e) => events.push(e));
-    const b = s.terminals.spawn({ cols: 80, rows: 24 }, (e) => events.push(e));
     s.terminals.event(a, JSON.stringify({ type: "exit", code: 0 }));
-    s.terminals.event(b, JSON.stringify({ type: "spawnFailed", message: "no shell" }));
+    expect(s.call("terminal.list")).toEqual([{ id: a, title: "", pwd: "" }]);
+    s.call("terminal.attach", { id: a, channel: 1 });
+    s.terminals.kill(a);
     s.terminals.event(a, JSON.stringify({ type: "bell" }));
-    expect(events.map((e) => e.type)).toEqual(["exit", "spawnFailed"]);
+    expect(events.map((e) => e.type)).toEqual(["exit"]);
     expect(s.call("terminal.list")).toEqual([]);
+    expect(s.calls.at(-1)).toEqual(["kill", a]);
     expect(() => s.call("terminal.attach", { id: a, channel: 1 })).toThrow("no such terminal");
+  });
+
+  test("起動に失敗した端末は一覧から外す", () => {
+    const s = setup();
+    const b = s.terminals.spawn({ cols: 80, rows: 24 }, () => {});
+    s.terminals.event(b, JSON.stringify({ type: "spawnFailed", message: "no shell" }));
+    expect(s.call("terminal.list")).toEqual([]);
   });
 
   test("attach・detachを呼び出した接続ごと伝える。制御チャネル（0）へはattachできない", () => {

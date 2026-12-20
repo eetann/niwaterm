@@ -227,7 +227,8 @@ describe("remoteComponentEvaluator", () => {
       fromGui
         .filter((m) => m.method === GUI_COMPONENT_VALUES)
         .map((m) => componentValuesOf(m.params)?.values as Record<string, StatusBarValue>);
-    expect(calls).toContain("render tab-1");
+    // 最初の状況では1回だけ評価する
+    expect(calls.filter((c) => c === "render tab-1")).toHaveLength(1);
     expect(valuesOf().at(-1)?.["right-0"]?.text).toBe("tab-1");
     expect(valuesOf().at(-1)?.["right-1"]?.text).toBe("~/src");
 

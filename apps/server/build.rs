@@ -15,13 +15,13 @@ fn main() {
         println!("cargo:rerun-if-changed={}", manifest.join(dir).display());
     }
 
-    // 内蔵QuickJSはモジュールの読み込み口を持たせず、スクリプトとして評価する
+    println!(
+        "cargo:rerun-if-changed={}",
+        manifest.join("../../scripts/build-server-js.ts").display()
+    );
+    // 内蔵QuickJSはモジュールの読み込み口を持たせず、スクリプトとして評価する（scripts/build-server-js.ts）
     let status = Command::new("bun")
-        .arg("build")
-        .arg(manifest.join("js/main.ts"))
-        .arg("--format=iife")
-        .arg("--target=browser")
-        .arg("--outfile")
+        .arg(manifest.join("../../scripts/build-server-js.ts"))
         .arg(&out)
         .status()
         .unwrap_or_else(|e| panic!("bunを起動できません（サーバーのJSのバンドルに要る）: {e}"));

@@ -109,6 +109,15 @@ Windowsでは新しいConPTY（`conpty.dll`＋`OpenConsole.exe`）を同梱し�
 - 読み込み3秒・関数の呼び出し1秒・メモリ64MiBを超えると止める。読み直しに失敗したら前の設定を使い続ける
 - ホットリロードは`ConfigWatcher`が、読み込んだファイルの更新時刻と大きさを300msごとに見比べる（nshにファイル監視が無いため。シンボリックリンク先・atomic saveもこれで拾える）
 
+## サーバーの起動
+
+タブのプロセスとワークスペースのモデルは、GUIとは別のプロセスのサーバー（`apps/server/`、ADR 0011）が持つ。GUIは起動するとまず状態ディレクトリの`server.sock`へ繋ぎ、いなければサーバーを起動してから繋ぐ（`ext/niwaterm-native/src/server_launch.rs`）。設定・状態のディレクトリとアプリ名はGUIと同じものを渡し、サーバーの出力は状態ディレクトリの`server.log`へ書く。
+
+- サーバーの実行ファイルは、GUIの実行ファイルの隣（`mise run package`がreleaseでビルドして置く）→（debugビルドのみ）`apps/server/target/`のdebug・releaseのうち新しい方の順に探す。`NIWATERM_SERVER_EXE`で指定もできる。`mise run start`は先に`apps/server`をdebugでビルドする
+- 環境変数`NIWATERM_SERVER_SOCKET`を渡すと、そのソケットのサーバーへ繋ぎ、起動はしない（手で立てたサーバーを試すとき）
+- GUIを閉じるときにサーバーを残すかは設定の`server.onGuiClose`で決まる。残したサーバーには次に起動したGUIが繋ぎ直すので、サーバーを作り直したら`mise run stop`で止めてから起動する（`stop`はこのワークツリーの`apps/`配下のプロセスを止めるので、サーバーも止まる）
+- **Windowsの`nsh run`（`mise run start`）では、閉じるときにサーバーを残せない**。WSLから起動した`nsh run`は抜けるのを許さないジョブオブジェクトの中にいて、GUIが終わるとサーバーも道連れになる。残す動きはエクスプローラーから起動したパッケージ版で確かめる
+
 ## CLIとのIPC
 
 `niwa` CLIからの接続は、Rust拡張の`IpcServer`（`ext/niwaterm-native/src/ipc_server/`）が受ける。nshの`net`は接続する側しか無いため、待ち受けはRust側で持つ。HTTPを読んだら`ipc/ipc-server.ts`が`packages/core/ipc-handler.ts`へ渡し、その答えを書き戻す。
@@ -117,7 +126,7 @@ Windowsでは新しいConPTY（`conpty.dll`＋`OpenConsole.exe`）を同梱し�
 - WindowsのAF_UNIXはRustの標準ライブラリに無いため、Winsockを直接呼ぶ
 - 待ち時間の上限は無い。`popup open --wait`はポップアップが閉じるまで答えないため
 - 同じアプリ名のインスタンスは同じソケットを使うので、同時には動かせない。後から起動した側はCLIからの接続を受けられない（ログに`[ipc]`のエラーが出る）
-- タブのシェルには`NIWATERM_SOCKET`・`NIWATERM_BRIDGE_PORT`・`NIWATERM_APP_VARIANT`を渡し、CLIの接続先をこのインスタンスへ固定する
+- タブのシェルには`NIWATERM_SOCKET`・`NIWATERM_APP_VARIANT`を渡し、CLIの接続先をこのインスタンスへ固定する。タブはサーバーが持つので、GUIがサーバーを起動するときにこれらを渡す。サーバーはGUIより長く残ることがあるため`NIWATERM_BRIDGE_PORT`は空にし、WSLのCLIは`bridge-port`から今のポートを読む
 - バンドルするソースに生のNULバイトがあるとnshのビルドが落ちる（`String contained internal null bytes`）。文字列の中では`\0`と書く
 
 ## wip/dailyの棲み分け

@@ -5,6 +5,7 @@
 // （サイドバー・ステータスバーの組み立てなど）はクライアントが行う。
 
 import { resolveBoardNewTabCwd } from "../../../packages/core/board-worktree";
+import type { PopupCaptureFiles } from "../../../packages/core/popup";
 import {
   type ResolvedConfig,
   resolveBoard,
@@ -37,6 +38,8 @@ export interface ServerModelOptions {
   platform: HostPlatform;
   /** 状態ディレクトリのファイル。nullなら保存も復元もしない */
   stateFiles: StateFiles | null;
+  /** `popup open --capture-stdout`の受け渡しに使うファイルの置き場。省略時は何もキャプチャしない */
+  popupCaptureFiles?: PopupCaptureFiles;
   dirExists(path: string): boolean;
   log(level: "log" | "error", message: string): void;
   /** モデルが変わった。同じ処理の中の変化は1回にまとめる */
@@ -163,6 +166,9 @@ export function createServerModel(options: ServerModelOptions): ServerModel {
       options.onAllClosed();
     },
     createSession: options.createSession,
+    ...(options.popupCaptureFiles !== undefined
+      ? { popupCaptureFiles: options.popupCaptureFiles }
+      : {}),
     getDefaultShell: () => configured.defaultShell,
     getDefaultCwd: () => configured.workspaceDefaultCwd,
     getNewTabCwd: (worktreePath) =>

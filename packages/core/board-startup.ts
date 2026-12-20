@@ -158,6 +158,26 @@ export interface ApplyAndBindStartupLayoutInput {
   trust?: boolean;
 }
 
+/** GUIがサーバーへ`applyAndBindStartupLayout`を頼む呼び出しの名前 */
+export const APPLY_STARTUP_LAYOUT = "layout.applyStartup";
+
+/** 制御チャネルで届いた`ApplyAndBindStartupLayoutInput`を読む。形が違えばnull */
+export function applyAndBindStartupLayoutInputOf(
+  params: unknown,
+): ApplyAndBindStartupLayoutInput | null {
+  if (typeof params !== "object" || params === null) return null;
+  const p = params as Record<string, unknown>;
+  if (typeof p["boardId"] !== "string" || typeof p["preset"] !== "string") return null;
+  if (p["cwd"] !== undefined && typeof p["cwd"] !== "string") return null;
+  if (p["trust"] !== undefined && typeof p["trust"] !== "boolean") return null;
+  return {
+    boardId: p["boardId"],
+    preset: p["preset"],
+    ...(p["cwd"] !== undefined ? { cwd: p["cwd"] } : {}),
+    ...(p["trust"] !== undefined ? { trust: p["trust"] } : {}),
+  };
+}
+
 export type ApplyAndBindStartupLayoutResult =
   | { ok: true; boardId: BoardId; startup: PersistedBoardStartup }
   | { ok: false; error: string; needsTrust?: BoardStartupTrustRequest };

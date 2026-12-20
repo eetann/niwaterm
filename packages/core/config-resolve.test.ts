@@ -35,6 +35,7 @@ import {
   resolveLink as resolveLinkOn,
   resolveMouse,
   resolveSelectionMenu,
+  resolveServer,
   resolveShell,
   resolveStatusBar,
   resolveShellProfiles,
@@ -1931,5 +1932,17 @@ describe("resolveConfig", () => {
     const binding = resolved.keybindings.bindings?.["z"] as { id: string };
     await resolved.runKeybindHandler(binding.id);
     expect(ran).toBe(1);
+  });
+});
+
+describe("resolveServer", () => {
+  test("未指定なら閉じるたびに聞き、不正な値は既定に落として知らせる", () => {
+    expect(resolveServer(null)).toEqual({ onGuiClose: "ask" });
+    expect(resolveServer({ server: { onGuiClose: "keep" } })).toEqual({ onGuiClose: "keep" });
+    const diag = createConfigDiagnostics();
+    expect(resolveServer({ server: { onGuiClose: "never" as unknown as "keep" } }, diag)).toEqual({
+      onGuiClose: "ask",
+    });
+    expect(diag.list().map((d) => d.scope)).toEqual(["server.onGuiClose"]);
   });
 });
