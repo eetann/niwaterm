@@ -128,14 +128,15 @@ function withTimeout<T>(promise: Promise<T>, ms: number | null, onTimeout: () =>
 }
 
 /**
- * サーバーへ繋ぎ、`ipc.request`を1つ投げて答えをResponseにして返す。`timeoutMs`がnullなら上限無く待つ
+ * サーバーへ繋ぎ、制御チャネルの`method`を1つ呼んで答えを返す。`timeoutMs`がnullなら上限無く待つ
  * （`popup open --wait`のように、利用者の操作が終わるまで答えないもの）
  */
-export async function requestServer(
+export async function callServer(
   address: ServerAddress,
-  params: IpcCallParams,
+  method: string,
+  params: unknown,
   timeoutMs: number | null,
-): Promise<Response> {
+): Promise<unknown> {
   let pipe: ControlPipe | null = null;
   const run = async () => {
     pipe = await openPipe(address);
@@ -145,11 +146,7 @@ export async function requestServer(
       log: () => {},
     });
     try {
-      const result = (await client.call(IPC_REQUEST, params)) as IpcCallResult;
-      return new Response(ipcCallBody(result), {
-        status: result.status,
-        headers: result.headers,
-      });
+      return await client.call(method, params);
     } finally {
       client.close();
     }
@@ -158,4 +155,14 @@ export async function requestServer(
     // 待つのをやめたら、答えを待っている接続も閉じてプロセスが終われるようにする
     (pipe as ControlPipe | null)?.close();
   });
+}
+
+/** `ipc.request`を1つ投げて、答えをResponseにして返す */
+export async function requestServer(
+  address: ServerAddress,
+  params: IpcCallParams,
+  timeoutMs: number | null,
+): Promise<Response> {
+  const result = (await callServer(address, IPC_REQUEST, params, timeoutMs)) as IpcCallResult;
+  return new Response(ipcCallBody(result), { status: result.status, headers: result.headers });
 }

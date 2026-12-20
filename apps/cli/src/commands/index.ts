@@ -11,6 +11,7 @@ import layoutCommand from "./layout";
 import listCommand from "./list";
 import notifyCommand from "./notify";
 import pingCommand from "./ping";
+import serverCommand from "./server";
 import popupCommand from "./popup";
 import shellProfileCommand from "./shell-profile";
 import sidebarCommand from "./sidebar";
@@ -49,4 +50,5 @@ export const subCommands = {
   layout: layoutCommand,
   "font-size": fontSizeCommand,
   docs: docsCommand,
+  server: serverCommand,
 };

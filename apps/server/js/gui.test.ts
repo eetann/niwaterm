@@ -24,6 +24,20 @@ describe("createGuiClients", () => {
     ]);
   });
 
+  test("最後に操作したGUIが名乗っていれば、そのGUIへ頼む", async () => {
+    let active: number | null = 1;
+    const gui = createGuiClients(
+      async (conn) => conn,
+      () => active,
+    );
+    gui.handlers["gui.register"]?.(null, { conn: 1 });
+    gui.handlers["gui.register"]?.(null, { conn: 2 });
+    expect(await gui.call("gui.fontSize", null)).toBe(1);
+    // 名乗っていない接続（CLIなど）が最後に操作しても、名乗ったGUIへ頼む
+    active = 3;
+    expect(await gui.call("gui.fontSize", null)).toBe(2);
+  });
+
   test("答える前にGUIが閉じたら、居なかったのと同じに扱う", async () => {
     const gui = createGuiClients(async (conn) => {
       throw new ConnectionClosedError(conn);

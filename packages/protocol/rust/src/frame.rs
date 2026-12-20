@@ -42,6 +42,9 @@ pub fn read(reader: &mut impl Read) -> io::Result<Option<Frame>> {
     let length = u32::from_be_bytes(header[..4].try_into().unwrap()) as usize;
     let channel = u32::from_be_bytes(header[4..].try_into().unwrap());
     if length > MAX_PAYLOAD {
+        if looks_like_http(&header) {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, HttpRequest));
+        }
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             format!("frame payload is too large: {length} bytes"),
@@ -52,9 +55,40 @@ pub fn read(reader: &mut impl Read) -> io::Result<Option<Frame>> {
     Ok(Some(Frame { channel, payload }))
 }
 
+/// フレームの代わりにHTTPの要求が届いた。CLIがHTTPで話していた頃の古い`niwa`が繋いできたときに起きる
+#[derive(Debug)]
+pub struct HttpRequest;
+
+impl std::fmt::Display for HttpRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("received an HTTP request instead of a frame (an old niwa CLI?)")
+    }
+}
+
+impl std::error::Error for HttpRequest {}
+
+/// [`read`]の失敗が、HTTPの要求が届いたためか
+pub fn is_http_request(error: &io::Error) -> bool {
+    error.get_ref().is_some_and(|e| e.is::<HttpRequest>())
+}
+
+fn looks_like_http(header: &[u8]) -> bool {
+    ["GET ", "POST", "PUT ", "DELE", "HEAD", "PATC", "OPTI"]
+        .iter()
+        .any(|m| header.starts_with(m.as_bytes()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tells_http_requests_apart() {
+        let mut http: &[u8] = b"POST /ping HTTP/1.1\r\nHost: localhost\r\n\r\n";
+        assert!(is_http_request(&read(&mut http).unwrap_err()));
+        let mut huge: &[u8] = &[0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0];
+        assert!(!is_http_request(&read(&mut huge).unwrap_err()));
+    }
 
     fn from_hex(hex: &str) -> Vec<u8> {
         (0..hex.len())

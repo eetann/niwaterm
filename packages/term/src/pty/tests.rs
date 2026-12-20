@@ -256,6 +256,32 @@ fn kill_then_drop_stops_background_job_of_interactive_bash() {
     }
 }
 
+/// SIGHUPを無視するプロセスも、別のプロセスグループの背景ジョブも、猶予の後にセッションごと止まる
+#[cfg(unix)]
+#[test]
+fn kill_escalates_to_sigkill_for_processes_ignoring_sighup() {
+    let (pty, rx) = spawn(command(&["sh"], None, &[]));
+    pty.write(b"trap '' HUP; sleep 300 & echo \"PID\"\"=[$$]\"; sleep 300\r");
+    let mut out = Vec::new();
+    wait_for(&rx, &mut out, "PID=[");
+    let shell = pty.pid() as libc::pid_t;
+    std::thread::sleep(Duration::from_millis(300));
+    pty.kill();
+    let deadline = Instant::now() + KILL_GRACE + Duration::from_secs(5);
+    while session_alive(shell) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let survivors = session_members(shell);
+    for pid in &survivors {
+        unsafe { libc::kill(*pid, libc::SIGKILL) };
+    }
+    assert!(
+        survivors.is_empty(),
+        "session {shell} survived: {survivors:?}"
+    );
+    wait_exit(&rx);
+}
+
 #[cfg(windows)]
 #[test]
 fn uses_bundled_conpty() {

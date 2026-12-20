@@ -13,6 +13,7 @@ function setup(platform: "linux" | "win32" = "linux") {
     },
     kill: (id) => calls.push(["kill", id]),
     handlers: {},
+    count: () => spawned.length,
     event() {},
   };
   const record =

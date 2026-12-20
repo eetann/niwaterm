@@ -10,6 +10,10 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+/// SIGHUPを送ってから、まだ残っているプロセスグループをSIGKILLで止めるまでの猶予
+pub const KILL_GRACE: Duration = Duration::from_secs(3);
 
 pub struct Handle {
     master: OwnedFd,
@@ -153,6 +157,82 @@ impl Handle {
                 libc::kill(-fg, libc::SIGHUP);
             }
             libc::kill(-self.pid, libc::SIGHUP);
+            // SIGHUPを無視するもの（`trap '' HUP`・nohup・背景ジョブ）は猶予の後にセッションごと止める。
+            // 待つのは別のスレッドで、呼び出し側（タブを閉じる操作）を止めない
+            let sid = self.pid;
+            let _ = std::thread::Builder::new()
+                .name("pty-kill".into())
+                .spawn(move || kill_sessions_after(&[sid], KILL_GRACE));
         }
     }
+}
+
+/// セッション`sid`に属するプロセス（ゾンビを含む）。シェルはsetsidしたセッションのリーダーとして起動するので、
+/// シェルの子孫は、自分でsetsidしたものを除いてここに入る。対話シェルの背景ジョブは別のプロセスグループに
+/// なるが、セッションは同じ。セッションの番号は、属するプロセスが居る間は別のプロセスへ使い回されない
+pub fn session_members(sid: libc::pid_t) -> Vec<libc::pid_t> {
+    if sid <= 0 {
+        return Vec::new();
+    }
+    all_pids()
+        .into_iter()
+        .filter(|pid| unsafe { libc::getsid(*pid) } == sid)
+        .collect()
+}
+
+#[cfg(target_os = "macos")]
+fn all_pids() -> Vec<libc::pid_t> {
+    // 数えてから読むまでの間に増えたぶんを見落とさないよう、余裕を持たせる
+    let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
+    if count <= 0 {
+        return Vec::new();
+    }
+    let mut pids = vec![0 as libc::pid_t; count as usize + 64];
+    let bytes = (pids.len() * std::mem::size_of::<libc::pid_t>()) as libc::c_int;
+    let n = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes) };
+    pids.truncate(n.max(0) as usize);
+    pids.retain(|p| *p > 0);
+    pids
+}
+
+#[cfg(not(target_os = "macos"))]
+fn all_pids() -> Vec<libc::pid_t> {
+    let Ok(dir) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    dir.filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok())
+        .collect()
+}
+
+/// セッションにまだ誰かいるか
+pub fn session_alive(sid: libc::pid_t) -> bool {
+    !session_members(sid).is_empty()
+}
+
+/// `sessions`の全員がいなくなるまで最大`grace`待ち、残ったプロセスをSIGKILLで止める
+pub fn kill_sessions_after(sessions: &[libc::pid_t], grace: Duration) {
+    let deadline = Instant::now() + grace;
+    while sessions.iter().any(|s| session_alive(*s)) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    for s in sessions {
+        for pid in session_members(*s) {
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+        }
+    }
+}
+
+/// セッションの全員へSIGTERMを送り、[`kill_sessions_after`]で猶予の後に残ったものを止める
+pub fn terminate_sessions(sessions: &[libc::pid_t], grace: Duration) {
+    for s in sessions {
+        for pid in session_members(*s) {
+            unsafe { libc::kill(pid, libc::SIGTERM) };
+        }
+    }
+    kill_sessions_after(sessions, grace);
+}
+
+/// プロセスが居るか（ゾンビを含む）
+pub fn process_alive(pid: libc::pid_t) -> bool {
+    pid > 0 && unsafe { libc::kill(pid, 0) } == 0
 }

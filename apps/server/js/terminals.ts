@@ -33,6 +33,8 @@ export interface Terminals {
   handlers: Record<string, Handler>;
   /** Rust側から端末の出来事（JSONの`TerminalEvent`）を受ける */
   event(id: string, text: string): void;
+  /** 閉じていない端末の数 */
+  count(): number;
 }
 
 const MAX_U32 = 0xffffffff;
@@ -94,6 +96,7 @@ export function createTerminals(host: TerminalHost): Terminals {
       },
       "terminal.list": () => [...terminals.values()].map((e) => e.info),
     },
+    count: () => terminals.size,
     event(id, text) {
       const entry = terminals.get(id);
       if (entry === undefined) return;

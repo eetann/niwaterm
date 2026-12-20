@@ -6,7 +6,10 @@ use niwaterm_server::{
     server::{self, Options},
 };
 
-const USAGE: &str = "usage: niwaterm-server --socket <path> [--config <niwaterm.config.ts>] [--state-dir <dir>] [--app-variant <name>] [--bridge]";
+const USAGE: &str = "usage: niwaterm-server [--app-variant <name>] [--socket <path>] [--state-dir <dir>] [--config <niwaterm.config.ts>] [--bridge]
+
+--socketを省くと、アプリ名（--app-variant）の状態ディレクトリのserver.sockで待ち受け、
+--state-dir・--configも省いたものはGUIと同じ既定の置き場所を使う";
 
 /// `--app-variant`を渡されなかったときに名乗るアプリ名
 const DEFAULT_APP_VARIANT: &str = "niwaterm";
@@ -44,17 +47,31 @@ fn parse_args() -> Result<Args, String> {
             other => return Err(format!("unknown argument: {other}\n{USAGE}")),
         }
     }
-    // 既定の置き場所はサーバーの起動・停止の作りと一緒に決めるので、今は必ず指定させる
-    let socket = socket.ok_or_else(|| format!("--socket is required\n{USAGE}"))?;
+    let app_variant = app_variant.unwrap_or_else(|| DEFAULT_APP_VARIANT.into());
+    let (socket, state_dir, config) = match socket {
+        // テストのように待ち受け先だけを渡されたら、渡されなかった状態・設定は使わない
+        Some(socket) => (socket, state_dir, config),
+        None => niwaterm_protocol::paths::with_process_env(|env| {
+            let state_dir =
+                state_dir.unwrap_or_else(|| niwaterm_protocol::paths::state_dir(env, &app_variant));
+            let config = config.unwrap_or_else(|| {
+                niwaterm_protocol::paths::config_dir(env).join("niwaterm.config.ts")
+            });
+            (
+                niwaterm_protocol::paths::socket_path(&state_dir),
+                Some(state_dir),
+                Some(config),
+            )
+        }),
+    };
     Ok(Args {
         socket,
         config,
         state_dir,
-        app_variant: app_variant.unwrap_or_else(|| DEFAULT_APP_VARIANT.into()),
+        app_variant,
         bridge,
     })
 }
-
 fn main() -> ExitCode {
     let args = match parse_args() {
         Ok(a) => a,
@@ -64,7 +81,7 @@ fn main() -> ExitCode {
         }
     };
     let vt = match niwaterm_term::vt::build_info() {
-        Ok(info) => info.version,
+        Ok(info) => info.id,
         Err(e) => {
             eprintln!("[niwaterm-server] cannot load libghostty-vt: {e}");
             return ExitCode::FAILURE;
@@ -79,7 +96,10 @@ fn main() -> ExitCode {
         bridge: args.bridge,
         info: ServerInfo {
             vt,
-            server: env!("CARGO_PKG_VERSION").into(),
+            server: niwaterm_protocol::server_build(
+                env!("CARGO_PKG_VERSION"),
+                std::env::current_exe().ok().as_deref(),
+            ),
         },
         script: SCRIPT.into(),
     };

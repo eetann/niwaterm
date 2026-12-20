@@ -433,6 +433,7 @@ dependencies = [
 name = "niwaterm-server"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "niwaterm-config-vm",
  "niwaterm-protocol",
  "niwaterm-term",

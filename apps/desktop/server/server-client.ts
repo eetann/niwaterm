@@ -7,6 +7,7 @@ import {
   type ClientOptions,
   connectClient,
 } from "../../../packages/protocol/src/client";
+import { SERVER_SHUTDOWN } from "../../../packages/protocol/src/lifecycle";
 
 export type ServerClientOptions = Omit<ClientOptions, "client" | "vt">;
 
@@ -84,4 +85,75 @@ export async function connectServer(
       };
     },
   };
+}
+
+/**
+ * `socketPath`のサーバーに、状態を保存して止まるよう頼む。端末の複製を持たない接続で頼むので、
+ * libghostty-vtの版が違って複製を持つGUIとしては繋げない古いサーバーにも頼める（プロトコルの版が違えば失敗する）
+ */
+export async function requestServerShutdown(socketPath: string): Promise<void> {
+  const native = new ServerConnection(socketPath);
+  const client = await connectClient(
+    {
+      next: async () => {
+        const text = await native.next();
+        return typeof text === "string" ? text : null;
+      },
+      send: (text) => native.send(text),
+      close: () => native.close(),
+    },
+    { client: "gui", vt: null, log: () => {} },
+  );
+  try {
+    await client.call(SERVER_SHUTDOWN);
+  } finally {
+    client.close();
+  }
+}
+
+/** `socketPath`でサーバーが待ち受けているか */
+export function serverListening(socketPath: string): boolean {
+  try {
+    new ServerConnection(socketPath).close();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 古いサーバーが止まり終えるまで待つ上限。サーバーは端末のシェルが終わるのを猶予（3秒）まで待ってから止まる */
+const STOP_TIMEOUT_MS = 15_000;
+const KILL_TIMEOUT_MS = 5_000;
+
+async function waitUntilStopped(socketPath: string, timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (serverListening(socketPath)) {
+    if (Date.now() >= deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return true;
+}
+
+/**
+ * アプリを更新する前の古いサーバーを止める。状態を保存して止まるよう頼み、頼めない（プロトコルの版が違う）か
+ * 止まらなければ、状態ディレクトリの記録にあるサーバーを強制終了する。端末に残ったプロセスは、
+ * 次に起動したサーバーが記録をもとに片付ける
+ */
+export async function stopOutdatedServer(
+  socketPath: string,
+  log: (message: string) => void,
+): Promise<void> {
+  try {
+    await requestServerShutdown(socketPath);
+    if (await waitUntilStopped(socketPath, STOP_TIMEOUT_MS)) return;
+    log("古いサーバーが止まらないので強制終了します");
+  } catch (err) {
+    log(`古いサーバーに止まるよう頼めないので強制終了します（${String(err)}）`);
+  }
+  try {
+    AppInfo.killRecordedServer();
+  } catch (err) {
+    log(`古いサーバーを強制終了できません: ${String(err)}`);
+  }
+  await waitUntilStopped(socketPath, KILL_TIMEOUT_MS);
 }

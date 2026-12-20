@@ -73,6 +73,19 @@ impl AppInfo {
         .into_owned()
     }
 
+    /// 起動するはずのサーバーの実行ファイルを見分ける値。繋いだサーバーのhelloへの答え（`welcome.server`の`+`の後ろ）と
+    /// 違えば、アプリを更新する前の古いサーバーが残っている。実行ファイルが見つからなければnull。
+    pub fn server_executable_stamp() -> Option<String> {
+        server_launch::executable_stamp()
+    }
+
+    /// 状態ディレクトリの記録にあるサーバーを強制終了する。止めたか（記録が無ければfalse）。
+    /// 版が違って`server.shutdown`も頼めない古いサーバーを入れ替えるときに使う。
+    pub fn kill_recorded_server() -> Result<bool, String> {
+        let state_dir = paths::with_process_env(|env| paths::state_dir(env, paths::APP_VARIANT));
+        server_launch::kill_recorded_server(&state_dir)
+    }
+
     /// サーバーを`socket`で待ち受けるように起動する。状態・設定はこのGUIと同じものを使わせる。
     /// 待ち受けを始めるのは待たないので、繋げるまで試す。
     pub fn launch_server(socket: String) -> Result<(), String> {
@@ -92,7 +105,7 @@ impl AppInfo {
 
     /// 端末の複製に使うlibghostty-vtの版（サーバーへのhelloで名乗る）。読み込めなければ例外。
     pub fn vt_version() -> Result<String, String> {
-        crate::vt::build_info().map(|info| info.version)
+        crate::vt::build_info().map(|info| info.id)
     }
 
     /// 状態ディレクトリのファイル`name`（ui-state.jsonなど）を読む。無ければnull。

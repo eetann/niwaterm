@@ -123,6 +123,7 @@ pub type Terminals = Rc<RefCell<HashMap<String, Terminal>>>;
 /// 端末のスレッドへの口。捨てても端末は止まらない（止めるのは[`Terminal::kill`]）
 pub struct Terminal {
     tx: Sender<Msg>,
+    pid: u32,
 }
 
 impl Terminal {
@@ -146,7 +147,7 @@ impl Terminal {
                         // 書きかけのエスケープシーケンスの途中でもスナップショットを書き出せるようにする。
                         // PTYの出力はこのスレッドが流し込むので、まだ何も流れていない
                         session.term.track_continuation();
-                        let _ = started_tx.send(Ok(()));
+                        let _ = started_tx.send(Ok(session.pid().unwrap_or_default()));
                         Runner {
                             session,
                             seq: 0,
@@ -162,10 +163,15 @@ impl Terminal {
                 }
             })
             .map_err(|e| e.to_string())?;
-        started
+        let pid = started
             .recv()
             .map_err(|_| "terminal thread ended before starting".to_owned())??;
-        Ok(Self { tx })
+        Ok(Self { tx, pid })
+    }
+
+    /// シェルのプロセスID（Unixではプロセスグループ・セッションの番号も兼ねる）
+    pub fn pid(&self) -> u32 {
+        self.pid
     }
 
     fn post(&self, msg: Msg) {

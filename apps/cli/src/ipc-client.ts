@@ -22,9 +22,15 @@
 
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { ServerRejectedError } from "../../../packages/protocol/src/client";
 import type { IpcCallParams } from "../../../packages/protocol/src/ipc";
-import { requestServer, type ServerAddress, ServerUnreachableError } from "./server-connection";
+import {
+  callServer,
+  requestServer,
+  type ServerAddress,
+  ServerUnreachableError,
+} from "./server-connection";
 
 /**
  * NIWATERM_SOCKET/NIWATERM_BRIDGE_PORT未設定時に見に行くインスタンス。既定は普段遣いのビルド。
@@ -331,10 +337,7 @@ async function ipcFetch(
 ): Promise<Response> {
   if (endpoint.kind === "unavailable") throw new Error(endpoint.reason);
   const params = toIpcCallParams(url, withExpectedAppVariant(endpoint, init));
-  const addresses: ServerAddress[] =
-    endpoint.kind === "unix"
-      ? [{ unix: endpoint.path }]
-      : endpoint.hosts.map((hostname) => ({ hostname, port: endpoint.port }));
+  const addresses = serverAddresses(endpoint);
   let lastError: unknown;
   for (const address of addresses) {
     let res: Response;
@@ -379,6 +382,9 @@ async function pinReachableHost(endpoint: IpcEndpoint): Promise<IpcEndpoint> {
  */
 function describeError(endpoint: IpcEndpoint, err: unknown): string {
   if (endpoint.kind === "unavailable") return endpoint.reason;
+  if (err instanceof ServerRejectedError) {
+    return `niwa CLIとniwatermのサーバーの版が合わないため、繋げませんでした（）。niwatermと同じ版のniwaを使ってください`;
+  }
   if (endpoint.kind === "unix") {
     if (err instanceof ServerUnreachableError) {
       return `niwatermのサーバー（${endpoint.path}）へ繋げませんでした。niwatermが起動していない可能性があります。起動してから再実行してください`;
@@ -395,6 +401,65 @@ function describeError(endpoint: IpcEndpoint, err: unknown): string {
     return `WSLからWindows側niwatermアプリ(${targets})が応答しませんでした。アプリが終了している可能性があります（${defaultAppVariant()}を起動し直してください）`;
   }
   return `WSLからWindows側niwatermアプリ(${targets})へ接続できませんでした。Windows側でアプリが起動しているか確認してください（${String(err)}）`;
+}
+
+/** 接続先の候補。TCPブリッジはホストの候補を順に試す（wslBridgeHosts参照） */
+function serverAddresses(endpoint: IpcEndpoint): ServerAddress[] {
+  if (endpoint.kind === "unavailable") return [];
+  return endpoint.kind === "unix"
+    ? [{ unix: endpoint.path }]
+    : endpoint.hosts.map((hostname) => ({ hostname, port: endpoint.port }));
+}
+
+export type ServerCallResult =
+  | { ok: true; result: unknown }
+  | { ok: false; error: string; /** サーバーへ繋げなかった（居ない） */ unreachable: boolean };
+
+/**
+ * サーバーの制御チャネルの`method`を直接呼ぶ（`ipc.request`を通さない、サーバー自体の操作）。
+ * 繋げなかったときは`unreachable`をtrueにして返す
+ */
+export async function callServerMethod(
+  endpoint: IpcEndpoint,
+  method: string,
+  params?: unknown,
+): Promise<ServerCallResult> {
+  if (endpoint.kind === "unavailable") {
+    return { ok: false, error: endpoint.reason, unreachable: true };
+  }
+  let lastError: unknown;
+  for (const address of serverAddresses(endpoint)) {
+    try {
+      return { ok: true, result: await callServer(address, method, params, ipcTimeoutMs) };
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  return {
+    ok: false,
+    error: describeError(endpoint, lastError),
+    unreachable:
+      lastError instanceof ServerUnreachableError ||
+      (lastError instanceof Error && lastError.name === "TimeoutError"),
+  };
+}
+
+/**
+ * 狙っているインスタンスの状態ディレクトリ（サーバーのソケット・`server-processes.json`の置き場所）。
+ * WSLからはWindows側の`%APPDATA%`の下を見る。解決できなければnull
+ */
+export function resolveStateDir(): string | null {
+  if (isWsl()) {
+    const appData = windowsAppDataFromWsl();
+    return appData ? join(appData, defaultAppVariant()) : null;
+  }
+  const socket = process.env["NIWATERM_SOCKET"];
+  return socket ? dirname(socket) : appSupportDir();
+}
+
+/** WSLからWindows側のサーバーを扱っているか（プロセスの止め方がWindowsのものになる） */
+export function targetsWindowsFromWsl(): boolean {
+  return isWsl();
 }
 
 export type PingResult = { ok: true; pid: number } | { ok: false; error: string };

@@ -4,6 +4,7 @@
 // 端末はタブの`terminalId`ごとに複製（ADR 0012）を持つ。入力・コピーモード・スクロール・マウスは複製で行い、
 // サーバーへ送るのは入力のバイト列と大きさだけ。表に出ていないBoardのタブは状態に載らないので、その複製は外す
 
+import { isServerOutdated, OutdatedServerError } from "./server-launch";
 import { batch, signal, type Signal } from "nsh";
 import {
   createModelReader,
@@ -371,6 +372,8 @@ export interface RemoteModelConnection {
 export async function connectRemoteModel(
   socketPath: string,
   log: (message: string) => void,
+  /** 起動するはずのサーバーの実行ファイルの値。繋いだサーバーと違えば`OutdatedServerError`で失敗する */
+  expectedServer: string | null = null,
 ): Promise<RemoteModelConnection> {
   let latest: ModelSnapshot | null = null;
   let listener: ((snapshot: ModelSnapshot) => void) | null = null;
@@ -394,6 +397,10 @@ export async function connectRemoteModel(
       else latest = params;
     },
   });
+  if (isServerOutdated(client.welcome.server, expectedServer)) {
+    client.close();
+    throw new OutdatedServerError(client.welcome.server);
+  }
   log(`${socketPath}のniwaterm-server ${client.welcome.server}へ繋ぎました`);
   const initial = await client.call("model.subscribe");
   if (!isModelSnapshot(initial)) {

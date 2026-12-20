@@ -44,6 +44,7 @@ import { guiNiwaHandlers } from "../../packages/core/gui-niwa";
 import type { Handler } from "../../packages/protocol/src/rpc";
 import { decideGuiClose, GUI_CLOSE_DIALOG } from "./server/gui-close";
 import { connectOrLaunchServer } from "./server/server-launch";
+import { stopOutdatedServer } from "./server/server-client";
 import { SERVER_SHUTDOWN } from "../../packages/protocol/src/lifecycle";
 
 const variant = AppInfo.variant();
@@ -125,7 +126,7 @@ setLayoutKeystroke((symbol) => AppInfo.keystrokeForChar(symbol));
  * `remote`はサーバーへの接続。モデルと端末はサーバーが持ち、GUIはその状態を描いて操作を送る。
  * 状態の保存・復元もサーバーが行う（ADR 0011）
  */
-function App(props: { remote: RemoteModelConnection }) {
+function App(props: { remote: RemoteModelConnection; replacedServer: boolean }) {
   const remote = props.remote;
   // 設定はアプリの状態の後に作るので、呼ばれた時点のものを引く
   let config: AppConfig | null = null;
@@ -157,6 +158,14 @@ function App(props: { remote: RemoteModelConnection }) {
     uiRequest.set({ windowId: app.manager.getFocusedWindowId(), request });
   };
   const toaster = createToaster();
+  if (props.replacedServer) {
+    toaster.show(app.manager.getFocusedWindowId(), {
+      title: "古いサーバーを止めて起動し直しました",
+      body: "アプリを更新する前のサーバーが動いていたため、タブはレイアウトから作り直しています",
+      tone: "info",
+      duration: 8000,
+    });
+  }
   // 閉じたら端末へ入力を戻す（refocusTerminalは後で作るので、呼ぶときに引く）
   const uiDialogs = createUiDialogs({ refocus: () => refocusTerminal() });
   // 設定のniwa.ui。ダイアログはキーバインドと同じ経路でフォーカス中のウィンドウに開く
@@ -479,12 +488,14 @@ connectOrLaunchServer({
   specifiedSocket: () => AppInfo.serverSocket() ?? null,
   defaultSocket: () => AppInfo.defaultServerSocket(),
   launch: (socket) => AppInfo.launchServer(socket),
-  connect: (socket) => connectRemoteModel(socket, serverLog),
+  connect: (socket) =>
+    connectRemoteModel(socket, serverLog, AppInfo.serverExecutableStamp() ?? null),
+  stopOutdated: (socket) => stopOutdatedServer(socket, serverLog),
   now: () => Date.now(),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   log: serverLog,
 }).then(
-  (remote) => mount(() => <App remote={remote} />),
+  ({ connection, replaced }) => mount(() => <App remote={connection} replacedServer={replaced} />),
   (err: unknown) => {
     // モデルも端末もサーバーにあるので、繋げなければ何も描けない
     console.error(`[server] サーバーへ繋げません: ${String(err)}`);

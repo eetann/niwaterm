@@ -135,6 +135,14 @@ impl Session {
         })
     }
 
+    /// シェルのプロセスID。Unixではシェルが率いるセッション・プロセスグループの番号も兼ねる。複製ではNone
+    pub fn pid(&self) -> Option<u32> {
+        match &self.backend {
+            Backend::Pty(pty) => Some(pty.pid()),
+            Backend::Remote(_) => None,
+        }
+    }
+
     /// サーバーの端末の複製か
     pub fn is_replica(&self) -> bool {
         matches!(self.backend, Backend::Remote(_))

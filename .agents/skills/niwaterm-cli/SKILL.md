@@ -58,6 +58,7 @@ niwatermアプリ（ターミナル・マルチプレクサ・ワークスペー
 - `config show` — 現在有効な設定値の一覧（設定ファイルのトップレベルキーごとに、マージ後の実際に効いている値。ズーム中のフォントサイズもここで分かる。関数で書く設定・キーバインドの個々の割り当ては含まない）。設定が効かないときは一覧より前に出る`[読み込みエラー]`・`[無視した設定]`を見る
 - `shell-profile list` — 利用可能なシェルプロファイルの一覧（`tab new --shell`・`tab restart --shell`・レイアウトプリセットの`shellProfile`に指定するidをここで確認する）
 - `font-size increase|decrease|reset` — フォントサイズの拡大・縮小・リセット（configファイルは変更しない実行時ズーム）
+- `server status|stop|kill` — タブのプロセスを持つサーバーの様子を見る（`status`、動いていなければ終了コード1）・状態を保存して止める（`stop`、GUIも閉じる）・応答しないサーバーを強制終了する（`kill`、状態は保存しない）。**wipの動作確認で止めるときは`niwa-dev`で叩く**（`niwa`はdailyを止める）
 - `notify --title <title> [--body] [--subtitle] [--silent] [--tab]` — OSのデスクトップ通知を出す（タスク完了等をユーザーへ知らせる用途。macOSではクリックで通知元タブへ遷移する）
 - `complete <bash|zsh|fish|powershell>` — シェルの補完スクリプトを出力する。コマンド名・オプション名に加えてtabId・レイアウトプリセット名などの値も補完される。設置手順は`niwa docs show shell-integration`の「シェル補完」節
 

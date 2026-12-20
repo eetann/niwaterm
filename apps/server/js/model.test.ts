@@ -33,6 +33,7 @@ function setup(overrides: Partial<ServerModelOptions> = {}) {
     },
     kill() {},
     handlers: {},
+    count: () => spawned.length,
     event() {},
   };
   const noop = () => {};

@@ -22,8 +22,11 @@ import type { Notify } from "../../../packages/protocol/src/control";
 import {
   SERVER_EXITING,
   SERVER_SHUTDOWN,
+  SERVER_STATUS,
   type ServerExitingParams,
+  type ServerStatus,
 } from "../../../packages/protocol/src/lifecycle";
+import { createArbiter, RESIZE_METHOD } from "./arbiter";
 import { loadServerConfig, openConfigVm } from "./config";
 import { createGuiClients } from "./gui";
 import { createServerIpc } from "./ipc";
@@ -60,6 +63,10 @@ const projectConfigHost: ProjectConfigHost = {
 
 /** モデルの変化を知らせる接続（`model.subscribe`した接続） */
 const subscribers = new Set<number>();
+
+/** 繋いでいる接続と、helloで名乗ったクライアントの名前 */
+const clients = new Map<number, string>();
+const startedAt = Date.now();
 
 const model = createServerModel({
   createSession: createServerSessions(__host, terminals, options.platform),
@@ -108,7 +115,12 @@ function exitServer(reason: ServerExitingParams["reason"]): void {
   __host.exit();
 }
 
-const gui = createGuiClients((conn, method, params) => rpc.call(conn, method, params));
+// 端末の大きさとGUIの機能の頼み先を、最後に操作したクライアントに合わせる
+const arbiter = createArbiter<unknown>((call) => model.call(call));
+const gui = createGuiClients(
+  (conn, method, params) => rpc.call(conn, method, params),
+  () => arbiter.active(),
+);
 const guiNiwa = remoteGuiNiwa(gui.call, (message) => __host.log("error", `[config] ${message}`));
 
 const niwa = createServerNiwa({
@@ -227,7 +239,15 @@ const handlers: Record<string, Handler> = {
   },
   "config.status": () => config.status(),
   "model.snapshot": () => model.snapshot(),
-  "model.call": (params) => model.call(params),
+  "model.call": (params, { conn }) => {
+    const { method, args } = (params ?? {}) as { method?: unknown; args?: unknown };
+    if (method === RESIZE_METHOD && Array.isArray(args) && typeof args[0] === "string") {
+      arbiter.resize(conn, args[0], params);
+      return null;
+    }
+    arbiter.touch(conn);
+    return model.call(params);
+  },
   // 以降の変化を`model.changed`で受け取る。今の状態を返す
   "model.subscribe": async (_params, { conn }) => {
     await startup;
@@ -246,6 +266,16 @@ const handlers: Record<string, Handler> = {
       input,
     );
   },
+  [SERVER_STATUS]: (): ServerStatus => ({
+    pid: options.pid,
+    appVariant: options.appVariant,
+    version: options.version,
+    socket: options.socket,
+    stateDir: options.stateDir,
+    startedAt,
+    clients: [...clients].map(([conn, client]) => ({ client, gui: gui.isRegistered(conn) })),
+    terminals: terminals.count(),
+  }),
   // 答えを返してから、状態を保存して止まる
   [SERVER_SHUTDOWN]: () => {
     setTimeout(() => {
@@ -267,9 +297,16 @@ const rpc = createRpc({
 });
 
 globalThis.__niwaServer = {
-  connected() {},
+  connected(conn, client) {
+    clients.set(conn, client);
+  },
   message: rpc.message,
+  typed(conn) {
+    arbiter.touch(conn);
+  },
   disconnected(conn) {
+    clients.delete(conn);
+    arbiter.disconnected(conn);
     subscribers.delete(conn);
     gui.disconnected(conn);
     rpc.disconnected(conn);

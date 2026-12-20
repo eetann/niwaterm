@@ -51,6 +51,14 @@ fn vendor_library_is_release_fast() {
 }
 
 #[test]
+fn build_id_carries_the_version_and_the_library_hash() {
+    let info = build_info().unwrap();
+    let (version, hash) = info.id.split_once('+').unwrap();
+    assert_eq!(version, info.version);
+    assert_eq!(hash.len(), 16, "{}", info.id);
+}
+
+#[test]
 fn rejects_zero_size() {
     assert!(Terminal::new(0, 10, 100, |_| {}).is_err());
     let (mut t, _) = term(10, 5);

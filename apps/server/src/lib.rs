@@ -10,6 +10,7 @@ pub mod conn;
 pub mod handshake;
 pub mod js;
 pub mod process;
+pub mod process_record;
 pub mod server;
 pub mod state_file;
 pub mod terminal;

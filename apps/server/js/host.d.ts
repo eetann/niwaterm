@@ -43,6 +43,10 @@ interface ServerOptions {
   appVariant: string;
   /** サーバーのプロセスID */
   pid: number;
+  /** サーバーの版 */
+  version: string;
+  /** 待ち受けているソケット */
+  socket: string;
 }
 
 interface NiwaServerHost {
@@ -124,6 +128,8 @@ interface NiwaServerEntry {
   connected(conn: number, client: string): void;
   message(conn: number, text: string): void;
   disconnected(conn: number): void;
+  /** 端末へ入力してくる接続が替わった。同じ接続が打ち続ける間は呼ばない */
+  typed(conn: number): void;
   timer(id: number): void;
   /** 端末の出来事。`text`は`TerminalEvent`のJSON */
   terminal(id: string, text: string): void;

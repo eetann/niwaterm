@@ -457,6 +457,11 @@ impl JsHost {
         self.call("disconnected", (conn as f64,));
     }
 
+    /// 端末へ入力してくる接続が替わった（複数のクライアントの調停に使う）
+    pub fn typed(&self, conn: u64) {
+        self.call("typed", (conn as f64,));
+    }
+
     pub fn timer(&self, id: u64) {
         self.call("timer", (id as f64,));
     }

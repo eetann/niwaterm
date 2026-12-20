@@ -37,6 +37,7 @@ niwatermは、`niwa`コマンド（CLI）からも操作できる。タイルを
 | `status-bar refresh` / `toggle`                             | ステータスバーを描き直す・隠す                                      | [ステータスバー](/niwaterm/status-bar/)                                      |
 | `browser navigate` / `get-text` / `get-html` / `screenshot` | ブラウザタブを操作する・内容を取る                                  | [ブラウザタブ](/niwaterm/browser/)                                           |
 | `notify`                                                    | デスクトップ通知を出す                                              | [ベルと通知](/niwaterm/bell/)                                                |
+| `server status` / `stop` / `kill`                           | タブのプロセスを持つサーバーの様子を見る・止める                    | [閉じてもタブを動かし続ける](/niwaterm/closing/#サーバーを止める)            |
 | `font-size increase` / `decrease` / `reset`                 | フォントサイズを変える                                              | [外観](/niwaterm/appearance/#フォントと文字の色)                             |
 | `keybind list`                                              | 有効なキーバインドを一覧する                                        | [キーバインド](/niwaterm/keybindings/)                                       |
 | `config show`                                               | いま反映されている設定値を表示する                                  | [基本のコマンド](/niwaterm/cli/commands/#設定が反映されないときconfig-show)  |

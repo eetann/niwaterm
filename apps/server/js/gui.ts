@@ -10,13 +10,17 @@ export interface GuiClients {
   handlers: Record<string, Handler>;
   /** 頼み先のGUIの機能を呼ぶ。GUIが居なければ`GuiUnavailableError` */
   call: GuiCall;
+  /** GUIの機能の頼み先として名乗っているか */
+  isRegistered(conn: number): boolean;
   disconnected(conn: number): void;
 }
 
 export function createGuiClients(
   call: (conn: number, method: string, params: unknown) => Promise<unknown>,
+  /** 利用者が最後に操作した接続（arbiter.ts）。名乗ったGUIなら、そこへ頼む */
+  active: () => number | null = () => null,
 ): GuiClients {
-  /** 名乗った順。頼み先は最後に名乗ったGUI（複数のGUIの間の調停はまだ持たない） */
+  /** 名乗った順。アクティブなGUIが無ければ、最後に名乗ったGUIへ頼む */
   const registered: number[] = [];
 
   function remove(conn: number): void {
@@ -37,7 +41,8 @@ export function createGuiClients(
       },
     },
     async call(method, params) {
-      const conn = registered.at(-1);
+      const current = active();
+      const conn = current !== null && registered.includes(current) ? current : registered.at(-1);
       if (conn === undefined) throw new GuiUnavailableError();
       try {
         return await call(conn, method, params);
@@ -48,5 +53,6 @@ export function createGuiClients(
       }
     },
     disconnected: remove,
+    isRegistered: (conn) => registered.includes(conn),
   };
 }

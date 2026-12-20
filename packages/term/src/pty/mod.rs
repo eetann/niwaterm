@@ -22,6 +22,11 @@ use unix as sys;
 use windows as sys;
 
 pub use env::{EnvContext, build_env, lang_from_apple_locale, process_env_context, shell_command};
+#[cfg(unix)]
+pub use unix::{
+    KILL_GRACE, kill_sessions_after, process_alive, session_alive, session_members,
+    terminate_sessions,
+};
 #[cfg(windows)]
 pub use windows::{ConptySource, conpty_source};
 

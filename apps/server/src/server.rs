@@ -28,6 +28,7 @@ use crate::{
     handshake::{self, Answer, ServerInfo},
     js::{Command, JsHost, TerminalOp},
     process,
+    process_record::{self, ProcessRecord},
     socket::{Listener, Stream},
     stream::{ClientMessage, ServerMessage},
     terminal::{Notice, Terminal, Terminals},
@@ -102,12 +103,19 @@ pub fn run(options: Options, ready: impl FnOnce()) -> Result<(), String> {
         "platform": PLATFORM,
         "appVariant": options.app_variant,
         "pid": std::process::id(),
+        "version": options.info.server,
+        "socket": std::path::absolute(&options.socket).unwrap_or_else(|_| options.socket.clone()).to_string_lossy(),
     });
     let terminals = Terminals::default();
     let host = JsHost::new(&options.script, &js_options, &terminals)?;
     let listener = Listener::bind(&options.socket)
         .map_err(|e| format!("cannot listen on {}: {e}", options.socket.display()))?;
     let _socket_file = SocketFile(options.socket.clone());
+    // 待ち受けを奪えたので、前のサーバーはもう居ないか応答しない。前のサーバーが落ちて残したものを片付ける
+    if let Some(dir) = &options.state_dir {
+        process_record::reap_leftovers(dir);
+    }
+    let record = ProcessRecord::new(options.state_dir.clone());
     let bridge = if options.bridge {
         let port_file = options
             .state_dir
@@ -155,6 +163,8 @@ pub fn run(options: Options, ready: impl FnOnce()) -> Result<(), String> {
         terminals,
         channels: HashMap::new(),
         timers: Timers::default(),
+        record,
+        last_typist: None,
         exiting: false,
     }
     .run(&rx);
@@ -235,6 +245,9 @@ fn spawn_connection(conn: u64, stream: Stream, events: Sender<Event>) -> std::io
                     Ok(None) => break,
                     Err(e) => {
                         eprintln!("[niwaterm-server] connection {conn}: {e}");
+                        if frame::is_http_request(&e) {
+                            answer_old_cli(&mut reader);
+                        }
                         break;
                     }
                 }
@@ -243,6 +256,56 @@ fn spawn_connection(conn: u64, stream: Stream, events: Sender<Event>) -> std::io
             let _ = events.send(Event::Disconnected { conn });
         })?;
     Ok(())
+}
+
+/// HTTPで話す古い`niwa`へ、読める文言で断る。古いCLIは応答の本文をそのままエラーとして出す
+fn answer_old_cli(stream: &mut Stream) {
+    use std::io::Write;
+    // 要求を読み切ってから答える。読んでいないものを残して閉じると、Windowsは接続をリセットし、
+    // 相手は書いた答えを受け取る前に切られる
+    drain_http_request(stream);
+    let body = "niwa CLIが古く、このniwatermのサーバーと話せません。niwatermと同じ版のniwaを使ってください\n";
+    let response = format!(
+        "HTTP/1.1 426 Upgrade Required\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let _ = stream.write_all(response.as_bytes());
+    let _ = stream.flush();
+}
+
+/// HTTPの要求の残り（ヘッダーの終わりと、Content-Lengthの本文）を読み捨てる。読む量には上限を設ける
+fn drain_http_request(stream: &mut Stream) {
+    use std::io::Read;
+    const LIMIT: usize = 64 * 1024;
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let headers_end = loop {
+        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break i + 4;
+        }
+        if buf.len() > LIMIT {
+            return;
+        }
+        match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => return,
+            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+        }
+    };
+    let headers = String::from_utf8_lossy(&buf[..headers_end]).to_ascii_lowercase();
+    let length = headers
+        .lines()
+        .find_map(|l| l.strip_prefix("content-length:"))
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .unwrap_or(0)
+        .min(LIMIT);
+    let mut remaining = length.saturating_sub(buf.len() - headers_end);
+    while remaining > 0 {
+        let want = remaining.min(chunk.len());
+        match stream.read(&mut chunk[..want]) {
+            Ok(0) | Err(_) => return,
+            Ok(n) => remaining -= n,
+        }
+    }
 }
 
 /// JSのタイマー。消されたものは期限が来たときに読み飛ばす
@@ -299,6 +362,10 @@ struct Loop {
     /// 接続とチャネル番号から、そのチャネルに流している端末
     channels: HashMap<(u64, u32), String>,
     timers: Timers,
+    /// 端末のシェルのpidの記録（[`process_record`]）
+    record: ProcessRecord,
+    /// 最後に端末へ入力してきた接続
+    last_typist: Option<u64>,
     /// JSが終わりを頼んだ。今の出来事を処理し終えたらループを抜ける
     exiting: bool,
 }
@@ -327,6 +394,7 @@ impl Loop {
             }
             if self.exiting {
                 self.close_all();
+                self.stop_terminals();
                 return;
             }
         }
@@ -345,6 +413,9 @@ impl Loop {
             }
             Event::Frame { conn, frame } => self.frame(conn, frame),
             Event::Disconnected { conn } => {
+                if self.last_typist == Some(conn) {
+                    self.last_typist = None;
+                }
                 self.channels.retain(|(c, _), _| *c != conn);
                 for t in self.terminals.borrow().values() {
                     t.detach_conn(conn);
@@ -362,6 +433,10 @@ impl Loop {
                 }
             }
             Event::Terminal { id, notice } => {
+                // 終わったシェルのpidは、別のプロセスへ使い回されうる
+                if matches!(notice, Notice::Exit(_)) {
+                    self.record.remove(&id);
+                }
                 self.host.terminal(&id, &notice.to_json().to_string());
                 self.apply_commands();
             }
@@ -424,13 +499,29 @@ impl Loop {
             // detachやシェルの終了と行き違いに届いたもの
             return;
         };
-        match ClientMessage::decode(&frame.payload) {
-            Ok(ClientMessage::Input(data)) => terminal.input(data),
-            Ok(ClientMessage::Resync) => terminal.resync(conn, frame.channel),
-            Err(e) => eprintln!(
-                "[niwaterm-server] connection {conn}: channel {}: {e}",
-                frame.channel
-            ),
+        let typed = match ClientMessage::decode(&frame.payload) {
+            Ok(ClientMessage::Input(data)) => {
+                terminal.input(data);
+                true
+            }
+            Ok(ClientMessage::Resync) => {
+                terminal.resync(conn, frame.channel);
+                false
+            }
+            Err(e) => {
+                eprintln!(
+                    "[niwaterm-server] connection {conn}: channel {}: {e}",
+                    frame.channel
+                );
+                false
+            }
+        };
+        drop(terminals);
+        // 打つたびにJSを呼ばないよう、打つ接続が替わったときだけ知らせる
+        if typed && self.last_typist != Some(conn) {
+            self.last_typist = Some(conn);
+            self.host.typed(conn);
+            self.apply_commands();
         }
     }
 
@@ -444,6 +535,15 @@ impl Loop {
         {
             thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    /// 端末のシェルを止め、そのセッションが終わるのを猶予まで待って残りを止める。記録はそれから消す
+    fn stop_terminals(&self) {
+        for t in self.terminals.borrow().values() {
+            t.kill();
+        }
+        process_record::finish_sessions(&self.record.sessions());
+        self.record.clear();
     }
 
     fn apply_commands(&mut self) {
@@ -468,6 +568,7 @@ impl Loop {
                     if let Some(t) = self.terminals.borrow_mut().remove(&id) {
                         t.kill();
                     }
+                    self.record.remove(&id);
                     self.channels.retain(|_, t| *t != id);
                 }
                 Command::Terminal { id, op } => {
@@ -535,6 +636,7 @@ impl Loop {
         };
         let event = match result {
             Ok(terminal) => {
+                self.record.add(&id, terminal.pid());
                 self.terminals.borrow_mut().insert(id.clone(), terminal);
                 serde_json::json!({ "type": "spawned" })
             }

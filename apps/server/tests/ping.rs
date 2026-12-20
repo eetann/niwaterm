@@ -87,3 +87,35 @@ fn replaces_stale_socket_file() {
     }
     Client::attach(&server.socket);
 }
+
+#[test]
+fn old_http_clients_get_a_readable_refusal() {
+    use std::io::{Read, Write};
+    let server = start();
+    let mut stream = niwaterm_server::socket::Stream::connect(&server.socket).unwrap();
+    stream
+        .write_all(b"POST /ping HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n")
+        .unwrap();
+    let mut response = Vec::new();
+    let _ = stream.read_to_end(&mut response);
+    let text = String::from_utf8_lossy(&response);
+    assert!(text.starts_with("HTTP/1.1 426 "), "{text}");
+    assert!(text.contains("niwa CLIが古く"), "{text}");
+}
+
+#[test]
+fn welcome_names_the_server_executable_and_status_reports_the_server() {
+    let server = start();
+    let mut client = Client::connect(&server.socket);
+    client.send(&hello(Value::Null));
+    let welcome = client.receive().unwrap();
+    let version = welcome["server"].as_str().unwrap();
+    assert!(version.contains('+'), "{version}");
+
+    let mut streams = Vec::new();
+    let status = client.call("server.status", Value::Null, &mut streams)["result"].clone();
+    assert_eq!(status["pid"], server.child.id());
+    assert_eq!(status["version"], version);
+    assert_eq!(status["clients"][0]["client"], "test");
+    assert_eq!(status["terminals"], 0);
+}
