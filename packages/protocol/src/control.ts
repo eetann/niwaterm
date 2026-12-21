@@ -18,6 +18,14 @@ export interface Hello {
   vt: string | null;
   /** ログに出すためのクライアントの名前（`niwa`・`gui`など） */
   client: string;
+  /** 接続元を確かめる待ち受け（WSL向けのTCPブリッジ）へ繋ぐときの認証。それ以外では省く */
+  auth?: HelloAuth;
+}
+
+/** サーバーが状態ディレクトリへ書いたトークン（apps/server/src/bridge.rs）を示す */
+export interface HelloAuth {
+  type: "token";
+  token: string;
 }
 
 export interface Welcome {
@@ -28,7 +36,20 @@ export interface Welcome {
   server: string;
 }
 
-export type RejectReason = "protocol" | "vt" | "handshake";
+export type RejectReason = "protocol" | "vt" | "handshake" | "auth";
+
+const REJECT_REASONS: readonly string[] = ["protocol", "vt", "handshake", "auth"];
+
+function isRejectReason(value: unknown): value is RejectReason {
+  return typeof value === "string" && REJECT_REASONS.includes(value);
+}
+
+function toHelloAuth(value: unknown): HelloAuth | null {
+  if (isRecord(value) && value["type"] === "token" && typeof value["token"] === "string") {
+    return { type: "token", token: value["token"] };
+  }
+  return null;
+}
 
 export interface Reject {
   type: "reject";
@@ -86,12 +107,15 @@ export function toControlMessage(value: unknown): ControlMessage | null {
         (typeof value["vt"] === "string" || value["vt"] === null) &&
         typeof value["client"] === "string"
       ) {
-        return {
+        const hello: Hello = {
           type: "hello",
           protocol: value["protocol"],
           vt: value["vt"],
           client: value["client"],
         };
+        if (value["auth"] === undefined) return hello;
+        const auth = toHelloAuth(value["auth"]);
+        return auth === null ? null : { ...hello, auth };
       }
       return null;
     case "welcome":
@@ -111,7 +135,7 @@ export function toControlMessage(value: unknown): ControlMessage | null {
     case "reject": {
       const reason = value["reason"];
       if (
-        (reason === "protocol" || reason === "vt" || reason === "handshake") &&
+        isRejectReason(reason) &&
         typeof value["message"] === "string" &&
         typeof value["protocol"] === "number" &&
         typeof value["vt"] === "string" &&

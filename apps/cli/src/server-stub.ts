@@ -9,6 +9,8 @@ export interface ServerStubOptions {
   unix?: string;
   hostname?: string;
   port?: number;
+  /** 渡すと、TCPブリッジと同じくhelloの認証にこのトークンを求める */
+  token?: string;
   fetch(request: Request): Response | Promise<Response>;
 }
 
@@ -78,6 +80,21 @@ export function serveServerStub(options: ServerStubOptions): ServerStub {
         if (frame.channel !== CONTROL_CHANNEL) continue;
         const message = parseControlMessage(new TextDecoder().decode(frame.payload));
         if (!socket.data.ready) {
+          if (
+            options.token !== undefined &&
+            (message?.type !== "hello" || message.auth?.token !== options.token)
+          ) {
+            send(socket, {
+              type: "reject",
+              reason: "auth",
+              message: "the token in hello does not match",
+              protocol: PROTOCOL_VERSION,
+              vt: "stub",
+              server: "stub",
+            });
+            socket.end();
+            return;
+          }
           socket.data.ready = message?.type === "hello";
           send(socket, {
             type: "welcome",

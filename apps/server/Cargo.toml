@@ -24,6 +24,8 @@ serde_json = "1"
 rquickjs = { package = "quickjs-jit", version = "=0.15.1", default-features = false, features = [
   "std",
 ] }
+# WSL向けTCPブリッジのトークン
+getrandom = "0.4"
 
 # WSLから繋ぐTCPブリッジの待ち受け先（WSL用の仮想アダプタのIPv4）を調べる
 [target.'cfg(windows)'.dependencies]

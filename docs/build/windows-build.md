@@ -266,13 +266,19 @@ TCPの上でもUnix domain socketと同じフレーム・制御チャネルで�
   （[WSLミラーモードでTCPブリッジがlistenできず、CLIが繋がらない](/known-issues/wsl-mirrored-mode-breaks-tcp-bridge.md)参照）。
   割り当てられた実ポートは、状態ディレクトリ（`server.sock`と同じ場所）の`bridge-port`ファイルへ書き出す。
   複数アドレスでlistenする場合も番号は揃える（CLIが1つのポートだけ見れば済むようにするため）
+- **認証**: ループバックには同じPCの別のユーザー・別のプロセスも繋げるので、サーバーは起動のたびに
+  ランダムなトークンを作り、helloの`auth`に同じトークンが無い接続を`auth`の理由で断る。
+  トークンは状態ディレクトリの`bridge-token`ファイル（そのユーザーしか読めない）へ`bridge-port`より先に書き、
+  タブのシェルには`NIWATERM_BRIDGE_TOKEN`でも渡す。Unix domain socketはOSのファイルの権限で守られているので、
+  トークンを求めない
 - **接続元(WSL側)の判定**: `apps/cli/src/ipc-client.ts`が`/proc/version`の内容で
   WSL上かどうかを判定し、WSL上であればループバック→`/proc/net/route`のデフォルトゲートウェイ
   （＝NATモードでのWindowsホスト側アダプタのIP）の順にTCP接続を試す。ゲートウェイIPは
   WSL VM再起動のたびに変わりうるため、実行のたびに動的に読み直す（キャッシュしない）。
   ポート番号は、niwatermが起動したPTY内であれば`NIWATERM_BRIDGE_PORT`環境変数
   （サーバーが渡す自インスタンスの値）を優先し、未設定なら上記の`bridge-port`ファイルを読む
-  （ソケットと違いただのregular fileなので、DrvFs越しでもWSLから読める）。
+  （ソケットと違いただのregular fileなので、DrvFs越しでもWSLから読める）。トークンも同じく、
+  `NIWATERM_BRIDGE_PORT`を使うときは`NIWATERM_BRIDGE_TOKEN`を、ファイルを読むときは`bridge-token`を読む。
   ファイルの場所はcmd.exeで`%APPDATA%`を解決してから`wslpath`でLinuxパスへ変換して求める
 - **接続先インスタンスの切り替え**: `bridge-port`ファイル（およびUnix domain socket）を
   どのインスタンスから読むかは`NIWATERM_APP_VARIANT`で指定する（既定は`niwaterm-daily`）。

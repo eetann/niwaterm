@@ -11,7 +11,10 @@ import {
   ipcCallBody,
 } from "../../../packages/protocol/src/ipc";
 
-export type ServerAddress = { unix: string } | { hostname: string; port: number };
+export type ServerAddress =
+  | { unix: string }
+  /** WSL向けのTCPブリッジ。`token`はhelloの認証に載せる */
+  | { hostname: string; port: number; token?: string };
 
 /** サーバーへ繋げなかった（居ない・ソケットが古い・接続を拒まれた） */
 export class ServerUnreachableError extends Error {
@@ -143,6 +146,9 @@ export async function callServer(
     const client = await connectClient(pipe, {
       client: "niwa",
       vt: null,
+      ...("token" in address && address.token
+        ? { auth: { type: "token", token: address.token } as const }
+        : {}),
       log: () => {},
     });
     try {

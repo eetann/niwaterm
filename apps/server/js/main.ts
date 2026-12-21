@@ -30,6 +30,7 @@ import { createArbiter, RESIZE_METHOD } from "./arbiter";
 import { loadServerConfig, openConfigVm } from "./config";
 import { createGuiClients } from "./gui";
 import { createServerIpc } from "./ipc";
+import { localOnly } from "./local-only";
 import { createServerModel } from "./model";
 import { createServerNiwa } from "./niwa";
 import { createProcesses } from "./processes";
@@ -66,6 +67,9 @@ const subscribers = new Set<number>();
 
 /** 繋いでいる接続と、helloで名乗ったクライアントの名前 */
 const clients = new Map<number, string>();
+/** ホストPCの外から繋いできた接続 */
+const remotes = new Set<number>();
+const isRemote = (conn: number) => remotes.has(conn);
 const startedAt = Date.now();
 
 const model = createServerModel({
@@ -277,13 +281,17 @@ const handlers: Record<string, Handler> = {
     terminals: terminals.count(),
   }),
   // 答えを返してから、状態を保存して止まる
-  [SERVER_SHUTDOWN]: () => {
-    setTimeout(() => {
-      model.flush();
-      exitServer("shutdown");
-    }, 0);
-    return null;
-  },
+  [SERVER_SHUTDOWN]: localOnly(
+    SERVER_SHUTDOWN,
+    () => {
+      setTimeout(() => {
+        model.flush();
+        exitServer("shutdown");
+      }, 0);
+      return null;
+    },
+    isRemote,
+  ),
   "model.unsubscribe": (_params, { conn }) => {
     subscribers.delete(conn);
     return null;
@@ -297,8 +305,9 @@ const rpc = createRpc({
 });
 
 globalThis.__niwaServer = {
-  connected(conn, client) {
+  connected(conn, client, remote) {
     clients.set(conn, client);
+    if (remote) remotes.add(conn);
   },
   message: rpc.message,
   typed(conn) {
@@ -306,6 +315,7 @@ globalThis.__niwaServer = {
   },
   disconnected(conn) {
     clients.delete(conn);
+    remotes.delete(conn);
     arbiter.disconnected(conn);
     subscribers.delete(conn);
     gui.disconnected(conn);

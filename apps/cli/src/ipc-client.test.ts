@@ -108,4 +108,32 @@ describe("pingNiwaterm", () => {
       await server.stop(true);
     }
   });
+
+  test("TCPブリッジにはトークンをhelloに載せて繋ぎ、合わなければトークンの問題だと伝える", async () => {
+    const server = serveServerStub({
+      hostname: "127.0.0.1",
+      port: 0,
+      token: "secret",
+      fetch: () => Response.json({ ok: true, pid: 1 }),
+    });
+    try {
+      const endpoint: IpcEndpoint = {
+        kind: "tcp",
+        hosts: ["127.0.0.1"],
+        port: server.port as number,
+        token: "secret",
+      };
+      expect(await pingNiwaterm(endpoint)).toEqual({ ok: true, pid: 1 });
+      // 断られたら、次のホスト（ここでは誰も待ち受けていない）を試して理由を上書きしない
+      const wrong = await pingNiwaterm({
+        ...endpoint,
+        hosts: ["127.0.0.1", "127.0.0.2"],
+        token: "wrong",
+      });
+      expect(wrong.ok).toBe(false);
+      if (!wrong.ok) expect(wrong.error).toContain("トークン");
+    } finally {
+      await server.stop(true);
+    }
+  });
 });

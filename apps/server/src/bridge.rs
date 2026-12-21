@@ -12,6 +12,10 @@
 //!
 //! どちらもLAN上の他端末からは届かない。0.0.0.0はLAN全体へ露出するため使わない。
 //! ポート番号は固定しない（docs/known-issues/wsl-mirrored-mode-breaks-tcp-bridge.md）。
+//!
+//! Windowsのループバックには同じPCの別のユーザー・別のプロセスも繋げるので、起動のたびに作るトークンを
+//! helloの認証に求める。トークンは状態ディレクトリ（そのユーザーしか読めない）の`bridge-token`へ書き、
+//! タブのシェルには環境変数でも渡す。
 
 use std::{
     net::{Ipv4Addr, SocketAddrV4, TcpListener},
@@ -20,6 +24,22 @@ use std::{
 
 /// 実ポートを書くファイルの名前（状態ディレクトリの中）。apps/cli/src/ipc-client.tsと揃える
 pub const PORT_FILE: &str = "bridge-port";
+
+/// トークンを書くファイルの名前（状態ディレクトリの中）。apps/cli/src/ipc-client.tsと揃える
+pub const TOKEN_FILE: &str = "bridge-token";
+
+/// 推測されないトークン（32バイトの乱数の16進）
+pub fn new_token() -> Result<String, getrandom::Error> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes)?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// 長さ以外の情報を、比べるのにかかる時間から漏らさずに比べる
+pub fn token_matches(expected: &str, given: &str) -> bool {
+    let (a, b) = (expected.as_bytes(), given.as_bytes());
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
 
 /// 名前がWSL用の仮想アダプタらしいか（大文字小文字は問わない）
 pub fn is_wsl_adapter(name: &str) -> bool {
@@ -113,29 +133,54 @@ fn adapter_ipv4s() -> Vec<(String, Ipv4Addr)> {
     Vec::new()
 }
 
-/// 待ち受けを始めたTCPブリッジ。捨てると`bridge-port`のファイルを消す
+/// 待ち受けを始めたTCPブリッジ。捨てると`bridge-port`・`bridge-token`のファイルを消す
 pub struct Bridge {
     pub port: u16,
+    /// helloの認証に求めるトークン
+    pub token: String,
     pub listeners: Vec<TcpListener>,
-    port_file: Option<PathBuf>,
+    files: Vec<PathBuf>,
 }
 
 impl Drop for Bridge {
     fn drop(&mut self) {
-        if let Some(file) = &self.port_file {
+        for file in &self.files {
             let _ = std::fs::remove_file(file);
         }
     }
 }
 
-/// [`bind_addresses`]で待ち受け、実ポートを`port_file`へ書く。1つ目でOSにポートを割り当てさせ、
-/// 2つ目以降は同じ番号を別アドレスで使う（CLIが1つのポート番号だけを見れば済むように）。
+/// そのユーザーだけが読み書きできるファイルとして書く。Windowsでは状態ディレクトリ（%APPDATA%の下）の
+/// 権限を引き継ぐ
+fn write_private(file: &Path, contents: &str) -> std::io::Result<()> {
+    // 状態ディレクトリは初めて起動したときには無い
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    std::io::Write::write_all(&mut options.open(file)?, contents.as_bytes())
+}
+
+/// [`bind_addresses`]で待ち受け、トークンを`state_dir`の[`TOKEN_FILE`]へ、実ポートを[`PORT_FILE`]へ書く。
+/// 1つ目でOSにポートを割り当てさせ、2つ目以降は同じ番号を別アドレスで使う（CLIが1つのポート番号だけを見れば済むように）。
 /// 待ち受けの成否は`log`へ残す（WSLから繋がらない原因を追えるように）。1つも待ち受けられなければNone
-pub fn listen(port_file: Option<&Path>, log: &mut impl FnMut(String)) -> Option<Bridge> {
+pub fn listen(state_dir: Option<&Path>, log: &mut impl FnMut(String)) -> Option<Bridge> {
+    let port_file = state_dir.map(|d| d.join(PORT_FILE));
+    let token_file = state_dir.map(|d| d.join(TOKEN_FILE));
     // 前のサーバーのポートが残っていると、CLIが別のプロセスが掴んだかもしれないポートへ繋ぐ
-    if let Some(file) = port_file {
+    for file in port_file.iter().chain(&token_file) {
         let _ = std::fs::remove_file(file);
     }
+    let token = match new_token() {
+        Ok(t) => t,
+        Err(e) => {
+            log(format!("cannot make a wsl bridge token: {e}"));
+            return None;
+        }
+    };
     let mut port = 0;
     let mut listeners = Vec::new();
     for ip in bind_addresses() {
@@ -151,23 +196,39 @@ pub fn listen(port_file: Option<&Path>, log: &mut impl FnMut(String)) -> Option<
     if listeners.is_empty() {
         return None;
     }
-    let write = |file: &Path| {
-        // 状態ディレクトリは初めて起動したときには無い
-        if let Some(dir) = file.parent() {
-            std::fs::create_dir_all(dir)?;
+    // CLIはポートを見つけてからトークンを読むので、トークンを先に書く
+    let mut files = Vec::new();
+    for (file, contents) in [(&token_file, token.clone()), (&port_file, port.to_string())] {
+        let Some(file) = file else { continue };
+        match write_private(file, &contents) {
+            Ok(()) => files.push(file.clone()),
+            Err(e) => log(format!("cannot write {}: {e}", file.display())),
         }
-        std::fs::write(file, port.to_string())
-    };
-    let port_file = port_file.and_then(|file| match write(file) {
-        Ok(()) => Some(file.to_path_buf()),
-        Err(e) => {
-            log(format!("cannot write {}: {e}", file.display()));
-            None
-        }
-    });
+    }
     Some(Bridge {
         port,
+        token,
         listeners,
-        port_file,
+        files,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tokens_differ_each_time() {
+        let a = new_token().unwrap();
+        assert_eq!(a.len(), 64);
+        assert_ne!(a, new_token().unwrap());
+    }
+
+    #[test]
+    fn token_matches_only_the_same_string() {
+        assert!(token_matches("abc", "abc"));
+        assert!(!token_matches("abc", "abd"));
+        assert!(!token_matches("abc", "ab"));
+        assert!(!token_matches("abc", ""));
+    }
 }

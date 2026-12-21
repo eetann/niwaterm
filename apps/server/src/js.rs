@@ -444,8 +444,9 @@ impl JsHost {
         });
     }
 
-    pub fn connected(&self, conn: u64, client: &str) {
-        self.call("connected", (conn as f64, client.to_owned()));
+    /// helloを受けて繋いだ。`remote`はホストPCの外から繋いできたか
+    pub fn connected(&self, conn: u64, client: &str, remote: bool) {
+        self.call("connected", (conn as f64, client.to_owned(), remote));
     }
 
     /// 制御チャネルに届いたJSON（handshakeの後）
@@ -501,7 +502,7 @@ mod tests {
         let host = new_host(
             r#"
             globalThis.__niwaServer = {
-              connected(conn, client) { __host.send(conn, "hi " + client); },
+              connected(conn, client, remote) { __host.send(conn, "hi " + client + " " + remote); },
               message(conn, text) {
                 Promise.resolve().then(() => __host.send(conn, text.toUpperCase()));
               },
@@ -511,7 +512,7 @@ mod tests {
             "#,
         )
         .unwrap();
-        host.connected(3, "gui");
+        host.connected(3, "gui", false);
         host.message(3, "ping");
         host.timer(7);
         host.disconnected(3);
@@ -520,7 +521,7 @@ mod tests {
             vec![
                 Command::Send {
                     conn: 3,
-                    text: "hi gui".into()
+                    text: "hi gui false".into()
                 },
                 // Promiseの続きも呼び出しの中で走り切る
                 Command::Send {

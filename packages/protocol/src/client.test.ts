@@ -64,6 +64,18 @@ describe("connectClient", () => {
     expect(server.sent[2]).toEqual({ type: "result", id: 9, result: true });
   });
 
+  test("認証を渡したときだけhelloに載せる", async () => {
+    const server = pipe();
+    server.toClient(welcome);
+    await connectClient(server.end, {
+      client: "niwa",
+      vt: null,
+      auth: { type: "token", token: "abc" },
+      log() {},
+    });
+    expect(server.sent[0]).toMatchObject({ auth: { type: "token", token: "abc" } });
+  });
+
   test("切れたら、答えを待っている呼び出しを失敗させてclosedが決着する", async () => {
     const server = pipe();
     server.toClient(welcome);

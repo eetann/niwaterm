@@ -2,7 +2,13 @@
 // ソケットとフレームの読み書きは使う側（GUIはRust拡張、CLIはBun）が持ち、制御チャネルのメッセージを
 // 文字列で受け渡す`ControlPipe`として渡す
 
-import { type Hello, parseControlMessage, PROTOCOL_VERSION, type Welcome } from "./control";
+import {
+  type Hello,
+  type HelloAuth,
+  parseControlMessage,
+  PROTOCOL_VERSION,
+  type Welcome,
+} from "./control";
 import { createRpc, type Handler } from "./rpc";
 
 /** 制御チャネルのメッセージ（JSONの文字列）を送り受けする口 */
@@ -18,6 +24,8 @@ export interface ClientOptions {
   client: string;
   /** 端末の複製に使うlibghostty-vtの版。複製を持たなければnull */
   vt: string | null;
+  /** helloに載せる認証。接続元を確かめる待ち受けへ繋ぐときだけ渡す */
+  auth?: HelloAuth;
   /** サーバーから呼ばれるもの */
   handlers?: Record<string, Handler>;
   /** サーバーからの知らせ */
@@ -54,6 +62,7 @@ export async function connectClient(pipe: ControlPipe, options: ClientOptions): 
     protocol: PROTOCOL_VERSION,
     vt: options.vt,
     client: options.client,
+    ...(options.auth ? { auth: options.auth } : {}),
   };
   pipe.send(JSON.stringify(hello));
   const first = await pipe.next();

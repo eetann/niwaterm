@@ -15,6 +15,8 @@
 // 環境変数として渡すため、それを最優先で使う。未設定（niwatermのタブ外から叩いた場合等）は
 // 普段遣いインスタンスを見に行く。ソケットパスはアプリ名から決まるが、TCPブリッジのポートは
 // OS任せの動的割り当てなので、サーバーが書き出したポートファイルを読んで解決する。
+// TCPブリッジはhelloにサーバーが起動のたびに作るトークンを求めるので、ポートと同じく
+// タブの中ではNIWATERM_BRIDGE_TOKENを、外では状態ディレクトリのbridge-tokenを読む。
 //
 // ディレクトリ名に使うのはアプリ名（APP_VARIANT、"niwaterm-daily"）そのもので、余計な
 // サフィックスを付けると実在しないパスを見に行き、NIWATERM_SOCKET未設定の呼び出しが常に
@@ -79,23 +81,28 @@ function windowsAppDataFromWsl(): string | null {
 }
 
 /**
- * niwatermのサーバーが書き出したTCPブリッジのポートファイルを読む
- * （apps/server/src/bridge.rsのPORT_FILE参照）。
+ * niwatermのサーバーが書き出したTCPブリッジのポートファイル・トークンファイルを読む
+ * （apps/server/src/bridge.rsのPORT_FILE・TOKEN_FILE参照）。
  * ブリッジのポートは他アプリとの衝突を避けるためOSに割り当てさせており固定値がないため、
  * NIWATERM_BRIDGE_PORTが渡っていない場合（niwatermのタブ外から叩いた場合）はこれで解決する。
  * ソケットと違いただのregular fileなので、DrvFs越しでもWSLから読める。
- * どのインスタンスを見るかはdefaultAppVariant()に従う
+ * どのインスタンスを見るかはdefaultAppVariant()に従う。読めなかったものはnull
  */
-function readBridgePortFile(): number | null {
+function readBridgeFiles(): { port: number | null; token: string | null } {
   const appData = windowsAppDataFromWsl();
-  if (!appData) return null;
-  try {
-    const raw = readFileSync(join(appData, defaultAppVariant(), "bridge-port"), "utf8");
-    const port = Number(raw.trim());
-    return Number.isInteger(port) && port > 0 ? port : null;
-  } catch {
-    return null;
-  }
+  if (!appData) return { port: null, token: null };
+  const read = (name: string) => {
+    try {
+      return readFileSync(join(appData, defaultAppVariant(), name), "utf8").trim();
+    } catch {
+      return null;
+    }
+  };
+  const port = Number(read("bridge-port"));
+  return {
+    port: Number.isInteger(port) && port > 0 ? port : null,
+    token: read("bridge-token") || null,
+  };
 }
 
 /** /proc/versionに"microsoft"を含むかどうかでWSL上かを判定する（is-wsl等でも使われる標準的な手法） */
@@ -142,6 +149,8 @@ export type IpcEndpoint =
       port: number;
       /** 応答元がこのアプリ名でなければ接続失敗として扱う（verifyAppVariant参照）。未指定なら確かめない */
       appVariant?: string;
+      /** helloに載せるトークン。分からなければ載せずに繋ぎ、サーバーに断られる */
+      token?: string;
     }
   /** 接続先が特定できなかった場合。実際に繋ぎにいく前にreasonをそのままエラーとして返す */
   | { kind: "unavailable"; reason: string };
@@ -172,7 +181,8 @@ function wslBridgeHosts(): string[] {
 export function resolveIpcEndpoint(): IpcEndpoint {
   if (isWsl()) {
     const envPort = Number(process.env["NIWATERM_BRIDGE_PORT"]);
-    const port = envPort || readBridgePortFile();
+    const files = envPort ? null : readBridgeFiles();
+    const port = envPort || files?.port;
     if (!port) {
       return {
         kind: "unavailable",
@@ -184,7 +194,8 @@ export function resolveIpcEndpoint(): IpcEndpoint {
     const appVariant = envPort
       ? process.env["NIWATERM_APP_VARIANT"] || undefined
       : defaultAppVariant();
-    return { kind: "tcp", hosts: wslBridgeHosts(), port, appVariant };
+    const token = (envPort ? process.env["NIWATERM_BRIDGE_TOKEN"] : files?.token) || undefined;
+    return { kind: "tcp", hosts: wslBridgeHosts(), port, appVariant, token };
   }
   return { kind: "unix", path: process.env["NIWATERM_SOCKET"] || ipcSocketPath() };
 }
@@ -327,7 +338,8 @@ export function setIpcTimeoutMs(ms: number): void {
 /**
  * サーバーへ要求を投げる。TCPブリッジは接続先ホストの候補が複数あり（wslBridgeHosts参照）、
  * どれが有効かは実際に繋いでみないと分からないため、接続に失敗したら次のホストを試す。
- * 全候補で失敗したら最後のエラーをそのまま投げ、呼び出し側のcatchでdescribeError()に渡す
+ * 全候補で失敗したら最後のエラーを、サーバーに断られたらそのエラーをそのまま投げ、
+ * 呼び出し側のcatchでdescribeError()に渡す
  */
 async function ipcFetch(
   endpoint: IpcEndpoint,
@@ -344,6 +356,8 @@ async function ipcFetch(
     try {
       res = await requestServer(address, params, timeoutMs);
     } catch (err) {
+      // 断られたのはサーバーへ届いた答えなので、ほかのホストを試すと理由を上書きしてしまう
+      if (err instanceof ServerRejectedError) throw err;
       lastError = err;
       continue;
     }
@@ -365,7 +379,7 @@ async function pinReachableHost(endpoint: IpcEndpoint): Promise<IpcEndpoint> {
   if (endpoint.kind !== "tcp") return endpoint;
   let lastError = "";
   for (const host of endpoint.hosts) {
-    const candidate: IpcEndpoint = { kind: "tcp", hosts: [host], port: endpoint.port };
+    const candidate: IpcEndpoint = { ...endpoint, hosts: [host] };
     const result = await pingNiwaterm(candidate);
     if (result.ok) return candidate;
     lastError = result.error;
@@ -383,7 +397,10 @@ async function pinReachableHost(endpoint: IpcEndpoint): Promise<IpcEndpoint> {
 function describeError(endpoint: IpcEndpoint, err: unknown): string {
   if (endpoint.kind === "unavailable") return endpoint.reason;
   if (err instanceof ServerRejectedError) {
-    return `niwa CLIとniwatermのサーバーの版が合わないため、繋げませんでした（）。niwatermと同じ版のniwaを使ってください`;
+    if (err.reason === "auth") {
+      return `niwatermのサーバーに接続を断られました。WSLからの接続に使うトークンが合いません（${err.message}）。niwatermのタブの外から叩いている場合は、%APPDATA%\\${defaultAppVariant()}\\bridge-tokenを読めるか確認してください`;
+    }
+    return `niwa CLIとniwatermのサーバーの版が合わないため、繋げませんでした（${err.message}）。niwatermと同じ版のniwaを使ってください`;
   }
   if (endpoint.kind === "unix") {
     if (err instanceof ServerUnreachableError) {
@@ -408,7 +425,7 @@ function serverAddresses(endpoint: IpcEndpoint): ServerAddress[] {
   if (endpoint.kind === "unavailable") return [];
   return endpoint.kind === "unix"
     ? [{ unix: endpoint.path }]
-    : endpoint.hosts.map((hostname) => ({ hostname, port: endpoint.port }));
+    : endpoint.hosts.map((hostname) => ({ hostname, port: endpoint.port, token: endpoint.token }));
 }
 
 export type ServerCallResult =
@@ -433,6 +450,7 @@ export async function callServerMethod(
       return { ok: true, result: await callServer(address, method, params, ipcTimeoutMs) };
     } catch (err) {
       lastError = err;
+      if (err instanceof ServerRejectedError) break;
     }
   }
   return {

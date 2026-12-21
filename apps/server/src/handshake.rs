@@ -33,8 +33,8 @@ fn reject(info: &ServerInfo, reason: &str, message: String) -> Answer {
     }))
 }
 
-/// 制御チャネルで最初に届いたペイロードへの答え
-pub fn answer(payload: &[u8], info: &ServerInfo) -> Answer {
+/// 制御チャネルで最初に届いたペイロードへの答え。`token`があれば、helloの認証に同じトークンを求める
+pub fn answer(payload: &[u8], info: &ServerInfo, token: Option<&str>) -> Answer {
     let hello: Value = match serde_json::from_slice(payload) {
         Ok(v) => v,
         Err(e) => return reject(info, "handshake", format!("hello is not JSON: {e}")),
@@ -69,6 +69,15 @@ pub fn answer(payload: &[u8], info: &ServerInfo) -> Answer {
                 "handshake",
                 "hello.vt must be a string or null".into(),
             );
+        }
+    }
+    if let Some(token) = token {
+        let auth = &hello["auth"];
+        let given = (auth["type"] == "token")
+            .then(|| auth["token"].as_str())
+            .flatten();
+        if !given.is_some_and(|given| crate::bridge::token_matches(token, given)) {
+            return reject(info, "auth", "the token in hello does not match".into());
         }
     }
     Answer::Welcome {
@@ -109,7 +118,7 @@ mod tests {
     #[test]
     fn welcomes_matching_versions() {
         let hello = &hello(PROTOCOL_VERSION, Some("1.3.0"), "gui");
-        let Answer::Welcome { message, client } = answer(hello, &info()) else {
+        let Answer::Welcome { message, client } = answer(hello, &info(), None) else {
             panic!("expected welcome");
         };
         assert_eq!(client, "gui");
@@ -120,25 +129,47 @@ mod tests {
     #[test]
     fn welcomes_client_without_replica() {
         let hello = &hello(PROTOCOL_VERSION, None, "niwa");
-        assert!(matches!(answer(hello, &info()), Answer::Welcome { .. }));
+        assert!(matches!(
+            answer(hello, &info(), None),
+            Answer::Welcome { .. }
+        ));
     }
 
     #[test]
     fn rejects_other_protocol() {
         let hello = &hello(PROTOCOL_VERSION + 1, None, "niwa");
-        assert_eq!(reason(answer(hello, &info())), "protocol");
+        assert_eq!(reason(answer(hello, &info(), None)), "protocol");
     }
 
     #[test]
     fn rejects_other_vt() {
         let hello = &hello(PROTOCOL_VERSION, Some("1.2.0"), "gui");
-        assert_eq!(reason(answer(hello, &info())), "vt");
+        assert_eq!(reason(answer(hello, &info(), None)), "vt");
+    }
+
+    #[test]
+    fn checks_the_token_only_when_required() {
+        let mut hello: serde_json::Value =
+            serde_json::from_slice(&hello(PROTOCOL_VERSION, None, "niwa")).unwrap();
+        let bytes = |v: &serde_json::Value| v.to_string().into_bytes();
+        assert!(matches!(
+            answer(&bytes(&hello), &info(), None),
+            Answer::Welcome { .. }
+        ));
+        assert_eq!(reason(answer(&bytes(&hello), &info(), Some("abc"))), "auth");
+        hello["auth"] = serde_json::json!({ "type": "token", "token": "abd" });
+        assert_eq!(reason(answer(&bytes(&hello), &info(), Some("abc"))), "auth");
+        hello["auth"] = serde_json::json!({ "type": "token", "token": "abc" });
+        assert!(matches!(
+            answer(&bytes(&hello), &info(), Some("abc")),
+            Answer::Welcome { .. }
+        ));
     }
 
     #[test]
     fn rejects_non_hello() {
-        assert_eq!(reason(answer(b"{", &info())), "handshake");
+        assert_eq!(reason(answer(b"{", &info(), None)), "handshake");
         let call = br#"{"type":"call","id":1,"method":"ping"}"#;
-        assert_eq!(reason(answer(call, &info())), "handshake");
+        assert_eq!(reason(answer(call, &info(), None)), "handshake");
     }
 }

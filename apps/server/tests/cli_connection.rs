@@ -7,7 +7,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use common::{Client, TempDir, Viewer, active_tab, start_tab, start_with, start_with_shell_and};
+use common::{
+    Client, TempDir, Viewer, active_tab, hello, start_tab, start_with, start_with_shell_and,
+};
 use niwaterm_server::socket::Stream;
 use serde_json::json;
 
@@ -39,19 +41,41 @@ fn bridge_port(dir: &TempDir) -> u16 {
     }
 }
 
-#[test]
-fn the_bridge_accepts_the_same_protocol_over_tcp() {
-    let dir = TempDir::new("bridge");
+/// サーバーが書いた`bridge-token`。`bridge-port`より先に書く
+fn bridge_token(dir: &TempDir) -> String {
+    std::fs::read_to_string(dir.0.join("state").join("bridge-token")).unwrap()
+}
+
+fn hello_with_token(token: &str) -> serde_json::Value {
+    let mut hello = hello(serde_json::Value::Null);
+    hello["auth"] = json!({ "type": "token", "token": token });
+    hello
+}
+
+fn connect_bridge(dir: &TempDir) -> Client {
+    let tcp = TcpStream::connect(("127.0.0.1", bridge_port(dir))).unwrap();
+    Client::from_stream(Stream::from(tcp))
+}
+
+fn start_bridge(dir: &TempDir) -> common::Server {
     let state = dir.0.join("state");
-    let server = start_with(&[
+    start_with(&[
         "--state-dir".as_ref(),
         state.as_os_str(),
         "--app-variant".as_ref(),
         APP_VARIANT.as_ref(),
         "--bridge".as_ref(),
-    ]);
-    let tcp = TcpStream::connect(("127.0.0.1", bridge_port(&dir))).unwrap();
-    let mut cli = Client::from_stream(Stream::from(tcp)).handshake();
+    ])
+}
+
+#[test]
+fn the_bridge_accepts_the_same_protocol_over_tcp() {
+    let dir = TempDir::new("bridge");
+    let server = start_bridge(&dir);
+    let port = bridge_port(&dir);
+    let token = bridge_token(&dir);
+    let tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let mut cli = Client::from_stream(Stream::from(tcp)).handshake_with(hello_with_token(&token));
     let answer = ping(&mut cli);
     assert_eq!(answer["status"], 200);
     assert_eq!(answer["headers"]["x-niwaterm-app-variant"], APP_VARIANT);
@@ -62,6 +86,21 @@ fn the_bridge_accepts_the_same_protocol_over_tcp() {
 }
 
 #[test]
+fn the_bridge_rejects_hello_without_the_token() {
+    let dir = TempDir::new("bridge-auth");
+    let server = start_bridge(&dir);
+    for hello in [hello(serde_json::Value::Null), hello_with_token("wrong")] {
+        let mut cli = connect_bridge(&dir);
+        cli.send(&hello);
+        let answer = cli.receive().unwrap();
+        assert_eq!(answer["type"], "reject");
+        assert_eq!(answer["reason"], "auth");
+    }
+    // unix domain socketはOSのファイルの権限で守られているので、トークンを求めない
+    Client::attach(&server.socket);
+}
+
+#[test]
 fn without_the_bridge_no_port_file_is_written() {
     let dir = TempDir::new("no-bridge");
     let state = dir.0.join("state");
@@ -69,6 +108,7 @@ fn without_the_bridge_no_port_file_is_written() {
     let mut cli = Client::attach(&server.socket);
     assert_eq!(ping(&mut cli)["status"], 200);
     assert!(!state.join("bridge-port").exists());
+    assert!(!state.join("bridge-token").exists());
 }
 
 /// タブの中で叩いたCLIが、このサーバーへ繋ぐ
@@ -88,14 +128,16 @@ fn tabs_get_the_connection_to_this_server() {
     let id = start_tab(&mut control, &tab);
     let mut viewer = Viewer::attach(Client::attach(&server.socket), &id, 1);
     let line = if cfg!(windows) {
-        "Write-Output ('en'+'v ' + (Split-Path -Leaf $env:NIWATERM_SOCKET) + ' ' + $env:NIWATERM_APP_VARIANT + ' ' + $env:NIWATERM_BRIDGE_PORT + ' ' + $env:NIWATERM_TAB_ID)\r"
+        "Write-Output ('en'+'v ' + (Split-Path -Leaf $env:NIWATERM_SOCKET) + ' ' + $env:NIWATERM_APP_VARIANT + ' ' + $env:NIWATERM_BRIDGE_PORT + ' ' + $env:NIWATERM_BRIDGE_TOKEN.Substring(0, 8) + ' ' + $env:NIWATERM_TAB_ID)\r"
     } else {
-        "printf 'en''v %s %s %s %s\\n' \"${NIWATERM_SOCKET##*/}\" \"$NIWATERM_APP_VARIANT\" \"$NIWATERM_BRIDGE_PORT\" \"$NIWATERM_TAB_ID\"\r"
+        "printf 'en''v %s %s %s %.8s %s\\n' \"${NIWATERM_SOCKET##*/}\" \"$NIWATERM_APP_VARIANT\" \"$NIWATERM_BRIDGE_PORT\" \"$NIWATERM_BRIDGE_TOKEN\" \"$NIWATERM_TAB_ID\"\r"
     };
+    // トークンは長く端末の幅で折り返されるので、先頭だけ比べる
     viewer.input(line);
     let socket_name = server.socket.file_name().unwrap().to_string_lossy();
     viewer.wait_text(&format!(
-        "\nenv {socket_name} {APP_VARIANT} {} {tab}",
-        bridge_port(&dir)
+        "\nenv {socket_name} {APP_VARIANT} {} {} {tab}",
+        bridge_port(&dir),
+        &bridge_token(&dir)[..8]
     ));
 }

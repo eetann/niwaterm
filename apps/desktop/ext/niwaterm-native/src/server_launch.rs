@@ -66,7 +66,8 @@ pub fn current_socket() -> PathBuf {
 
 /// GUIが動かす子プロセス（シェルのプロファイル探しなど）へ渡す、niwa CLIの接続先をこのインスタンスの
 /// サーバーへ固定する環境変数（wipとdailyを同時に動かしたときの混線を防ぐ）。タブのシェルにはサーバーが
-/// 自分で同じものを渡す。ブリッジのポートは空にし、WSLのCLIには今のポートを`bridge-port`から読ませる
+/// 自分で同じものを渡す。ブリッジのポート・トークンは空にし、WSLのCLIには今の値を`bridge-port`・
+/// `bridge-token`から読ませる
 pub fn cli_connection_env() -> Vec<(String, String)> {
     vec![
         (
@@ -74,6 +75,7 @@ pub fn cli_connection_env() -> Vec<(String, String)> {
             current_socket().to_string_lossy().into_owned(),
         ),
         ("NIWATERM_BRIDGE_PORT".to_owned(), String::new()),
+        ("NIWATERM_BRIDGE_TOKEN".to_owned(), String::new()),
         (
             "NIWATERM_APP_VARIANT".to_owned(),
             crate::paths::APP_VARIANT.to_owned(),

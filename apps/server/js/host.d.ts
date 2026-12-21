@@ -125,7 +125,8 @@ interface NiwaServerHost {
 
 /** Rust側が出来事を伝えるときに呼ぶ関数 */
 interface NiwaServerEntry {
-  connected(conn: number, client: string): void;
+  /** helloを受けて繋いだ。`remote`はホストPCの外から繋いできたか */
+  connected(conn: number, client: string, remote: boolean): void;
   message(conn: number, text: string): void;
   disconnected(conn: number): void;
   /** 端末へ入力してくる接続が替わった。同じ接続が打ち続ける間は呼ばない */

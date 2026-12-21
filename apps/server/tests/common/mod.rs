@@ -140,8 +140,13 @@ impl Client {
     }
 
     /// helloを送ってwelcomeを受ける
-    pub fn handshake(mut self) -> Self {
-        self.send(&hello(Value::Null));
+    pub fn handshake(self) -> Self {
+        self.handshake_with(hello(Value::Null))
+    }
+
+    /// `hello`を送ってwelcomeを受ける
+    pub fn handshake_with(mut self, hello: Value) -> Self {
+        self.send(&hello);
         assert_eq!(self.receive().unwrap()["type"], "welcome");
         self
     }

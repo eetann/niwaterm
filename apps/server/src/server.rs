@@ -61,10 +61,29 @@ pub struct Options {
     pub script: String,
 }
 
+/// 接続を受けた待ち受け
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    /// 状態ディレクトリのunix socket。OSのファイルの権限で守られている
+    Socket,
+    /// WSL向けのTCPブリッジ。helloにトークンを求める
+    Bridge,
+}
+
+impl Origin {
+    /// ホストPCの外から繋いできたか。外からは止めると起動し直せないので、サーバーの停止を断る
+    fn is_remote(self) -> bool {
+        match self {
+            Origin::Socket | Origin::Bridge => false,
+        }
+    }
+}
+
 enum Event {
     Connected {
         conn: u64,
         writer: ConnWriter,
+        origin: Origin,
     },
     Frame {
         conn: u64,
@@ -90,6 +109,7 @@ enum Event {
 
 struct Connection {
     writer: ConnWriter,
+    origin: Origin,
     /// helloを受けてwelcomeを返したか
     ready: bool,
 }
@@ -117,17 +137,13 @@ pub fn run(options: Options, ready: impl FnOnce()) -> Result<(), String> {
     }
     let record = ProcessRecord::new(options.state_dir.clone());
     let bridge = if options.bridge {
-        let port_file = options
-            .state_dir
-            .as_ref()
-            .map(|d| d.join(bridge::PORT_FILE));
-        bridge::listen(port_file.as_deref(), &mut |m| {
+        bridge::listen(options.state_dir.as_deref(), &mut |m| {
             eprintln!("[niwaterm-server] {m}")
         })
     } else {
         None
     };
-    let cli_env = cli_env(&options, bridge.as_ref().map(|b| b.port));
+    let cli_env = cli_env(&options, bridge.as_ref());
     let (events, rx) = mpsc::channel();
     let next_conn = Arc::new(AtomicU64::new(0));
     {
@@ -135,7 +151,7 @@ pub fn run(options: Options, ready: impl FnOnce()) -> Result<(), String> {
         let next_conn = next_conn.clone();
         thread::Builder::new()
             .name("accept".into())
-            .spawn(move || accept_loop(|| listener.accept(), &next_conn, &events))
+            .spawn(move || accept_loop(|| listener.accept(), Origin::Socket, &next_conn, &events))
             .map_err(|e| e.to_string())?;
     }
     for tcp in bridge.iter().flat_map(|b| &b.listeners) {
@@ -147,6 +163,7 @@ pub fn run(options: Options, ready: impl FnOnce()) -> Result<(), String> {
             .spawn(move || {
                 accept_loop(
                     || tcp.accept().map(|(s, _)| Stream::from(s)),
+                    Origin::Bridge,
                     &next_conn,
                     &events,
                 );
@@ -158,6 +175,7 @@ pub fn run(options: Options, ready: impl FnOnce()) -> Result<(), String> {
         host,
         cli_env,
         info: options.info,
+        bridge_token: bridge.as_ref().map(|b| b.token.clone()),
         events,
         connections: HashMap::new(),
         terminals,
@@ -182,7 +200,7 @@ impl Drop for SocketFile {
 
 /// タブのシェルや子プロセスへ渡す、niwa CLIの接続先をこのサーバーへ固定する環境変数
 /// （wipとdailyを同時に動かしたときの混線を防ぐ）。apps/cli/src/ipc-client.tsが読む
-fn cli_env(options: &Options, bridge_port: Option<u16>) -> Vec<(String, String)> {
+fn cli_env(options: &Options, bridge: Option<&bridge::Bridge>) -> Vec<(String, String)> {
     let socket = std::path::absolute(&options.socket).unwrap_or_else(|_| options.socket.clone());
     vec![
         (
@@ -191,7 +209,11 @@ fn cli_env(options: &Options, bridge_port: Option<u16>) -> Vec<(String, String)>
         ),
         (
             "NIWATERM_BRIDGE_PORT".to_owned(),
-            bridge_port.map(|p| p.to_string()).unwrap_or_default(),
+            bridge.map(|b| b.port.to_string()).unwrap_or_default(),
+        ),
+        (
+            "NIWATERM_BRIDGE_TOKEN".to_owned(),
+            bridge.map(|b| b.token.clone()).unwrap_or_default(),
         ),
         (
             "NIWATERM_APP_VARIANT".to_owned(),
@@ -203,6 +225,7 @@ fn cli_env(options: &Options, bridge_port: Option<u16>) -> Vec<(String, String)>
 /// unix domain socketとTCPブリッジの待ち受けで、接続の番号を通しで振る
 fn accept_loop(
     mut accept: impl FnMut() -> std::io::Result<Stream>,
+    origin: Origin,
     next_conn: &AtomicU64,
     events: &Sender<Event>,
 ) {
@@ -217,18 +240,30 @@ fn accept_loop(
             }
         };
         let next = next_conn.fetch_add(1, Ordering::Relaxed) + 1;
-        if let Err(e) = spawn_connection(next, stream, events.clone()) {
+        if let Err(e) = spawn_connection(next, stream, origin, events.clone()) {
             eprintln!("[niwaterm-server] cannot start connection {next}: {e}");
         }
     }
 }
 
-fn spawn_connection(conn: u64, stream: Stream, events: Sender<Event>) -> std::io::Result<()> {
+fn spawn_connection(
+    conn: u64,
+    stream: Stream,
+    origin: Origin,
+    events: Sender<Event>,
+) -> std::io::Result<()> {
     let drained = events.clone();
     let writer = ConnWriter::spawn(conn, stream.try_clone()?, move || {
         let _ = drained.send(Event::Drained { conn });
     })?;
-    if events.send(Event::Connected { conn, writer }).is_err() {
+    if events
+        .send(Event::Connected {
+            conn,
+            writer,
+            origin,
+        })
+        .is_err()
+    {
         return Ok(());
     }
     let mut reader = stream;
@@ -355,6 +390,8 @@ struct Loop {
     /// 子プロセスへ足す環境変数（[`cli_env`]）。JSが渡す環境変数のほうが勝つ
     cli_env: Vec<(String, String)>,
     info: ServerInfo,
+    /// WSL向けのTCPブリッジで受けた接続に求めるトークン。ブリッジを開いていなければNone
+    bridge_token: Option<String>,
     /// 端末のスレッドがメインループへ知らせるための口
     events: Sender<Event>,
     connections: HashMap<u64, Connection>,
@@ -402,11 +439,16 @@ impl Loop {
 
     fn handle(&mut self, event: Event) {
         match event {
-            Event::Connected { conn, writer } => {
+            Event::Connected {
+                conn,
+                writer,
+                origin,
+            } => {
                 self.connections.insert(
                     conn,
                     Connection {
                         writer,
+                        origin,
                         ready: false,
                     },
                 );
@@ -452,10 +494,14 @@ impl Loop {
             return;
         };
         if !c.ready {
+            let token = match c.origin {
+                Origin::Bridge => self.bridge_token.as_deref(),
+                Origin::Socket => None,
+            };
             let answer = if frame.channel == CONTROL_CHANNEL {
-                handshake::answer(&frame.payload, &self.info)
+                handshake::answer(&frame.payload, &self.info, token)
             } else {
-                handshake::answer(b"", &self.info)
+                handshake::answer(b"", &self.info, token)
             };
             match answer {
                 Answer::Welcome { message, client } => {
@@ -463,7 +509,7 @@ impl Loop {
                     c.writer
                         .send(CONTROL_CHANNEL, message.to_string().as_bytes());
                     eprintln!("[niwaterm-server] connection {conn}: {client} attached");
-                    self.host.connected(conn, &client);
+                    self.host.connected(conn, &client, c.origin.is_remote());
                     self.apply_commands();
                 }
                 Answer::Reject(message) => {

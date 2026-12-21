@@ -122,10 +122,10 @@ Windowsでは新しいConPTY（`conpty.dll`＋`OpenConsole.exe`）を同梱し�
 
 `niwa` CLIはGUIを通さず、サーバーの`server.sock`へ直接繋ぐ。GUIと同じフレームでhelloを送り、要求は制御チャネルの`ipc.request`で投げる（`apps/cli/src/server-connection.ts`）。答えるのはサーバーの`packages/core/ipc-handler.ts`で、GUIにしか無い機能はサーバーがattach中のGUIへ回す。GUIが繋がっていなければ、その機能だけがエラーになる。
 
-- Windowsでは、GUIがサーバーを`--bridge`付きで起動する。サーバーはWSLから繋ぐためのTCPブリッジ（ループバックとWSL用アダプタのIPv4、OSが割り当てたポート）を立て、実ポートを状態ディレクトリの`bridge-port`へ書く（`apps/server/src/bridge.rs`。[Windowsの手順](./windows-build.md)の「WSLディストロからniwaterm CLIを使う」）
+- Windowsでは、GUIがサーバーを`--bridge`付きで起動する。サーバーはWSLから繋ぐためのTCPブリッジ（ループバックとWSL用アダプタのIPv4、OSが割り当てたポート）を立て、実ポートを状態ディレクトリの`bridge-port`へ、helloで求めるトークンを`bridge-token`へ書く（`apps/server/src/bridge.rs`。[Windowsの手順](./windows-build.md)の「WSLディストロからniwaterm CLIを使う」）
 - WindowsのAF_UNIXはRustの標準ライブラリに無いため、Winsockを直接呼ぶ（`packages/protocol/rust/src/socket.rs`）
 - 待ち時間の上限は無い。`popup open --wait`はポップアップが閉じるまで答えないため
-- タブのシェルには、サーバーが自分の`NIWATERM_SOCKET`・`NIWATERM_BRIDGE_PORT`・`NIWATERM_APP_VARIANT`を渡し、CLIの接続先をこのインスタンスへ固定する。GUIが動かす子プロセス（シェルのプロファイル探しなど）には、GUIが同じソケットを渡す（ブリッジのポートは空にし、WSLのCLIには`bridge-port`を読ませる）
+- タブのシェルには、サーバーが自分の`NIWATERM_SOCKET`・`NIWATERM_BRIDGE_PORT`・`NIWATERM_BRIDGE_TOKEN`・`NIWATERM_APP_VARIANT`を渡し、CLIの接続先をこのインスタンスへ固定する。GUIが動かす子プロセス（シェルのプロファイル探しなど）には、GUIが同じソケットを渡す（ブリッジのポート・トークンは空にし、WSLのCLIには`bridge-port`・`bridge-token`を読ませる）
 - バンドルするソースに生のNULバイトがあるとnshのビルドが落ちる（`String contained internal null bytes`）。文字列の中では`\0`と書く
 
 ## wip/dailyの棲み分け
