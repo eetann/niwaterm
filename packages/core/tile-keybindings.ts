@@ -77,6 +77,8 @@ export type TileCommand =
   | { type: "resetFontSize" }
   | { type: "reloadConfig" }
   | { type: "showConfig" }
+  | { type: "openRemoteAccess" }
+  | { type: "closeRemoteAccess" }
   | { type: "quitApp" };
 
 // keydownイベントから使うプロパティだけを受け取る（テストでモックしやすくするため最小化）
@@ -388,6 +390,10 @@ export function actionToTileCommand(action: KeybindAction): TileCommand {
       return { type: "reloadConfig" };
     case "show-config":
       return { type: "showConfig" };
+    case "open-remote-access":
+      return { type: "openRemoteAccess" };
+    case "close-remote-access":
+      return { type: "closeRemoteAccess" };
     case "quit-app":
       return { type: "quitApp" };
     default: {

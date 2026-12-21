@@ -97,6 +97,8 @@ export const KEYBIND_ACTIONS = [
   "reset-font-size",
   "reload-config",
   "show-config",
+  "open-remote-access",
+  "close-remote-access",
   "quit-app",
 ] as const;
 

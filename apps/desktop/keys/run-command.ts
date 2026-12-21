@@ -32,6 +32,10 @@ export interface CommandTarget {
   jumpHint(): void;
   /** 設定ファイルを今すぐ読み直す */
   reloadConfig(): void;
+  /** 確かめてから、別のPC・スマホから繋げるようtailnetで待ち受ける */
+  openRemoteAccess(): void;
+  /** tailnetでの待ち受けをやめる */
+  closeRemoteAccess(): void;
   /** 新しいウィンドウを開く */
   newWindow(): void;
   /** フォーカス中のウィンドウを閉じる（メインウィンドウならアプリを終える） */
@@ -196,6 +200,12 @@ export function runTileCommand(command: TileCommand, target: CommandTarget): voi
       return;
     case "showConfig":
       target.openUi({ kind: "showConfig" });
+      return;
+    case "openRemoteAccess":
+      target.openRemoteAccess();
+      return;
+    case "closeRemoteAccess":
+      target.closeRemoteAccess();
       return;
     // 検索して選ぶパレットからは誤爆しやすいので、OSの閉じるボタンと違い確かめる
     case "closeWindow":

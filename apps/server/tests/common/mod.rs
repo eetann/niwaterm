@@ -55,10 +55,20 @@ pub fn spawn(socket: &Path) -> Child {
 
 /// `--socket`に`args`を足して起動する
 pub fn spawn_with(socket: &Path, args: &[&std::ffi::OsStr]) -> Child {
+    spawn_with_env(socket, args, &[])
+}
+
+/// [`spawn_with`]に環境変数`env`を足して起動する
+pub fn spawn_with_env(
+    socket: &Path,
+    args: &[&std::ffi::OsStr],
+    env: &[(&str, std::ffi::OsString)],
+) -> Child {
     Command::new(env!("CARGO_BIN_EXE_niwaterm-server"))
         .arg("--socket")
         .arg(socket)
         .args(args)
+        .envs(env.iter().map(|(k, v)| (*k, v)))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         // NWSRV_STDERR=1でサーバーのログをテストの出力へ流す（調べるとき用）
@@ -76,8 +86,13 @@ pub fn start() -> Server {
 }
 
 pub fn start_with(args: &[&std::ffi::OsStr]) -> Server {
+    start_with_env(args, &[])
+}
+
+/// [`start_with`]に環境変数`env`を足して起動する
+pub fn start_with_env(args: &[&std::ffi::OsStr], env: &[(&str, std::ffi::OsString)]) -> Server {
     let socket = socket_path();
-    let child = spawn_with(&socket, args);
+    let child = spawn_with_env(&socket, args, env);
     let server = Server { child, socket };
     let deadline = Instant::now() + Duration::from_secs(10);
     while Stream::connect(&server.socket).is_err() {

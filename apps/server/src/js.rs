@@ -90,6 +90,12 @@ pub enum Command {
         id: u64,
         options: String,
     },
+    /// tailnetの待ち受け（`server.remote.*`）への頼み。`request`はJSON（js/host.d.tsの`remote`）。
+    /// 答えは`__niwaServer.remote(id, 答え)`で返す
+    Remote {
+        id: u64,
+        request: String,
+    },
 }
 
 pub struct JsHost {
@@ -330,6 +336,16 @@ fn install_host<'js>(
     )?;
     let c = commands.clone();
     host.set(
+        "remote",
+        Function::new(ctx.clone(), move |id: f64, request: String| {
+            c.borrow_mut().push(Command::Remote {
+                id: to_id(id),
+                request,
+            });
+        })?,
+    )?;
+    let c = commands.clone();
+    host.set(
         "exit",
         Function::new(ctx.clone(), move || c.borrow_mut().push(Command::Exit))?,
     )?;
@@ -475,6 +491,11 @@ impl JsHost {
     /// `runProcess`で動かした子プロセスが終わった。`result`はJSON
     pub fn process(&self, id: u64, result: &str) {
         self.call("process", (id as f64, result.to_owned()));
+    }
+
+    /// tailnetの待ち受けへの頼み（`__host.remote`）の答え。`answer`はJSON
+    pub fn remote(&self, id: u64, answer: &str) {
+        self.call("remote", (id as f64, answer.to_owned()));
     }
 
     /// 溜まった頼みごとを受け取る

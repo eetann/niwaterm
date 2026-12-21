@@ -8,6 +8,12 @@ export default define({
   description:
     "応答しないサーバーを強制終了し、残ったタブのプロセスも止める（状態は保存しない。普段はserver stopを使う）",
   run: async () => {
+    // 強制終了はホストPCのプロセスの記録を使うので、別のPCのサーバーには効かない
+    if (process.env["NIWATERM_SERVER_ADDRESS"]) {
+      failAndExit(
+        "server killに失敗しました: 別のPCのサーバー（NIWATERM_SERVER_ADDRESS）は強制終了できません。ホストPCで実行してください",
+      );
+    }
     const stateDir = resolveStateDir();
     if (stateDir === null) {
       failAndExit("server killに失敗しました: サーバーの状態ディレクトリが分かりませんでした");

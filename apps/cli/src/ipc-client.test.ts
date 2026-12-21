@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import {
   AppVariantMismatchError,
   type IpcEndpoint,
+  parseServerAddress,
   pingNiwaterm,
   toAppAccessiblePath,
   verifyAppVariant,
@@ -134,6 +135,32 @@ describe("pingNiwaterm", () => {
       if (!wrong.ok) expect(wrong.error).toContain("トークン");
     } finally {
       await server.stop(true);
+    }
+  });
+});
+
+describe("parseServerAddress", () => {
+  test("ホスト名・IPv4・IPv6とポートを読む", () => {
+    expect(parseServerAddress("100.64.0.1:47321")).toEqual({
+      kind: "remote",
+      host: "100.64.0.1",
+      port: 47321,
+    });
+    expect(parseServerAddress("my-pc:47321")).toEqual({
+      kind: "remote",
+      host: "my-pc",
+      port: 47321,
+    });
+    expect(parseServerAddress("[fd7a:115c:a1e0::1]:47321")).toEqual({
+      kind: "remote",
+      host: "fd7a:115c:a1e0::1",
+      port: 47321,
+    });
+  });
+
+  test("ポートが無い・範囲外なら繋ぎにいかない", () => {
+    for (const text of ["my-pc", "my-pc:0", "my-pc:70000", "fd7a::1:47321", ":47321"]) {
+      expect(parseServerAddress(text).kind).toBe("unavailable");
     }
   });
 });

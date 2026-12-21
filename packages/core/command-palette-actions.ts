@@ -522,6 +522,22 @@ export const COMMAND_PALETTE_ACTIONS: readonly CommandPaletteActionDef[] = [
     icon: "sliders-horizontal",
     keywords: ["config show", "font size", "settings"],
   },
+  {
+    action: "open-remote-access",
+    labelEn: "Open Remote Access",
+    label: "別のPC・スマホから繋げるようにする",
+    category: "アプリ",
+    icon: "globe",
+    keywords: ["tailscale", "server remote open", "リモート"],
+  },
+  {
+    action: "close-remote-access",
+    labelEn: "Close Remote Access",
+    label: "別のPC・スマホからの接続を閉じる",
+    category: "アプリ",
+    icon: "globe-lock",
+    keywords: ["tailscale", "server remote close", "リモート"],
+  },
   // 「アプリ」カテゴリを末尾に置くのは、cmdkが先に並ぶカテゴリの項目を優先して選択状態にするため
   // （docs/known-issues/cmdk-earlier-group-wins-over-better-match.md）。全ウィンドウのプロセスが
   // まとめて落ちる操作なので、他のコマンドを検索したときに巻き込まれる側へ置く。

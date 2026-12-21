@@ -43,6 +43,7 @@ import { guiFeatureHandlers } from "../../packages/core/gui-features";
 import { guiNiwaHandlers } from "../../packages/core/gui-niwa";
 import type { Handler } from "../../packages/protocol/src/rpc";
 import { decideGuiClose, GUI_CLOSE_DIALOG } from "./server/gui-close";
+import { closeRemoteAccess, openRemoteAccess, type RemoteAccessOps } from "./server/remote-access";
 import { connectOrLaunchServer } from "./server/server-launch";
 import { stopOutdatedServer } from "./server/server-client";
 import { SERVER_SHUTDOWN } from "../../packages/protocol/src/lifecycle";
@@ -312,6 +313,18 @@ function App(props: { remote: RemoteModelConnection; replacedServer: boolean }) 
       });
     }),
   );
+  const remoteAccess: RemoteAccessOps = {
+    confirm: ({ title, description, okLabel }) =>
+      new Promise((resolve) =>
+        openUi({
+          kind: "confirm",
+          request: { title, description, okLabel },
+          onResult: (checked) => resolve(checked !== null),
+        }),
+      ),
+    call: remote.client.call,
+    toast: (request) => toaster.show(app.manager.getFocusedWindowId(), request),
+  };
   const keys = useKeybindings(
     app,
     appConfig,
@@ -324,6 +337,8 @@ function App(props: { remote: RemoteModelConnection; replacedServer: boolean }) 
         if (windowId === app.manager.mainWindowId) void requestQuit();
         else app.manager.closeWindow(windowId);
       },
+      openRemoteAccess: () => void openRemoteAccess(remoteAccess),
+      closeRemoteAccess: () => void closeRemoteAccess(remoteAccess),
     },
     statusBar.ops,
     sidebar,

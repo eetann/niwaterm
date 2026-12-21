@@ -26,6 +26,12 @@ import {
   type ServerExitingParams,
   type ServerStatus,
 } from "../../../packages/protocol/src/lifecycle";
+import {
+  remoteOpenParamsOf,
+  SERVER_REMOTE_CLOSE,
+  SERVER_REMOTE_OPEN,
+  SERVER_REMOTE_SHOW,
+} from "../../../packages/protocol/src/remote";
 import { createArbiter, RESIZE_METHOD } from "./arbiter";
 import { loadServerConfig, openConfigVm } from "./config";
 import { createGuiClients } from "./gui";
@@ -34,6 +40,7 @@ import { localOnly } from "./local-only";
 import { createServerModel } from "./model";
 import { createServerNiwa } from "./niwa";
 import { createProcesses } from "./processes";
+import { createRemoteControl } from "./remote";
 import { createRpc, type Handler } from "../../../packages/protocol/src/rpc";
 import { createServerSessions } from "./session";
 import { createTerminals } from "./terminals";
@@ -50,6 +57,7 @@ const STARTUP_WAIT_MS = 5000;
 const options = JSON.parse(__host.options) as ServerOptions;
 const terminals = createTerminals(__host);
 const processes = createProcesses(__host);
+const tailnet = createRemoteControl(__host);
 const runShell = createShellRunner(processes.run, options.platform);
 
 const projectConfigHost: ProjectConfigHost = {
@@ -292,6 +300,22 @@ const handlers: Record<string, Handler> = {
     },
     isRemote,
   ),
+  // 閉じると外からは開き直せず、開くかどうかもホストPCの前で決めることなので、ホストPCの中からだけ許す
+  [SERVER_REMOTE_OPEN]: localOnly(
+    SERVER_REMOTE_OPEN,
+    (params) => {
+      const open = remoteOpenParamsOf(params);
+      if (open === null) throw new Error("expected { port?: 1-65535 }");
+      return tailnet.request({ op: "open", ...open });
+    },
+    isRemote,
+  ),
+  [SERVER_REMOTE_CLOSE]: localOnly(
+    SERVER_REMOTE_CLOSE,
+    () => tailnet.request({ op: "close" }),
+    isRemote,
+  ),
+  [SERVER_REMOTE_SHOW]: () => tailnet.request({ op: "show" }),
   "model.unsubscribe": (_params, { conn }) => {
     subscribers.delete(conn);
     return null;
@@ -324,4 +348,5 @@ globalThis.__niwaServer = {
   timer: timers.fire,
   terminal: terminals.event,
   process: processes.done,
+  remote: tailnet.done,
 };

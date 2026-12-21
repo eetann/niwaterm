@@ -22,7 +22,8 @@ pub enum Answer {
     Reject(Value),
 }
 
-fn reject(info: &ServerInfo, reason: &str, message: String) -> Answer {
+/// 断る答え。`reason`はpackages/protocol/src/control.tsの`RejectReason`
+pub fn reject(info: &ServerInfo, reason: &str, message: String) -> Answer {
     Answer::Reject(json!({
         "type": "reject",
         "reason": reason,

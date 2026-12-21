@@ -11,8 +11,10 @@ pub mod handshake;
 pub mod js;
 pub mod process;
 pub mod process_record;
+pub mod remote;
 pub mod server;
 pub mod state_file;
+pub mod tailscale;
 pub mod terminal;
 
 pub use niwaterm_protocol::{frame, socket, stream};

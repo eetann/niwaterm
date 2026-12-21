@@ -20,6 +20,7 @@ niwa ping              # niwatermアプリとの疎通確認
 niwa init              # 設定ディレクトリ(~/.config/niwaterm/)のセットアップ
 niwa list              # ワークスペース・タイル・タブの一覧（--jsonでJSON）
 niwa server status     # タブのプロセスを持つサーバーが動いているか（stopで止める・killで強制終了）
+niwa server remote open  # 別のPCからTailscale経由で繋げるようにする（別のPCではNIWATERM_SERVER_ADDRESS=ホスト:ポート）
 niwa tab show --field board.id  # 実行中のタブが居るBoardのid（スクリプトで他のコマンドへ渡す用）
 niwa worktree list     # gitのワークツリー一覧（アプリ未起動でも動く）
 niwa worktree open dev # 既存ワークツリーをBoardとして開く

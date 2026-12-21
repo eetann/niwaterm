@@ -44,6 +44,7 @@ export default defineConfig({
             "layouts/project-local",
             "resume",
             "closing",
+            "remote-access",
           ],
         },
         { label: "ワークツリー", items: ["worktrees", "worktrees/hooks"] },

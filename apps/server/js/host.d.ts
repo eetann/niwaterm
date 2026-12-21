@@ -100,6 +100,11 @@ interface NiwaServerHost {
    * 終わると`__niwaServer.process(id, …)`へ`{ exitCode, stdout, stderr }`か`{ error }`が届く
    */
   runProcess(id: number, options: string): void;
+  /**
+   * tailnetでの待ち受けへの頼み。`request`はjs/remote.tsの`RemoteRequest`のJSON。
+   * 答えは`__niwaServer.remote(id, …)`へpackages/protocol/src/remote.tsの`RemoteAnswer`で届く
+   */
+  remote(id: number, request: string): void;
   /** イベントループを終えてサーバーを止める */
   exit(): void;
   /** 接続`conn`のチャネル`channel`へ、端末のスナップショットとそれ以降の出力を流す */
@@ -136,6 +141,8 @@ interface NiwaServerEntry {
   terminal(id: string, text: string): void;
   /** `runProcess`で動かした子プロセスが終わった。`text`は結果のJSON */
   process(id: number, text: string): void;
+  /** `remote`の頼みの答え。`text`は`RemoteAnswer`のJSON */
+  remote(id: number, text: string): void;
 }
 
 declare const __host: NiwaServerHost;

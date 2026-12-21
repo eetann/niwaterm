@@ -152,6 +152,11 @@ export type IpcEndpoint =
       /** helloに載せるトークン。分からなければ載せずに繋ぎ、サーバーに断られる */
       token?: string;
     }
+  /**
+   * 別のPCのサーバーが開いたtailnetでの待ち受け（NIWATERM_SERVER_ADDRESS）。持ち主の確かめは
+   * サーバーが接続元のアドレスで済ませるので、トークンは載せない
+   */
+  | { kind: "remote"; host: string; port: number }
   /** 接続先が特定できなかった場合。実際に繋ぎにいく前にreasonをそのままエラーとして返す */
   | { kind: "unavailable"; reason: string };
 
@@ -179,6 +184,8 @@ function wslBridgeHosts(): string[] {
  * 自インスタンスの値に設定されているため、それを優先する（未設定時は普段遣い相当にフォールバック）
  */
 export function resolveIpcEndpoint(): IpcEndpoint {
+  const remote = process.env["NIWATERM_SERVER_ADDRESS"];
+  if (remote) return parseServerAddress(remote);
   if (isWsl()) {
     const envPort = Number(process.env["NIWATERM_BRIDGE_PORT"]);
     const files = envPort ? null : readBridgeFiles();
@@ -198,6 +205,22 @@ export function resolveIpcEndpoint(): IpcEndpoint {
     return { kind: "tcp", hosts: wslBridgeHosts(), port, appVariant, token };
   }
   return { kind: "unix", path: process.env["NIWATERM_SOCKET"] || ipcSocketPath() };
+}
+
+/**
+ * `host:port`（IPv6は`[addr]:port`）を接続先にする。形が違えば`unavailable`
+ */
+export function parseServerAddress(text: string): IpcEndpoint {
+  const m = /^(?:\[([^\]]+)\]|([^:[\]]+)):(\d+)$/u.exec(text.trim());
+  const port = Number(m?.[3]);
+  const host = m?.[1] ?? m?.[2];
+  if (!host || !Number.isInteger(port) || port < 1 || port > 65535) {
+    return {
+      kind: "unavailable",
+      reason: `NIWATERM_SERVER_ADDRESSは「ホスト:ポート」の形で指定してください（例: 100.64.0.1:47321、my-pc:47321）: ${text}`,
+    };
+  }
+  return { kind: "remote", host, port };
 }
 
 /**
@@ -396,6 +419,7 @@ async function pinReachableHost(endpoint: IpcEndpoint): Promise<IpcEndpoint> {
  */
 function describeError(endpoint: IpcEndpoint, err: unknown): string {
   if (endpoint.kind === "unavailable") return endpoint.reason;
+  if (endpoint.kind === "remote") return describeRemoteError(endpoint, err);
   if (err instanceof ServerRejectedError) {
     if (err.reason === "auth") {
       return `niwatermのサーバーに接続を断られました。WSLからの接続に使うトークンが合いません（${err.message}）。niwatermのタブの外から叩いている場合は、%APPDATA%\\${defaultAppVariant()}\\bridge-tokenを読めるか確認してください`;
@@ -420,9 +444,29 @@ function describeError(endpoint: IpcEndpoint, err: unknown): string {
   return `WSLからWindows側niwatermアプリ(${targets})へ接続できませんでした。Windows側でアプリが起動しているか確認してください（${String(err)}）`;
 }
 
+/** 別のPCのサーバーへ繋げなかった理由 */
+function describeRemoteError(
+  endpoint: Extract<IpcEndpoint, { kind: "remote" }>,
+  err: unknown,
+): string {
+  const target = `${endpoint.host}:${endpoint.port}`;
+  if (err instanceof ServerRejectedError) {
+    if (err.reason === "auth") {
+      return `${target}のniwatermのサーバーに接続を断られました。ホストPCと同じTailscaleのアカウントでログインしたデバイスから繋いでください（${err.message}）`;
+    }
+    return `niwa CLIと${target}のniwatermのサーバーの版が合わないため、繋げませんでした（${err.message}）。ホストPCのniwatermと同じ版のniwaを使ってください`;
+  }
+  if (err instanceof Error && err.name === "TimeoutError") {
+    return `${target}のniwatermのサーバーが応答しませんでした。ホストPCが起動していてTailscaleに繋がっているか確かめてください`;
+  }
+  if (!(err instanceof ServerUnreachableError)) return String(err);
+  return `${target}のniwatermのサーバーへ繋げませんでした。ホストPCで「niwa server remote open」を実行してあるか、Tailscaleに繋がっているか確かめてください（${String(err)}）`;
+}
+
 /** 接続先の候補。TCPブリッジはホストの候補を順に試す（wslBridgeHosts参照） */
 function serverAddresses(endpoint: IpcEndpoint): ServerAddress[] {
   if (endpoint.kind === "unavailable") return [];
+  if (endpoint.kind === "remote") return [{ hostname: endpoint.host, port: endpoint.port }];
   return endpoint.kind === "unix"
     ? [{ unix: endpoint.path }]
     : endpoint.hosts.map((hostname) => ({ hostname, port: endpoint.port, token: endpoint.token }));

@@ -29,6 +29,7 @@ use crate::{
     js::{Command, JsHost, TerminalOp},
     process,
     process_record::{self, ProcessRecord},
+    remote::{self, Remote},
     socket::{Listener, Stream},
     stream::{ClientMessage, ServerMessage},
     terminal::{Notice, Terminal, Terminals},
@@ -68,6 +69,8 @@ enum Origin {
     Socket,
     /// WSL向けのTCPブリッジ。helloにトークンを求める
     Bridge,
+    /// tailnetの待ち受け（[`remote`]）。持ち主を確かめてから渡される
+    Tailnet,
 }
 
 impl Origin {
@@ -75,6 +78,7 @@ impl Origin {
     fn is_remote(self) -> bool {
         match self {
             Origin::Socket | Origin::Bridge => false,
+            Origin::Tailnet => true,
         }
     }
 }
@@ -104,6 +108,11 @@ enum Event {
     Process {
         id: u64,
         result: String,
+    },
+    /// tailnetの待ち受けを開くのを試し終えた（[`remote::run_attempt`]）
+    Remote {
+        attempt: u64,
+        result: Result<remote::Opened, String>,
     },
 }
 
@@ -170,10 +179,29 @@ pub fn run(options: Options, ready: impl FnOnce()) -> Result<(), String> {
             })
             .map_err(|e| e.to_string())?;
     }
+    let accept: remote::Accept = {
+        let events = events.clone();
+        let next_conn = next_conn.clone();
+        Arc::new(move |tcp| {
+            let next = next_conn.fetch_add(1, Ordering::Relaxed) + 1;
+            if let Err(e) =
+                spawn_connection(next, Stream::from(tcp), Origin::Tailnet, events.clone())
+            {
+                eprintln!("[niwaterm-server] cannot start connection {next}: {e}");
+            }
+        })
+    };
+    let remote = Remote::new(
+        options.state_dir.clone(),
+        &options.app_variant,
+        options.info.clone(),
+        accept,
+    );
     ready();
-    Loop {
+    let mut event_loop = Loop {
         host,
         cli_env,
+        remote,
         info: options.info,
         bridge_token: bridge.as_ref().map(|b| b.token.clone()),
         events,
@@ -184,8 +212,11 @@ pub fn run(options: Options, ready: impl FnOnce()) -> Result<(), String> {
         record,
         last_typist: None,
         exiting: false,
+    };
+    if let Some(attempt) = event_loop.remote.resume() {
+        event_loop.open_remote(attempt);
     }
-    .run(&rx);
+    event_loop.run(&rx);
     Ok(())
 }
 
@@ -389,6 +420,8 @@ struct Loop {
     host: JsHost,
     /// 子プロセスへ足す環境変数（[`cli_env`]）。JSが渡す環境変数のほうが勝つ
     cli_env: Vec<(String, String)>,
+    /// tailnetの待ち受け
+    remote: Remote,
     info: ServerInfo,
     /// WSL向けのTCPブリッジで受けた接続に求めるトークン。ブリッジを開いていなければNone
     bridge_token: Option<String>,
@@ -410,7 +443,11 @@ struct Loop {
 impl Loop {
     fn run(mut self, rx: &Receiver<Event>) {
         loop {
-            let event = match self.timers.next() {
+            let deadline = match (self.timers.next(), self.remote.retry_at()) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
+            let event = match deadline {
                 Some(at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
                     Ok(e) => Some(e),
                     Err(RecvTimeoutError::Timeout) => None,
@@ -428,6 +465,9 @@ impl Loop {
             while let Some(id) = self.timers.pop_due(now) {
                 self.host.timer(id);
                 self.apply_commands();
+            }
+            if let Some(attempt) = self.remote.retry_due(now) {
+                self.open_remote(attempt);
             }
             if self.exiting {
                 self.close_all();
@@ -486,6 +526,50 @@ impl Loop {
                 self.host.process(id, &result);
                 self.apply_commands();
             }
+            Event::Remote { attempt, result } => {
+                let answers = self.remote.finish(attempt, result);
+                self.answer_remote(answers);
+            }
+        }
+    }
+
+    /// tailnetの待ち受けを別のスレッドで開きに行く。結果は[`Event::Remote`]で届く
+    fn open_remote(&self, attempt: remote::Attempt) {
+        let events = self.events.clone();
+        remote::run_attempt(attempt, move |attempt, result| {
+            let _ = events.send(Event::Remote { attempt, result });
+        });
+    }
+
+    /// `server.remote.*`の頼み（js/host.d.tsの`RemoteRequest`）
+    fn remote_request(&mut self, id: u64, request: &str) {
+        let request: Value = serde_json::from_str(request).unwrap_or(Value::Null);
+        match request["op"].as_str() {
+            Some("open") => {
+                let port = request["port"].as_u64().and_then(|p| u16::try_from(p).ok());
+                match self.remote.open(id, port) {
+                    Ok(answer) => self.answer_remote(vec![(id, answer)]),
+                    Err(attempt) => self.open_remote(attempt),
+                }
+            }
+            Some("close") => {
+                let (answer, cancelled) = self.remote.close();
+                for c in self.connections.values() {
+                    if c.origin == Origin::Tailnet {
+                        c.writer.close();
+                    }
+                }
+                self.answer_remote(cancelled);
+                self.answer_remote(vec![(id, answer)]);
+            }
+            _ => self.answer_remote(vec![(id, self.remote.show())]),
+        }
+    }
+
+    fn answer_remote(&mut self, answers: Vec<(u64, Value)>) {
+        for (id, answer) in answers {
+            self.host.remote(id, &answer.to_string());
+            self.apply_commands();
         }
     }
 
@@ -496,7 +580,7 @@ impl Loop {
         if !c.ready {
             let token = match c.origin {
                 Origin::Bridge => self.bridge_token.as_deref(),
-                Origin::Socket => None,
+                Origin::Socket | Origin::Tailnet => None,
             };
             let answer = if frame.channel == CONTROL_CHANNEL {
                 handshake::answer(&frame.payload, &self.info, token)
@@ -653,6 +737,7 @@ impl Loop {
                         let _ = events.send(Event::Process { id, result });
                     });
                 }
+                Command::Remote { id, request } => self.remote_request(id, &request),
                 Command::DetachTerminal { conn, channel } => {
                     if let Some(id) = self.channels.remove(&(conn, channel))
                         && let Some(t) = self.terminals.borrow().get(&id)

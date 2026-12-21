@@ -35,6 +35,7 @@ const FREE_INPUT_ARGS = new Set([
   "claude prompt show prompt",
   "claude prompt show max-result",
   "docs search keywords",
+  "server remote open port",
 ]);
 
 describe("argSource", () => {

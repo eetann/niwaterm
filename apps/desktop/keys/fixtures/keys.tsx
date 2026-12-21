@@ -36,6 +36,8 @@ function App() {
       openUi: (request) => uiRequest.set(request),
       newWindow: () => {},
       closeWindow: () => {},
+      openRemoteAccess: () => {},
+      closeRemoteAccess: () => {},
     },
     {
       refresh: () => ({ ok: true }),

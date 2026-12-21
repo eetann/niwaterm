@@ -53,6 +53,8 @@ export interface KeybindingWindowOps {
   openUi(request: UiRequest): void;
   newWindow(): void;
   closeWindow(): void;
+  openRemoteAccess(): void;
+  closeRemoteAccess(): void;
 }
 
 export function useKeybindings(
@@ -98,6 +100,8 @@ export function useKeybindings(
     openUi: window.openUi,
     newWindow: window.newWindow,
     closeWindow: window.closeWindow,
+    openRemoteAccess: window.openRemoteAccess,
+    closeRemoteAccess: window.closeRemoteAccess,
     statusBar,
     sidebar,
     browserDefaultUrl: () => config.resolved().browser.defaultUrl,
