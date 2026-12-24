@@ -8,6 +8,7 @@ import { isServerOutdated, OutdatedServerError } from "./server-launch";
 import { batch, signal, type Signal } from "nsh";
 import {
   createModelReader,
+  isTabExited,
   listWindowsOf,
   type ModelSnapshot,
   windowIdOfTab,
@@ -107,7 +108,7 @@ export function createRemoteAppState(options: RemoteAppStateOptions): AppStates 
   }
 
   function isExited(tabId: TabId): boolean {
-    return current.windows.some((w) => w.state?.workspace.board?.exitedTabIds.includes(tabId));
+    return isTabExited(current, tabId);
   }
 
   function sessionIdOf(tab: unknown): number | null {

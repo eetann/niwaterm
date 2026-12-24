@@ -1,11 +1,12 @@
 import { describe, expect, test } from "./testing";
 import {
   createModelReader,
+  isTabExited,
   listWindowsOf,
   type ModelSnapshot,
   windowIdOfTab,
 } from "./remote-model";
-import type { TerminalSession } from "./terminal-session";
+import type { TerminalSession, TerminalSessionOptions } from "./terminal-session";
 import { listLeaves } from "./tile-layout";
 import { createWindowManager } from "./window-manager";
 
@@ -136,5 +137,47 @@ describe("ウィンドウ", () => {
     expect(windowIdOfTab(snapshot, hiddenTab)).toBe(manager.windowIdOfTab(hiddenTab));
     expect(windowIdOfTab(snapshot, "no-such-tab")).toBeNull();
     expect(listWindowsOf(snapshot)).toEqual(manager.listWindows());
+  });
+});
+
+describe("isTabExited", () => {
+  test("終わって閉じるのを待つポップアップとBoardのタブを見分ける", () => {
+    const sessions: TerminalSessionOptions[] = [];
+    const manager = createWindowManager({
+      initialCols: 80,
+      initialRows: 24,
+      platform: "linux",
+      onDirty: () => {},
+      onWindowOpened: () => {},
+      onWindowClosed: () => {},
+      onAllWindowsClosed: () => {},
+      createSession: (opts) => {
+        sessions.push(opts);
+        return fakeSession();
+      },
+    });
+    const snapshotOf = (): ModelSnapshot => ({
+      focusedWindowId: manager.getFocusedWindowId(),
+      windows: manager
+        .listWindows()
+        .map(({ windowId }) => ({ windowId, state: manager.snapshotOf(windowId) })),
+    });
+    const boardTab = manager.getActiveTabId(manager.getFocusedTileId() as string) as string;
+    manager.handleResize(boardTab, 80, 24, 8, 16);
+    const popupTab = manager.openPopup({ command: "echo hi", holdOnExit: true });
+    if (popupTab === null) throw new Error("openPopup failed");
+    manager.handleResize(popupTab, 80, 24, 8, 16);
+    const popupSession = sessions.find((s) => s.env?.["NIWATERM_TAB_ID"] === popupTab);
+    if (!popupSession) throw new Error("popup session was not spawned");
+
+    expect(isTabExited(snapshotOf(), popupTab)).toBe(false);
+    popupSession.onExit?.(1);
+    expect(isTabExited(snapshotOf(), popupTab)).toBe(true);
+    expect(isTabExited(snapshotOf(), boardTab)).toBe(false);
+    const boardSession = sessions.find((s) => s.env?.["NIWATERM_TAB_ID"] === boardTab);
+    if (!boardSession) throw new Error("board session was not spawned");
+    boardSession.onExit?.(1);
+    expect(isTabExited(snapshotOf(), boardTab)).toBe(true);
+    expect(isTabExited(snapshotOf(), "no-such-tab")).toBe(false);
   });
 });

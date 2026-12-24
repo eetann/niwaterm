@@ -131,6 +131,19 @@ export function windowIdOfTab(snapshot: ModelSnapshot, tabId: TabId): WindowId |
   return null;
 }
 
+/**
+ * タブのプロセスが終わり、次のキーで閉じるのを待っているか。表に出ているBoardのタブと
+ * ポップアップを見る。終わった端末はサーバーが入力を捨てるので、このあいだのキーは
+ * 端末へ書かずにモデルへ送って閉じさせる
+ */
+export function isTabExited(snapshot: ModelSnapshot, tabId: TabId): boolean {
+  return snapshot.windows.some(({ state }) => {
+    const workspace = state?.workspace;
+    if (workspace?.popup?.tabId === tabId) return workspace.popup.exited;
+    return workspace?.board?.exitedTabIds.includes(tabId) === true;
+  });
+}
+
 /** ウィンドウの一覧（WindowManagerの`listWindows`と同じ形）。先頭がメインウィンドウ */
 export function listWindowsOf(snapshot: ModelSnapshot): WindowListEntry[] {
   return snapshot.windows.map(({ windowId, state }, index) => ({
