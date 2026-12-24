@@ -117,6 +117,7 @@ Windowsでは新しいConPTY（`conpty.dll`＋`OpenConsole.exe`）を同梱し�
 - 環境変数`NIWATERM_SERVER_SOCKET`を渡すと、そのソケットのサーバーへ繋ぎ、起動はしない（手で立てたサーバーを試すとき）
 - GUIを閉じるときにサーバーを残すかは設定の`server.onGuiClose`で決まる。残したサーバーには次に起動したGUIが繋ぎ直すので、サーバーを作り直したら`mise run stop`で止めてから起動する（`stop`はこのワークツリーの`apps/`配下のプロセスを止めるので、サーバーも止まる）
 - **Windowsの`nsh run`（`mise run start`）では、閉じるときにサーバーを残せない**。WSLから起動した`nsh run`は抜けるのを許さないジョブオブジェクトの中にいて、GUIが終わるとサーバーも道連れになる。残す動きはエクスプローラーから起動したパッケージ版で確かめる
+  - wip用の設定を読ませるなら、スタートメニューから開いたPowerShellで`$env:NIWATERM_CONFIG_DIR = "$env:USERPROFILE\.config\niwaterm-wip"`としてから`apps\desktop\.nsh\out\niwaterm-wip\niwaterm-wip.exe`を起動する。WSLから起動すると同じジョブに入り、dailyのタブの中から起動するとdaily宛ての`NIWATERM_*`を引き継ぐので、どちらも避ける
 
 ## CLIの接続
 
