@@ -32,8 +32,10 @@ function setup(platform: "linux" | "win32" = "linux") {
     captureTerminal: (id, lines) => `${id}:${lines}`,
     log: record("log"),
   };
-  const create = createServerSessions(host, terminals, platform);
   const events: unknown[][] = [];
+  const create = createServerSessions(host, terminals, platform, (text) =>
+    events.push(["clipboard", text]),
+  );
   const opts: TerminalSessionOptions = {
     cols: 80,
     rows: 24,
@@ -97,6 +99,7 @@ describe("createServerSessions", () => {
     s.create(s.opts);
     const emit = s.spawned[0]!.listener;
     emit({ type: "bell" });
+    emit({ type: "clipboard", text: "yanked" });
     emit({ type: "pwd", pwd: "file:///home/me" });
     emit({ type: "prompt", kind: "outputStart", command: "vim", exitCode: null });
     emit({ type: "prompt", kind: "outputStart", command: "", exitCode: null });
@@ -105,6 +108,7 @@ describe("createServerSessions", () => {
     emit({ type: "exit", code: 3 });
     expect(s.events).toEqual([
       ["bell"],
+      ["clipboard", "yanked"],
       ["pwd", "/home/me"],
       ["running", "vim"],
       ["running", null],

@@ -55,6 +55,8 @@ export function createServerSessions(
   host: SessionHost,
   terminals: Terminals,
   platform: HostPlatform,
+  /** OSC 52でアプリがクリップボードへ書いた。どのタブからでも同じ先（最後に操作したGUI）へ回す */
+  onClipboard?: (text: string) => void,
 ): CreateTerminalSession {
   return (opts) => {
     const argv = shellCommand(opts.shell, platform);
@@ -97,6 +99,9 @@ export function createServerSessions(
             return;
           case "bell":
             callbacks.onBell?.();
+            return;
+          case "clipboard":
+            onClipboard?.(event.text);
             return;
           case "pwd": {
             const decoded = decodePwdReport(event.pwd);

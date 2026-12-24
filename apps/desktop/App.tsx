@@ -289,15 +289,25 @@ function App(props: {
     ref.focus();
   };
   const notifier = createNotifier({
-    showTab: (tabId) => {
-      // 閉じたタブの通知なら何もしない
-      if (!app.manager.showTab(tabId)) return;
-      activateWindow(app.manager.windowIdOfTab(tabId as TabId));
+    showTab: (tabId, hostId) => {
+      const id = hostId ?? LOCAL_HOST_ID;
+      const target = untracked(() => hosts.sessionOf(id))?.app;
+      // 閉じたタブ・切断したホストの通知なら何もしない
+      if (!target?.manager.showTab(tabId)) return;
+      hosts.display(id);
+      activateWindow(id === LOCAL_HOST_ID ? target.manager.windowIdOfTab(tabId as TabId) : null);
     },
   });
   const warnLocalOnly = createThrottle(5000);
   const appConfig = createAppConfig({
     server: (method, params) => {
+      // 接続先のリンクは手元のブラウザで開く。手元の設定のハンドラは手元のモデルを触り、
+      // 接続先のタイルのidで手元の別のタイルにブラウザタブを開いてしまうため
+      if (!untracked(hosts.isLocalDisplayed) && method === CONFIG_METHODS.linkOpen) {
+        const url = (params as { event?: { url?: unknown } } | null)?.event?.url;
+        if (typeof url === "string") void openUrl(url);
+        return Promise.resolve(null);
+      }
       if (!untracked(hosts.isLocalDisplayed) && LOCAL_ONLY_CONFIG_METHODS.has(method)) {
         if (warnLocalOnly()) {
           toaster.show(uiWindowId(), {
@@ -356,7 +366,11 @@ function App(props: {
   });
   hosts.serveGui((hostId, session) => ({
     ...appConfig.serverHandlers,
-    ...guiFeatureHandlers(guiFeatures),
+    ...guiFeatureHandlers({
+      ...guiFeatures,
+      // 押したときに通知元のホストのタブを出せるよう、どのホストからの通知かを添える
+      sendNotification: (n) => notifier.send(n, hostId === LOCAL_HOST_ID ? undefined : hostId),
+    }),
     ...guiNiwaHandlers(
       {
         clipboard: hostClipboard,

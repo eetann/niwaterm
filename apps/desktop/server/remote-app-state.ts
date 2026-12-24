@@ -31,6 +31,7 @@ import {
   type GuiWorkspaceManager,
   type GuiWriteMethods,
 } from "../layout/gui-manager";
+import { copyToClipboard } from "../terminal/clipboard";
 import { createReplicaSession } from "../terminal/session";
 import {
   SERVER_EXITING,
@@ -134,8 +135,16 @@ export function createRemoteAppState(options: RemoteAppStateOptions): AppStates 
             attached.detach();
             return;
           }
-          // 出来事（タイトル・ベル・終了など）はサーバーのモデルが持つので、複製からは受けない
-          replica.session = createReplicaSession(attached, {});
+          // 出来事（タイトル・ベル・終了など）はサーバーのモデルが持つので、複製からは受けない。
+          // OSC 52もサーバーが最後に操作したGUIへ回すので、複製では書かない（映している全部のPCに書かないため）
+          replica.session = createReplicaSession(
+            attached,
+            {},
+            {
+              writeClipboard: () => {},
+              copy: copyToClipboard,
+            },
+          );
           replica.sessionId = attached.native.id();
           refreshViews();
         },

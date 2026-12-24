@@ -14,7 +14,7 @@ import { listHoverButtons } from "../../../packages/core/hover-buttons";
 import { createTextRememberedValuesStore } from "../../../packages/core/command-templates";
 import { createServerConfig } from "../../../packages/core/config-remote";
 import { GUI_METHODS } from "../../../packages/core/gui-features";
-import { remoteGuiNiwa } from "../../../packages/core/gui-niwa";
+import { GUI_NIWA_METHODS, remoteGuiNiwa } from "../../../packages/core/gui-niwa";
 import { createShellRunner, detectShellProfiles } from "../../../packages/core/process-run";
 import { createLayoutSource, type ProjectConfigHost } from "../../../packages/core/project-config";
 import { watchUserConfig } from "../../../packages/core/user-config";
@@ -86,7 +86,12 @@ const isRemote = (conn: number) => remotes.has(conn);
 const startedAt = Date.now();
 
 const model = createServerModel({
-  createSession: createServerSessions(__host, terminals, options.platform),
+  createSession: createServerSessions(__host, terminals, options.platform, (text) => {
+    // 同じタブを映しているGUIが何台あっても、書くのは最後に操作したPCのクリップボードだけ
+    gui.call(GUI_NIWA_METHODS.clipboardWrite, { text }).catch((err: unknown) => {
+      __host.log("error", `[clipboard] ${String(err)}`);
+    });
+  }),
   platform: options.platform,
   stateFiles:
     options.stateDir === null

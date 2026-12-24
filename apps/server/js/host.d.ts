@@ -21,6 +21,8 @@ type TerminalEvent =
   | { type: "title"; title: string }
   | { type: "pwd"; pwd: string }
   | { type: "bell" }
+  /** OSC 52でアプリがクリップボードへ書いた */
+  | { type: "clipboard"; text: string }
   | {
       type: "prompt";
       kind: "promptStart" | "inputStart" | "outputStart" | "commandEnd";

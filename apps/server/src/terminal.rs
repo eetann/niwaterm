@@ -33,6 +33,8 @@ pub enum Notice {
     Title(String),
     Pwd(String),
     Bell,
+    /// OSC 52でアプリがクリップボードへ書いた文字
+    Clipboard(String),
     Prompt {
         kind: SemanticPromptKind,
         command: String,
@@ -50,6 +52,7 @@ impl Notice {
             Self::Title(title) => json!({ "type": "title", "title": title }),
             Self::Pwd(pwd) => json!({ "type": "pwd", "pwd": pwd }),
             Self::Bell => json!({ "type": "bell" }),
+            Self::Clipboard(text) => json!({ "type": "clipboard", "text": text }),
             Self::Prompt {
                 kind,
                 command,
@@ -466,10 +469,12 @@ impl Runner {
                     command: p.command,
                     exit_code: p.exit_code,
                 },
-                // クリップボード・同期出力はクライアントの複製が同じ出力から読み取る
-                vt::Event::ClipboardWrite(_)
-                | vt::Event::RenderHold(_)
-                | vt::Event::WritePty(_) => {
+                // クリップボードは最後に操作したGUIのPCへだけ書くので、複製ではなく正本で受けて回す
+                vt::Event::ClipboardWrite(bytes) => {
+                    Notice::Clipboard(String::from_utf8_lossy(&bytes).into_owned())
+                }
+                // 同期出力はクライアントの複製が同じ出力から読み取る
+                vt::Event::RenderHold(_) | vt::Event::WritePty(_) => {
                     continue;
                 }
             };
