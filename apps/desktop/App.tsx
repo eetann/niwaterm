@@ -55,6 +55,9 @@ import { CONFIG_METHODS } from "../../packages/core/config-remote";
 import { HOSTS_FILE } from "../../packages/core/remote-hosts";
 import { createHostsState, type HostsState, LOCAL_HOST_ID } from "./server/hosts-state";
 import { HostOverlay } from "./ui/host-overlay";
+import { setRemoteHostContextSource } from "./server/host-context";
+import { IPC_REQUEST } from "../../packages/protocol/src/ipc";
+import type { LayoutListEntry } from "../../packages/core/layout-presets";
 import { createGuestSync } from "./server/guest-sync";
 import { buildGuestConfigPayload } from "../../packages/core/guest-config";
 import type { SidebarHosts } from "./layout/SidebarHosts";
@@ -232,6 +235,35 @@ function App(props: {
     if (!session) return Promise.reject(new Error("サーバーへ繋がっていません"));
     return session.remote.client.call(method, params);
   };
+  /** 表示中の接続先のホストの`server.status`。自分のPCを見ている・聞けなかったならnull */
+  const displayedRemoteStatus = () => {
+    if (untracked(hosts.isLocalDisplayed)) return null;
+    return untracked(() => hosts.sessionOf(hosts.displayedId()))?.remote.status ?? null;
+  };
+  setRemoteHostContextSource(() => {
+    const status = displayedRemoteStatus();
+    if (!status?.platform) return null;
+    return {
+      platform: status.platform,
+      appVariant: status.appVariant,
+      homeDir: status.homeDir ?? null,
+      // `niwa layout list`と同じ答えを、接続先のサーバーに聞く
+      listLayouts: async (cwd) => {
+        const answer = (await hosts.callDisplayed(IPC_REQUEST, {
+          method: "GET",
+          path: "/layouts",
+          query: cwd === null ? {} : { cwd },
+          headers: {},
+          body: "",
+        })) as { status: number; body?: string };
+        const parsed = JSON.parse(answer.body ?? "{}") as { layouts?: LayoutListEntry[] };
+        if (answer.status !== 200 || !Array.isArray(parsed.layouts)) {
+          throw new Error(`layouts: unexpected status ${answer.status}`);
+        }
+        return parsed.layouts;
+      },
+    };
+  });
   /** 最後にフォーカスを持ったOSのウィンドウ。ダイアログ・トーストはここに出す */
   const lastFocusedWindow = signal<string | null>(null);
   /** ダイアログ・トーストを出すOSのウィンドウ（BoardViewへ渡すウィンドウid） */
@@ -382,10 +414,16 @@ function App(props: {
       sidebarToolbar.refresh();
     },
   });
-  const homeDirOf = (ctx: StatusBarContext) =>
-    (ctx.boardId !== null
-      ? wslHomes.homeOf(app.manager.getBoardFocusedShell(ctx.boardId))
-      : undefined) ?? AppInfo.homeDir();
+  const homeDirOf = (ctx: StatusBarContext) => {
+    // 接続先のタブのcwdは、接続先のホームで縮める
+    const remote = displayedRemoteStatus();
+    if (remote) return remote.homeDir ?? "";
+    return (
+      (ctx.boardId !== null
+        ? wslHomes.homeOf(app.manager.getBoardFocusedShell(ctx.boardId))
+        : undefined) ?? AppInfo.homeDir()
+    );
+  };
   const statusBar = useStatusBar(app, appConfig, homeDirOf);
   const sidebar = createSidebarState(appConfig);
   const sidebarToolbar = useSidebarToolbar(app, appConfig, homeDirOf);

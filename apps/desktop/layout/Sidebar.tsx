@@ -48,6 +48,7 @@ import { SidebarToolbar, type SidebarToolbarProps } from "../ui/sidebar-toolbar"
 import { spinClass, spinning } from "../ui/spin";
 import type { AppState } from "./app-state";
 import { createSidebarDrop, type SidebarDrop, type SidebarDropWorkspace } from "./sidebar-drop";
+import { remoteHostContext } from "../server/host-context";
 import { AddButton, HostTabs, type SidebarHosts } from "./SidebarHosts";
 
 /** ワークスペース一覧のビューのid（customViewsのidとは重ならない。コアのWORKSPACES_VIEW_IDと同じ） */
@@ -511,11 +512,17 @@ function BoardRow(
   const loadLayouts = () => {
     layouts.set(null);
     const boardId = board().boardId;
-    listResolvedLayouts(
-      app.manager.getBoardFocusedCwd(boardId),
-      createLayoutSource(props.config.resolved().layouts),
-      // 開いてから失敗するのでは理由が分からないので、選ぶ前に誤りを見せる
-      (preset) => validateLayoutPreset(preset, props.config.resolved().shellProfiles),
+    const cwd = app.manager.getBoardFocusedCwd(boardId);
+    const remote = remoteHostContext();
+    // 接続先のBoardのプロジェクトのレイアウトは、接続先のディスクにあるので接続先に聞く
+    (remote
+      ? remote.listLayouts(cwd ?? null)
+      : listResolvedLayouts(
+          cwd,
+          createLayoutSource(props.config.resolved().layouts),
+          // 開いてから失敗するのでは理由が分からないので、選ぶ前に誤りを見せる
+          (preset) => validateLayoutPreset(preset, props.config.resolved().shellProfiles),
+        )
     ).then(
       (entries) => layouts.set(entries),
       (err: unknown) => {

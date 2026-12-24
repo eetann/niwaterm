@@ -20,6 +20,7 @@ import { buildWorktreeRemoveInvocation } from "../../../packages/core/worktree-r
 import type { NiwaUiInputRequest, NiwaUiSelectRequest } from "../../../packages/core/niwa-ui";
 import type { AppConfig } from "../config/app-config";
 import { hostPlatform } from "../host-platform";
+import { remoteHostContext } from "../server/host-context";
 import { copyToClipboard } from "../terminal/clipboard";
 import { CommandPalette } from "../ui/command-palette";
 import { buildPaletteItems, type PaletteItem } from "../ui/command-palette-items";
@@ -267,7 +268,13 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
         const resolved =
           value === ""
             ? null
-            : resolveWorktreeInputPath(value, cwd, m.getBoardFocusedShell(boardId), hostPlatform());
+            : resolveWorktreeInputPath(
+                value,
+                cwd,
+                m.getBoardFocusedShell(boardId),
+                // 接続先のBoardのパスは、接続先のOSのパスとして組む
+                remoteHostContext()?.platform ?? hostPlatform(),
+              );
         m.setBoardWorktreePath(boardId, resolved);
       },
     });
@@ -276,7 +283,9 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
   // 削除の本体（ガード判定・フック・Boardを閉じる）はCLIにしか無いので、ポップアップでCLIを走らせる。
   // 消せなかった理由やフックの出力を読めるよう、終わっても閉じない
   const removeWorktree = (worktreePath: string, checked: ConfirmChecked) => {
-    const invocation = buildWorktreeRemoveInvocation(AppInfo.variant(), worktreePath, {
+    // ポップアップは表示中のホストで動くので、そのホストのniwaterm CLIの名前で組む
+    const variant = remoteHostContext()?.appVariant ?? AppInfo.variant();
+    const invocation = buildWorktreeRemoveInvocation(variant, worktreePath, {
       deleteBranch: checked["deleteBranch"] === true,
       force: checked["force"] === true,
     });

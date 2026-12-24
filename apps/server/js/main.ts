@@ -347,6 +347,8 @@ const handlers: Record<string, Handler> = {
     startedAt,
     clients: [...clients].map(([conn, client]) => ({ client, gui: gui.isRegistered(conn) })),
     terminals: terminals.count(),
+    platform: options.platform,
+    homeDir: options.homeDir,
   }),
   // 答えを返してから、状態を保存して止まる
   [SERVER_SHUTDOWN]: localOnly(

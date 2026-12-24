@@ -35,8 +35,10 @@ import { copyToClipboard } from "../terminal/clipboard";
 import { createReplicaSession } from "../terminal/session";
 import {
   SERVER_EXITING,
+  SERVER_STATUS,
   type ServerExitingParams,
   serverExitingOf,
+  type ServerStatus,
 } from "../../../packages/protocol/src/lifecycle";
 import type { Handler } from "../../../packages/protocol/src/rpc";
 import { connectServer, type ServerClient } from "./server-client";
@@ -372,6 +374,8 @@ export interface RemoteModelConnection {
   serveGui(handlers: Record<string, Handler>): Promise<void>;
   /** サーバーが止まると知らせてきた理由。知らせが無ければnull（切れたならサーバーが落ちた） */
   exiting(): ServerExitingParams | null;
+  /** 繋いだときの`server.status`（OS・ホームなど）。聞けなければnull */
+  status: ServerStatus | null;
 }
 
 /**
@@ -416,6 +420,10 @@ export async function connectRemoteModel(
     client.close();
     throw new Error("model.subscribeの答えの形が読めません");
   }
+  const status = (await client.call(SERVER_STATUS).catch((err: unknown) => {
+    log(`server.statusを聞けませんでした: ${String(err)}`);
+    return null;
+  })) as ServerStatus | null;
   return {
     client,
     initial,
@@ -429,5 +437,6 @@ export async function connectRemoteModel(
       await client.call("gui.register");
     },
     exiting: () => exiting,
+    status,
   };
 }

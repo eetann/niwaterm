@@ -42,4 +42,8 @@ export interface ServerStatus {
   clients: ServerStatusClient[];
   /** 動かしている端末の数 */
   terminals: number;
+  /** サーバーが動いているOS。接続先のホストのパスを組むのに使う（古いサーバーは返さない） */
+  platform?: "win32" | "darwin" | "linux";
+  /** サーバーのホームディレクトリ（古いサーバーは返さない） */
+  homeDir?: string | null;
 }

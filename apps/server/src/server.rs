@@ -130,6 +130,7 @@ pub fn run(options: Options, ready: impl FnOnce()) -> Result<(), String> {
         "packageEntry": niwaterm_config_vm::package_entry().map(|p| p.to_string_lossy().into_owned()),
         "stateDir": options.state_dir.as_ref().map(|p| p.to_string_lossy()),
         "platform": PLATFORM,
+        "homeDir": std::env::home_dir().map(|p| p.to_string_lossy().into_owned()),
         "appVariant": options.app_variant,
         "pid": std::process::id(),
         "version": options.info.server,

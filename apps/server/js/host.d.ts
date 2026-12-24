@@ -41,6 +41,8 @@ interface ServerOptions {
   /** `--state-dir`。無ければワークスペースの状態を保存も復元もしない */
   stateDir: string | null;
   platform: "win32" | "darwin" | "linux";
+  /** ホームディレクトリ。分からなければnull */
+  homeDir: string | null;
   /** `--app-variant`。CLIへの応答で名乗るアプリ名 */
   appVariant: string;
   /** サーバーのプロセスID */
