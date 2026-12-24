@@ -48,6 +48,7 @@ import { SidebarToolbar, type SidebarToolbarProps } from "../ui/sidebar-toolbar"
 import { spinClass, spinning } from "../ui/spin";
 import type { AppState } from "./app-state";
 import { createSidebarDrop, type SidebarDrop, type SidebarDropWorkspace } from "./sidebar-drop";
+import { AddButton, HostTabs, type SidebarHosts } from "./SidebarHosts";
 
 /** ワークスペース一覧のビューのid（customViewsのidとは重ならない。コアのWORKSPACES_VIEW_IDと同じ） */
 export const WORKSPACES_VIEW_ID = "workspaces";
@@ -94,6 +95,8 @@ export interface SidebarProps {
   onToggleCollapsed?: (workspaceId: string) => void;
   /** 右端の境目をドラッグしている間か。離すまで端末の大きさの変更を溜めてもらう */
   onResizingChange?: (resizing: boolean) => void;
+  /** 繋いでいるホストのタブと、別の端末へ繋ぐ操作。省略時はタブを出さず、追加ボタンはワークスペースだけ */
+  hosts?: SidebarHosts;
 }
 
 export const DEFAULT_SIDEBAR_WIDTH = 208;
@@ -1080,22 +1083,32 @@ export function Sidebar(props: SidebarProps) {
             {(id) =>
               id() === WORKSPACES_VIEW_ID ? (
                 // ワークスペースはそれぞれが枠付きの面なので、一覧全体は面で囲まずタイルと同じ間隔で並べる
-                <Scroll testID="sidebar-workspaces" class="flex-1">
-                  <View style={{ gap: look().tileGap }}>
-                    <Each of={workspaces()} key={(w) => w.workspaceId}>
-                      {(workspace) => (
-                        <WorkspaceSection
-                          {...props}
-                          workspace={workspace}
-                          panelStyle={panelStyle}
-                          drop={drop}
-                          dnd={dnd}
-                          order={dropOrder}
-                        />
-                      )}
-                    </Each>
-                  </View>
-                </Scroll>
+                <View class="flex-1" style={{ gap: look().tileGap }}>
+                  <If when={props.hosts}>
+                    {(hosts) => <HostTabs hosts={hosts()} panelStyle={panelStyle} />}
+                  </If>
+                  <Scroll testID="sidebar-workspaces" class="flex-1">
+                    <View style={{ gap: look().tileGap }}>
+                      <Each of={workspaces()} key={(w) => w.workspaceId}>
+                        {(workspace) => (
+                          <WorkspaceSection
+                            {...props}
+                            workspace={workspace}
+                            panelStyle={panelStyle}
+                            drop={drop}
+                            dnd={dnd}
+                            order={dropOrder}
+                          />
+                        )}
+                      </Each>
+                      <AddButton
+                        hosts={props.hosts}
+                        onNewWorkspace={() => app.manager.newWorkspace()}
+                        panelStyle={panelStyle}
+                      />
+                    </View>
+                  </Scroll>
+                </View>
               ) : (
                 <View class={`${PANEL_CLASS} flex-1`} style={panelStyle()}>
                   <BrowserTab

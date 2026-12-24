@@ -37,23 +37,38 @@ export interface ServerClient extends Client {
 /** 端末のストリームのチャネル番号の上限（フレームのチャネルはu32） */
 const MAX_CHANNEL = 0xffffffff;
 
-/** `socketPath`で待ち受けるサーバーへ繋ぐ。繋げない・断られたら失敗する */
+/** 別のPCのサーバー（`host:port`）を指す、`ServerConnection`の接続先 */
+export function tcpTarget(address: string): string {
+  return `tcp://${address}`;
+}
+
+/**
+ * `target`（unix domain socketのパスか`tcpTarget`）で待ち受けるサーバーへ繋ぐ。繋げない・断られたら失敗する
+ */
 export async function connectServer(
-  socketPath: string,
+  target: string,
   options: ServerClientOptions,
 ): Promise<ServerClient> {
-  const native = new ServerConnection(socketPath);
-  const client = await connectClient(
-    {
-      next: async () => {
-        const text = await native.next();
-        return typeof text === "string" ? text : null;
+  const native = new ServerConnection(target);
+  let client: Client;
+  try {
+    client = await connectClient(
+      {
+        next: async () => {
+          const text = await native.next();
+          return typeof text === "string" ? text : null;
+        },
+        send: (text) => native.send(text),
+        close: () => native.close(),
       },
-      send: (text) => native.send(text),
-      close: () => native.close(),
-    },
-    { ...options, client: "gui", vt: AppInfo.vtVersion() },
-  );
+      { ...options, client: "gui", vt: AppInfo.vtVersion() },
+    );
+  } catch (err) {
+    // TCPは裏で繋ぐので、繋げなかったことは閉じた接続としてしか見えない。理由はRust側が持っている
+    const reason = native.error();
+    if (reason !== null) throw new Error(reason, { cause: err });
+    throw err;
+  }
   let lastChannel = 0;
 
   return {

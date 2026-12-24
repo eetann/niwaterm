@@ -41,12 +41,16 @@ import { SIDEBAR_TOOLBAR_HEIGHT, useSidebarToolbar } from "./ui/sidebar-toolbar"
 import { WindowResizeEdges } from "./ui/window-resize-edges";
 import { guiFeatureHandlers } from "../../packages/core/gui-features";
 import { guiNiwaHandlers } from "../../packages/core/gui-niwa";
-import type { Handler } from "../../packages/protocol/src/rpc";
 import { decideGuiClose, GUI_CLOSE_DIALOG } from "./server/gui-close";
 import { closeRemoteAccess, openRemoteAccess, type RemoteAccessOps } from "./server/remote-access";
 import { connectOrLaunchServer } from "./server/server-launch";
-import { stopOutdatedServer } from "./server/server-client";
+import { stopOutdatedServer, tcpTarget } from "./server/server-client";
 import { SERVER_SHUTDOWN } from "../../packages/protocol/src/lifecycle";
+import { CONFIG_METHODS } from "../../packages/core/config-remote";
+import { HOSTS_FILE } from "../../packages/core/remote-hosts";
+import { createHostsState, type HostsState, LOCAL_HOST_ID } from "./server/hosts-state";
+import { HostOverlay } from "./ui/host-overlay";
+import type { SidebarHosts } from "./layout/SidebarHosts";
 
 const variant = AppInfo.variant();
 
@@ -99,12 +103,51 @@ function newWindowSize(): { width: number; height: number } {
   return { width, height };
 }
 
-/** サーバーから回ってくるGUIの機能の呼び出しに答え始める */
-function serveGui(remote: RemoteModelConnection, handlers: Record<string, Handler>): void {
-  remote.serveGui(handlers).catch((err: unknown) => {
-    // 名乗れなくても描画と入力は使える。CLIのフォント・通知などGUIの機能だけが使えない
-    console.error(`[server] GUIとして名乗れませんでした: ${String(err)}`);
-  });
+/**
+ * 手元の設定の関数を動かす呼び出し。関数は自分のPCのサーバーの設定VMで動き、`niwa.*`は自分のPCのモデルを触るので、
+ * 接続先を見ている間は送らない
+ */
+const LOCAL_ONLY_CONFIG_METHODS: ReadonlySet<string> = new Set([
+  CONFIG_METHODS.keybindRun,
+  CONFIG_METHODS.hoverButtonsRun,
+  CONFIG_METHODS.customViewRun,
+  CONFIG_METHODS.selectionMenuRun,
+  CONFIG_METHODS.commandTemplateSubmit,
+  CONFIG_METHODS.componentRun,
+]);
+
+/** 前に通してから`ms`経つまでfalseを返す（同じ知らせを続けて何度も出さない） */
+function createThrottle(ms: number): () => boolean {
+  let last = Number.NEGATIVE_INFINITY;
+  return () => {
+    const now = Date.now();
+    if (now - last < ms) return false;
+    last = now;
+    return true;
+  };
+}
+
+/** サイドバーのホストのタブへ渡すもの */
+function sidebarHostsOf(
+  hosts: HostsState,
+  actions: Pick<SidebarHosts, "onConnectNew" | "onRename" | "onRemove">,
+): SidebarHosts {
+  return {
+    tabs: () =>
+      hosts.entries().map((e) => ({
+        id: e.id,
+        name: e.name,
+        status: e.status,
+        local: e.id === LOCAL_HOST_ID,
+      })),
+    displayedId: hosts.displayedId,
+    saved: () => hosts.saved().map(({ id, name, address }) => ({ id, name, address })),
+    onSelect: (id) => hosts.display(id),
+    onConnectSaved: (id) => hosts.connectSaved(id),
+    onRetry: (id) => hosts.retryNow(id),
+    onDisconnect: (id) => hosts.disconnect(id),
+    ...actions,
+  };
 }
 
 /** 設定ファイルをエディタで書くための型定義を設定ディレクトリへ置く。設定の読み込みには関係しない */
@@ -124,43 +167,81 @@ function syncConfigTypes(): void {
 setLayoutKeystroke((symbol) => AppInfo.keystrokeForChar(symbol));
 
 /**
- * `remote`はサーバーへの接続。モデルと端末はサーバーが持ち、GUIはその状態を描いて操作を送る。
- * 状態の保存・復元もサーバーが行う（ADR 0011）
+ * `local`は自分のPCのサーバーへの接続。モデルと端末はサーバーが持ち、GUIはその状態を描いて操作を送る。
+ * 状態の保存・復元もサーバーが行う（ADR 0011）。接続先のホストのサーバーへも同時に繋げ、
+ * メインウィンドウには表示中のホストのものを描く
  */
-function App(props: { remote: RemoteModelConnection; replacedServer: boolean }) {
-  const remote = props.remote;
+function App(props: {
+  local: RemoteModelConnection;
+  reconnectLocal: () => Promise<RemoteModelConnection>;
+  replacedServer: boolean;
+}) {
   // 設定はアプリの状態の後に作るので、呼ばれた時点のものを引く
   let config: AppConfig | null = null;
-  const isFocused = (windowId: string) =>
-    focusedWindows.has(windowId === app.manager.mainWindowId ? "main" : windowId);
-  const app: AppStates = createRemoteAppState({
-    connection: remote,
-    getMaxScrollback: () => (config?.resolved().terminal ?? resolveTerminal(null)).scrollback,
-    isWindowFocused: isFocused,
-    onDisconnected: (error) => {
-      // モデルも端末もサーバーにあるので、繋がっていないGUIでは何もできない
-      const exiting = remote.exiting();
-      if (exiting !== null) {
-        console.log(`[server] サーバーが止まったので終わります（${exiting.reason}）`);
-      } else {
-        console.error(`[server] ${error}`);
-      }
+  /**
+   * ホスト`hostId`のモデルのウィンドウ`windowId`がOSのウィンドウとしてフォーカスを持つか。
+   * 接続先のホストは、表示中ならメインウィンドウだけがOSのウィンドウ（メインウィンドウ）に出ている
+   */
+  const isFocusedOn = (hostId: string, windowId: string): boolean => {
+    if (hostId === LOCAL_HOST_ID) {
+      return focusedWindows.has(
+        windowId === untracked(hosts.local).manager.mainWindowId ? "main" : windowId,
+      );
+    }
+    const session = untracked(() => hosts.sessionOf(hostId));
+    return (
+      untracked(hosts.displayedId) === hostId &&
+      windowId === session?.app.manager.mainWindowId &&
+      focusedWindows.has("main")
+    );
+  };
+  const serverLog = (message: string) => console.log(`[server] ${message}`);
+  const hosts: HostsState = createHostsState({
+    local: { initial: props.local, reconnect: props.reconnectLocal },
+    connectRemote: (address) => connectRemoteModel(tcpTarget(address), serverLog),
+    createApp: (hostId, connection) =>
+      createRemoteAppState({
+        connection,
+        getMaxScrollback: () => (config?.resolved().terminal ?? resolveTerminal(null)).scrollback,
+        isWindowFocused: (windowId) => isFocusedOn(hostId, windowId),
+        // 切れたら繋ぎ直す（hosts-state.ts）。繋ぎ直せるまで最後の画面に幕をかける
+        onDisconnected: () => {},
+        log: (message) => serverLog(`${hostId}: ${message}`),
+      }),
+    onLocalServerExited: (reason) => {
+      // モデルも端末もサーバーにあるので、止めたサーバーなしでは何もできない
+      console.log(`[server] サーバーが止まったので終わります（${reason}）`);
       Application.quit();
     },
-    log: (message) => console.log(`[server] ${message}`),
+    readHosts: () => AppInfo.readStateFile(HOSTS_FILE),
+    writeHosts: (text) => AppInfo.writeStateFile(HOSTS_FILE, text),
+    log: serverLog,
   });
-  cleanup(() => app.dispose());
-  setCopiedWindowSource(() => app.manager.getFocusedWindowId());
+  cleanup(() => hosts.dispose());
+  /** 表示中のホストのアプリの状態。キー割り当て・ステータスバーなどはこれを触る */
+  const app: AppStates = hosts.displayed;
+  /** 自分のPCのサーバーへの呼び出し。サーバーの停止・待ち受けの開け閉めは自分のPCのものだけ */
+  const callLocal = (method: string, params?: unknown): Promise<unknown> => {
+    const session = untracked(() => hosts.sessionOf(LOCAL_HOST_ID));
+    if (!session) return Promise.reject(new Error("サーバーへ繋がっていません"));
+    return session.remote.client.call(method, params);
+  };
+  /** 最後にフォーカスを持ったOSのウィンドウ。ダイアログ・トーストはここに出す */
+  const lastFocusedWindow = signal<string | null>(null);
+  /** ダイアログ・トーストを出すOSのウィンドウ（BoardViewへ渡すウィンドウid） */
+  const uiWindowId = (): string =>
+    untracked(lastFocusedWindow) ?? untracked(hosts.local).manager.mainWindowId;
+  setCopiedWindowSource(uiWindowId);
   // キーバインド・設定に頼まれたダイアログと、それを開くウィンドウ（頼まれた時点でフォーカスしていたもの）
   const uiRequest = signal<{ windowId: string; request: UiRequest } | null>(null);
   const openUi = (request: UiRequest) => {
     const pending = untracked(uiRequest);
     if (pending) cancelUiRequest(pending.request);
-    uiRequest.set({ windowId: app.manager.getFocusedWindowId(), request });
+    uiRequest.set({ windowId: uiWindowId(), request });
   };
   const toaster = createToaster();
   if (props.replacedServer) {
-    toaster.show(app.manager.getFocusedWindowId(), {
+    toaster.show(uiWindowId(), {
       title: "古いサーバーを止めて起動し直しました",
       body: "アプリを更新する前のサーバーが動いていたため、タブはレイアウトから作り直しています",
       tone: "info",
@@ -188,12 +269,15 @@ function App(props: { remote: RemoteModelConnection; replacedServer: boolean }) 
           onResult: (checked) => resolve(checked !== null),
         }),
       ),
-    toast: (request) => toaster.show(app.manager.getFocusedWindowId(), request),
-    dialog: (request) => uiDialogs.open(app.manager.getFocusedWindowId(), request),
+    toast: (request) => toaster.show(uiWindowId(), request),
+    dialog: (request) => uiDialogs.open(uiWindowId(), request),
   };
   /** OSウィンドウを前面へ出す。省略時はフォーカス中のウィンドウ */
   const activateWindow = (windowId?: string | null) => {
-    const ref = windowRefs.get(windowId ?? app.manager.getFocusedWindowId());
+    // 接続先のホストのウィンドウはメインウィンドウに出ている
+    const ref =
+      windowRefs.get(windowId ?? uiWindowId()) ??
+      windowRefs.get(untracked(hosts.local).manager.mainWindowId);
     if (!ref) return;
     // Windowsでは他のアプリが前面にいると、focus()だけではOSに拒まれて前面へ出ない
     AppInfo.takeForeground();
@@ -206,8 +290,22 @@ function App(props: { remote: RemoteModelConnection; replacedServer: boolean }) 
       activateWindow(app.manager.windowIdOfTab(tabId as TabId));
     },
   });
+  const warnLocalOnly = createThrottle(5000);
   const appConfig = createAppConfig({
-    server: remote.client.call,
+    server: (method, params) => {
+      if (!untracked(hosts.isLocalDisplayed) && LOCAL_ONLY_CONFIG_METHODS.has(method)) {
+        if (warnLocalOnly()) {
+          toaster.show(uiWindowId(), {
+            title: "接続先では設定の関数はまだ使えません",
+            body: "組み込みのアクションは使えます。関数を割り当てたキー・ボタンは、このPCのワークスペースで使ってください",
+            tone: "warning",
+            duration: 5000,
+          });
+        }
+        return Promise.reject(new Error("接続先では設定の関数はまだ使えません"));
+      }
+      return callLocal(method, params);
+    },
     sendNotification: (n) => notifier.send(n),
     platform: hostPlatform(),
     configDir: AppInfo.configDir(),
@@ -251,7 +349,7 @@ function App(props: { remote: RemoteModelConnection; replacedServer: boolean }) 
     sendNotification: (n) => notifier.send(n),
     activateWindow,
   });
-  serveGui(remote, {
+  hosts.serveGui((hostId, session) => ({
     ...appConfig.serverHandlers,
     ...guiFeatureHandlers(guiFeatures),
     ...guiNiwaHandlers(
@@ -260,18 +358,18 @@ function App(props: { remote: RemoteModelConnection; replacedServer: boolean }) 
         openLinkExternal: (url) => void openUrl(url),
         openCommandTemplate: (templateId) => openUi({ kind: "commandTemplate", templateId }),
         ui: niwaUi,
-        isWindowFocused: isFocused,
+        isWindowFocused: (windowId) => isFocusedOn(hostId, windowId),
       },
       // ダイアログの入力の変化。サーバーは知らせを受けないので、呼び出しで返して答えは捨てる
       (method, params) => {
-        remote.client.call(method, params).catch((err: unknown) => {
+        session.remote.client.call(method, params).catch((err: unknown) => {
           console.error(`[server] ${method}: ${String(err)}`);
         });
       },
     ),
-  });
+  }));
   const quit = () => {
-    app.dispose();
+    hosts.dispose();
     Application.quit();
   };
   // 閉じ方を決めている間に、もう一度閉じようとしても聞き直さない
@@ -286,7 +384,7 @@ function App(props: { remote: RemoteModelConnection; replacedServer: boolean }) 
     const choice = await decideGuiClose(
       appConfig.resolved().server.onGuiClose,
       () =>
-        uiDialogs.open(app.manager.getFocusedWindowId(), {
+        uiDialogs.open(uiWindowId(), {
           kind: "dialog",
           tree: GUI_CLOSE_DIALOG,
           onChange: () => {},
@@ -298,7 +396,7 @@ function App(props: { remote: RemoteModelConnection; replacedServer: boolean }) 
     }
     if (choice === "stop") {
       // 止まるまで待たない。サーバーは答えを返してから保存して止まる
-      await remote.client.call(SERVER_SHUTDOWN).catch((err: unknown) => {
+      await callLocal(SERVER_SHUTDOWN).catch((err: unknown) => {
         console.error(`[server] サーバーを止められませんでした: ${String(err)}`);
       });
     }
@@ -322,9 +420,59 @@ function App(props: { remote: RemoteModelConnection; replacedServer: boolean }) 
           onResult: (checked) => resolve(checked !== null),
         }),
       ),
-    call: remote.client.call,
-    toast: (request) => toaster.show(app.manager.getFocusedWindowId(), request),
+    call: callLocal,
+    toast: (request) => toaster.show(uiWindowId(), request),
   };
+  /** 接続先のアドレスを聞いて繋ぐ */
+  const connectNewHost = (value = "") => {
+    openUi({
+      kind: "input",
+      request: {
+        prompt: "別の端末に接続",
+        description:
+          "ホストPCで「niwa server remote open」を実行し、表示されたアドレスを入れてください（例: my-desktop:47321）",
+        value,
+        placeholder: "ホスト名かTailscaleのIP:ポート",
+      },
+      onResult: (address) => {
+        if (address === null || address.trim() === "") return;
+        const error = hosts.connect(address);
+        if (error === null) return;
+        toaster.show(uiWindowId(), {
+          title: "接続先を足せません",
+          body: error,
+          tone: "warning",
+          duration: 5000,
+        });
+        connectNewHost(address);
+      },
+    });
+  };
+  const sidebarHosts = sidebarHostsOf(hosts, {
+    onConnectNew: () => connectNewHost(),
+    onRename: (hostId, current) =>
+      openUi({
+        kind: "input",
+        request: { prompt: "接続先の名前", description: "", value: current, placeholder: current },
+        onResult: (name) => {
+          if (name !== null) hosts.rename(hostId, name);
+        },
+      }),
+    onRemove: (hostId, name) =>
+      openUi({
+        kind: "confirm",
+        request: {
+          title: `${name}を接続先から削除しますか？`,
+          description:
+            "切断して、前に繋いだ端末の一覧からも消します。ホストPCのタブはそのまま残ります",
+          danger: true,
+          okLabel: "削除",
+        },
+        onResult: (checked) => {
+          if (checked !== null) hosts.remove(hostId);
+        },
+      }),
+  });
   const keys = useKeybindings(
     app,
     appConfig,
@@ -333,9 +481,10 @@ function App(props: { remote: RemoteModelConnection; replacedServer: boolean }) 
       openUi,
       newWindow: () => app.manager.newWindow(),
       closeWindow: () => {
-        const windowId = app.manager.getFocusedWindowId();
-        if (windowId === app.manager.mainWindowId) void requestQuit();
-        else app.manager.closeWindow(windowId);
+        const windowId = uiWindowId();
+        const local = untracked(hosts.local);
+        if (windowId === local.manager.mainWindowId) void requestQuit();
+        else local.manager.closeWindow(windowId);
       },
       openRemoteAccess: () => void openRemoteAccess(remoteAccess),
       closeRemoteAccess: () => void closeRemoteAccess(remoteAccess),
@@ -344,11 +493,19 @@ function App(props: { remote: RemoteModelConnection; replacedServer: boolean }) 
     sidebar,
   );
   const onFocusChange = (windowId: string, focused: boolean) => {
-    const key = windowId === app.manager.mainWindowId ? "main" : windowId;
+    const local = untracked(hosts.local);
+    const isMain = windowId === local.manager.mainWindowId;
+    const key = isMain ? "main" : windowId;
     if (focused) {
       focusedWindows.add(key);
-      // id省略の操作（CLI・キーバインド）の対象をこのウィンドウにし、見えているタブのベルの印を消す
-      app.focusWindow(windowId);
+      lastFocusedWindow.set(windowId);
+      // id省略の操作（CLI・キーバインド）の対象をこのウィンドウにし、見えているタブのベルの印を消す。
+      // メインウィンドウに接続先を出しているときは、そのホストのメインウィンドウを対象にする
+      if (isMain && !untracked(hosts.isLocalDisplayed)) {
+        app.focusWindow(app.manager.mainWindowId);
+      } else {
+        local.focusWindow(windowId);
+      }
     } else {
       focusedWindows.delete(key);
       keys.reset();
@@ -370,9 +527,9 @@ function App(props: { remote: RemoteModelConnection; replacedServer: boolean }) 
     return layer?.kind === "image" ? layer.src : null;
   };
   return (
-    <Each of={app.windows()}>
+    <Each of={hosts.local().windows()}>
       {(windowId) => {
-        const isMain = () => windowId() === app.manager.mainWindowId;
+        const isMain = () => windowId() === hosts.local().manager.mainWindowId;
         const windowRef = signal<WindowRef | null>(null);
         cleanup(() => {
           const ref = untracked(windowRef);
@@ -412,8 +569,9 @@ function App(props: { remote: RemoteModelConnection; replacedServer: boolean }) 
             onOpenChange={(e) => {
               if (e.open) return;
               // メインウィンドウを閉じたら、状態を保存して終える。一時ウィンドウは中身ごと捨てる
-              if (windowId() === app.manager.mainWindowId) quit();
-              else app.manager.closeWindow(windowId());
+              const local = untracked(hosts.local);
+              if (windowId() === local.manager.mainWindowId) quit();
+              else local.manager.closeWindow(windowId());
             }}
           >
             <View
@@ -437,46 +595,72 @@ function App(props: { remote: RemoteModelConnection; replacedServer: boolean }) 
               <View class="flex-1">
                 <If when={shown()}>
                   {() => (
-                    <BoardView
-                      app={app.forWindow(windowId())}
-                      windowId={windowId()}
-                      fontSize={() => appearance().fontSize}
-                      lineHeight={() => appearance().lineHeight}
-                      fontFamily={() => appearance().fontFamily}
-                      holdInput={keys.awaiting}
-                      shellProfiles={() => appConfig.resolved().shellProfiles}
-                      applyStartupLayout={(input) =>
-                        remote.client.call(
-                          APPLY_STARTUP_LAYOUT,
-                          input,
-                        ) as Promise<ApplyAndBindStartupLayoutResult>
-                      }
-                      config={appConfig}
-                      sidebarVisible={sidebar.visible}
-                      sidebarView={sidebar.view}
-                      sidebarWidth={sidebar.width}
-                      onResizeSidebar={(width) => sidebar.setWidth(width)}
-                      sidebarCollapsed={sidebar.collapsedWorkspaces}
-                      onToggleSidebarCollapsed={(id) => sidebar.toggleWorkspaceCollapsed(id)}
-                      onSelectSidebarView={(id) => sidebar.show(id)}
-                      sidebarToolbar={{
-                        state: sidebarToolbar,
-                        onRefocus: refocusTerminal,
-                        onAction: (action) => keys.runAction(action),
-                        windowDrag: titleBarHidden,
-                        // macOSはウィンドウ操作ボタンがツールバーの左端へ重なる
-                        controlsInset: () =>
-                          titleBarHidden() ? (windowRef()?.titleBar().left ?? 0) : 0,
-                      }}
-                      runAction={(action) => keys.runAction(action)}
-                      refocusRequest={refocusRequest}
-                      uiRequest={() => {
-                        const pending = uiRequest();
-                        return pending?.windowId === windowId() ? pending.request : null;
-                      }}
-                      onUiRequestTaken={() => uiRequest.set(null)}
-                      onHeldKey={keys.heldKey}
-                      browserKeys={keys}
+                    // 表示するホストを替えたとき・繋ぎ直したときは作り直す（別のサーバーのモデルを描くため）
+                    <Each of={[isMain() ? hosts.displayedKey() : hosts.keyOf(LOCAL_HOST_ID)]}>
+                      {() => (
+                        <BoardView
+                          app={untracked(() =>
+                            isMain()
+                              ? app.forWindow(app.manager.mainWindowId)
+                              : hosts.local().forWindow(windowId()),
+                          )}
+                          windowId={windowId()}
+                          fontSize={() => appearance().fontSize}
+                          lineHeight={() => appearance().lineHeight}
+                          fontFamily={() => appearance().fontFamily}
+                          holdInput={keys.awaiting}
+                          shellProfiles={() => appConfig.resolved().shellProfiles}
+                          applyStartupLayout={(input) =>
+                            hosts.callDisplayed(
+                              APPLY_STARTUP_LAYOUT,
+                              input,
+                            ) as Promise<ApplyAndBindStartupLayoutResult>
+                          }
+                          config={appConfig}
+                          sidebarVisible={sidebar.visible}
+                          sidebarView={sidebar.view}
+                          sidebarWidth={sidebar.width}
+                          onResizeSidebar={(width) => sidebar.setWidth(width)}
+                          sidebarCollapsed={sidebar.collapsedWorkspaces}
+                          onToggleSidebarCollapsed={(id) => sidebar.toggleWorkspaceCollapsed(id)}
+                          onSelectSidebarView={(id) => sidebar.show(id)}
+                          sidebarToolbar={{
+                            state: sidebarToolbar,
+                            onRefocus: refocusTerminal,
+                            onAction: (action) => keys.runAction(action),
+                            windowDrag: titleBarHidden,
+                            // macOSはウィンドウ操作ボタンがツールバーの左端へ重なる
+                            controlsInset: () =>
+                              titleBarHidden() ? (windowRef()?.titleBar().left ?? 0) : 0,
+                          }}
+                          runAction={(action) => keys.runAction(action)}
+                          refocusRequest={refocusRequest}
+                          uiRequest={() => {
+                            const pending = uiRequest();
+                            return pending?.windowId === windowId() ? pending.request : null;
+                          }}
+                          onUiRequestTaken={() => uiRequest.set(null)}
+                          onHeldKey={keys.heldKey}
+                          browserKeys={keys}
+                          sidebarHosts={isMain() ? sidebarHosts : undefined}
+                        />
+                      )}
+                    </Each>
+                  )}
+                </If>
+                <If
+                  when={
+                    isMain() && hosts.displayedEntry().status !== "connected"
+                      ? hosts.displayedEntry()
+                      : null
+                  }
+                >
+                  {(entry) => (
+                    <HostOverlay
+                      state={entry}
+                      local={entry().id === LOCAL_HOST_ID}
+                      onRetry={() => hosts.retryNow(entry().id)}
+                      onBackToLocal={() => hosts.display(LOCAL_HOST_ID)}
                     />
                   )}
                 </If>
@@ -498,19 +682,29 @@ function App(props: { remote: RemoteModelConnection; replacedServer: boolean }) 
 }
 
 // サーバーへ繋ぎ（いなければ起動し）、モデルの今の状態を受け取ってから描き始める
-const serverLog = (message: string) => console.log(`[server] ${message}`);
-connectOrLaunchServer({
-  specifiedSocket: () => AppInfo.serverSocket() ?? null,
-  defaultSocket: () => AppInfo.defaultServerSocket(),
-  launch: (socket) => AppInfo.launchServer(socket),
-  connect: (socket) =>
-    connectRemoteModel(socket, serverLog, AppInfo.serverExecutableStamp() ?? null),
-  stopOutdated: (socket) => stopOutdatedServer(socket, serverLog),
-  now: () => Date.now(),
-  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  log: serverLog,
-}).then(
-  ({ connection, replaced }) => mount(() => <App remote={connection} replacedServer={replaced} />),
+const bootLog = (message: string) => console.log(`[server] ${message}`);
+const connectLocal = () =>
+  connectOrLaunchServer({
+    specifiedSocket: () => AppInfo.serverSocket() ?? null,
+    defaultSocket: () => AppInfo.defaultServerSocket(),
+    launch: (socket) => AppInfo.launchServer(socket),
+    connect: (socket) =>
+      connectRemoteModel(socket, bootLog, AppInfo.serverExecutableStamp() ?? null),
+    stopOutdated: (socket) => stopOutdatedServer(socket, bootLog),
+    now: () => Date.now(),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    log: bootLog,
+  });
+connectLocal().then(
+  ({ connection, replaced }) =>
+    mount(() => (
+      <App
+        local={connection}
+        // 落ちたサーバーは起動し直して繋ぐ
+        reconnectLocal={() => connectLocal().then((c) => c.connection)}
+        replacedServer={replaced}
+      />
+    )),
   (err: unknown) => {
     // モデルも端末もサーバーにあるので、繋げなければ何も描けない
     console.error(`[server] サーバーへ繋げません: ${String(err)}`);

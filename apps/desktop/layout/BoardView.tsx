@@ -34,6 +34,7 @@ import { PopupView } from "./PopupView";
 import { ratioAtDivider, type SplitDivider, splitDividers, tileRects } from "./tile-rects";
 import { createPanWatcher } from "../ui/pointer-drag";
 import { Sidebar, type SidebarActions, WORKSPACES_VIEW_ID } from "./Sidebar";
+import type { SidebarHosts } from "./SidebarHosts";
 import { TabBar } from "./TabBar";
 import { TerminalMenu } from "./TerminalMenu";
 import { inCopyMode, inCopyModeSearch, TerminalBadges } from "../ui/copy-mode-badge";
@@ -88,6 +89,8 @@ interface BoardViewProps {
   onSelectSidebarView?: (viewId: string) => void;
   /** サイドバー上端のツールバー。省略時は出さない */
   sidebarToolbar?: SidebarToolbarProps;
+  /** サイドバーのホストのタブ（Sidebarの`hosts`） */
+  sidebarHosts?: SidebarHosts;
   /**
    * Boardの外（ステータスバーなど）から端末へ入力を戻させる合図。値が変わるたびに戻す。
    * ステータスバーのUI部品のメニューを閉じた後などに増やす
@@ -817,6 +820,7 @@ export function BoardView(props: BoardViewProps) {
             onToggleCollapsed={props.onToggleSidebarCollapsed}
             onResizingChange={(value) => layoutDragging.set(value)}
             browserKeys={props.browserKeys}
+            hosts={props.sidebarHosts}
           />
         )}
       </If>
