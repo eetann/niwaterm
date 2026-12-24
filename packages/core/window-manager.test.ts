@@ -155,6 +155,16 @@ describe("createWindowManager", () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
+  test("idは種類ごとに連番を振る", () => {
+    const { factory } = createFakeSessionFactory();
+    const mgr = createWindowManager(baseOpts({ createSession: factory }));
+    const second = mgr.newWindow();
+    expect(soleTabId(mgr, mgr.mainWindowId)).toBe("tab-0");
+    expect(soleTabId(mgr, second)).toBe("tab-1");
+    expect(mgr.snapshotOf(mgr.mainWindowId)!.workspaceIds).toEqual(["workspace-0"]);
+    expect(mgr.snapshotOf(second)!.workspaceIds).toEqual(["workspace-1"]);
+  });
+
   test("id指定の操作は持ち主のウィンドウへ振り分ける", () => {
     const { factory } = createFakeSessionFactory();
     const mgr = createWindowManager(baseOpts({ createSession: factory }));

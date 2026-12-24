@@ -37,6 +37,15 @@ export type { BoardId } from "./board";
 
 export type WorkspaceId = string;
 
+/** 採番するidの種類。idの接頭辞（`tab-0`の`tab`）にもなる */
+export type IdKind = "tile" | "tab" | "board" | "workspace";
+
+/** 種類ごとに独立した連番を返す採番関数を作る。種類は接頭辞で区別できるので番号は重なってよい */
+export function createIdSequence(): (kind: IdKind) => number {
+  const counters: Record<IdKind, number> = { tile: 0, tab: 0, board: 0, workspace: 0 };
+  return (kind) => counters[kind]++;
+}
+
 export type MoveBoardToWorkspaceResult =
   | { ok: true }
   | { ok: false; reason: "board-not-found" | "workspace-not-found" };
@@ -133,12 +142,12 @@ export interface WorkspaceManagerOptions {
   /** 起動時に読み込んだ永続化データ。省略時・無効時は単一ワークスペース・単一タブで初期化する */
   restoreFrom?: PersistedState | null;
   /**
-   * tile/tab/board/workspaceのidに使う連番の採番。ウィンドウごとにマネージャを持つ構成では
+   * tile/tab/board/workspaceのidに使う種類ごとの連番の採番。ウィンドウごとにマネージャを持つ構成では
    * アプリ全体で1つの採番を渡し、ウィンドウをまたいでもidが衝突しないようにする
    * （CLI・RPCはidだけで対象を指すため、衝突すると別ウィンドウのタブを操作してしまう）。
    * 省略時はこのマネージャ内で閉じた連番を使う
    */
-  nextIdSeq?: () => number;
+  nextIdSeq?: (kind: IdKind) => number;
   /** restoreFromが無いときに作る最初のワークスペースの最初のタブのcwd。省略時はgetDefaultCwdに従う */
   initialCwd?: string;
   /** 新規タブ作成時に使うデフォルトシェルを取得する。省略時はpty.ts側のOS標準シェルを使う */
@@ -175,12 +184,11 @@ export function createWorkspaceManager(opts: WorkspaceManagerOptions) {
   // ワークスペース名。serializeForPersistence経由で永続化対象になる
   const workspaceNames = new Map<WorkspaceId, string>();
 
-  let counter = 0;
-  const nextSeq = opts.nextIdSeq ?? (() => counter++);
-  const genTileId = (): TileId => `tile-${nextSeq()}`;
-  const genTabId = (): TabId => `tab-${nextSeq()}`;
-  const genBoardId = (): BoardId => `board-${nextSeq()}`;
-  const genWorkspaceId = (): WorkspaceId => `workspace-${nextSeq()}`;
+  const nextSeq = opts.nextIdSeq ?? createIdSequence();
+  const genTileId = (): TileId => `tile-${nextSeq("tile")}`;
+  const genTabId = (): TabId => `tab-${nextSeq("tab")}`;
+  const genBoardId = (): BoardId => `board-${nextSeq("board")}`;
+  const genWorkspaceId = (): WorkspaceId => `workspace-${nextSeq("workspace")}`;
 
   function createAndRegisterWorkspace(
     initialBoards?: InitialBoard[],

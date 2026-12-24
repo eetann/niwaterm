@@ -19,6 +19,7 @@ import type { PopupGeometry } from "./popup-geometry";
 import type { CaptureOptions } from "./terminal-session";
 import type { OpenPopupOptions } from "./workspace";
 import {
+  createIdSequence,
   createWorkspaceManager,
   type AppRenderState,
   type WorkspaceManager,
@@ -103,8 +104,7 @@ export function createWindowManager(opts: WindowManagerOptions) {
 
   // tile/tab/board/workspaceのidはウィンドウをまたいで一意でなければならない。CLI・RPCは
   // idだけで対象を指すため、ウィンドウごとに採番すると別ウィンドウの同番idを掴んでしまう
-  let idSeq = 0;
-  const nextIdSeq = (): number => idSeq++;
+  const nextIdSeq = createIdSequence();
   let windowSeq = 0;
 
   function openWindow(persistent: boolean, restoreFrom?: PersistedState | null, cwd?: string) {
