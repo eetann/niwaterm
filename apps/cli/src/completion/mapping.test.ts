@@ -9,6 +9,7 @@ const FREE_INPUT_ARGS = new Set([
   "notify title",
   "notify body",
   "notify subtitle",
+  "tab new name",
   "tab new url",
   "tab capture lines",
   "tab restart command",
