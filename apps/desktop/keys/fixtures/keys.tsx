@@ -38,6 +38,7 @@ function App() {
       closeWindow: () => {},
       openRemoteAccess: () => {},
       closeRemoteAccess: () => {},
+      setServerAutostart: () => {},
     },
     {
       refresh: () => ({ ok: true }),

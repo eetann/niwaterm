@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  formatAutostartStatus,
   formatServerStatus,
   killFromRecord,
   PROCESS_RECORD_FILE,
@@ -110,5 +111,15 @@ describe("killFromRecord", () => {
     } finally {
       s.cleanup();
     }
+  });
+});
+
+describe("formatAutostartStatus", () => {
+  test("登録してあれば登録した中身を添える", () => {
+    expect(formatAutostartStatus({ enabled: false, command: null })).toEqual(["disabled"]);
+    expect(formatAutostartStatus({ enabled: true, command: "x --log y" })).toEqual([
+      "enabled",
+      "registered: x --log y",
+    ]);
   });
 });

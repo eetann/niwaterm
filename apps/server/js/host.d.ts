@@ -105,6 +105,10 @@ interface NiwaServerHost {
    * 答えは`__niwaServer.remote(id, …)`へpackages/protocol/src/remote.tsの`RemoteAnswer`で届く
    */
   remote(id: number, request: string): void;
+  /** ログインしたときに起動する登録の様子（packages/protocol/src/autostart.tsの`AutostartStatus`のJSON） */
+  autostartShow(): string;
+  /** ログインしたときに起動するよう登録する・外す。答えは`autostartShow`と同じ。できなければ投げる */
+  autostartSet(enabled: boolean): string;
   /** イベントループを終えてサーバーを止める */
   exit(): void;
   /** 接続`conn`のチャネル`channel`へ、端末のスナップショットとそれ以降の出力を流す */

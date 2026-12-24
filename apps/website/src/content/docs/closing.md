@@ -36,6 +36,26 @@ server: {
 niwa server status
 ```
 
+## ログインしたときに起動する
+
+OSにログインしたときに、ウィンドウを開かずにサーバーだけを起動させられる。OSを再起動したあとも、niwatermを開かずに`niwa`コマンドや[別のPC](/niwaterm/remote-access/)から繋げる。登録はPCごとで、設定ファイルには書かない。
+
+### コマンドパレットから
+
+コマンドパレットで「Start Server at Login」を選ぶ。やめるときは「Don't Start Server at Login」を選ぶ。
+
+### CLIから
+
+```sh
+niwa server autostart set    # 登録する
+niwa server autostart show   # 登録してあるか見る
+niwa server autostart clear  # 登録を外す
+```
+
+登録するのは、いま動いているサーバーと同じ設定で起動するコマンド。Windowsはスタートアップ（コンソールのウィンドウは出ない）、macOSはLaunchAgentに登録する。登録を外しても、動いているサーバーは止まらない。
+
+ログインしたときに起動したサーバーは、前回のタブの並びを読み込んで待つ。タブのシェルが動き出すのは、このPCか別のPCのniwatermのウィンドウが繋いだとき。
+
 ## サーバーを止める
 
 止めるには`niwa server stop`を使う。止める前にタブの並びを保存するので、次に起動したときはそこからタブを作り直す。タブのプロセスは終わる。開いているウィンドウも閉じる。

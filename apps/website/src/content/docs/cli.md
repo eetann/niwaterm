@@ -38,6 +38,7 @@ niwatermは、`niwa`コマンド（CLI）からも操作できる。タイルを
 | `browser navigate` / `get-text` / `get-html` / `screenshot` | ブラウザタブを操作する・内容を取る                                  | [ブラウザタブ](/niwaterm/browser/)                                           |
 | `notify`                                                    | デスクトップ通知を出す                                              | [ベルと通知](/niwaterm/bell/)                                                |
 | `server status` / `stop` / `kill`                           | タブのプロセスを動かすサーバーの様子を見る・止める                  | [閉じてもタブを動かし続ける](/niwaterm/closing/#サーバーを止める)            |
+| `server autostart set` / `clear` / `show`                   | ログインしたときにサーバーを起動させる                              | [閉じてもタブを動かし続ける](/niwaterm/closing/#ログインしたときに起動する)  |
 | `server remote open` / `close` / `show`                     | 別のPC・スマホからTailscale経由で繋げるようにする                   | [別のPC・スマホから繋ぐ](/niwaterm/remote-access/)                           |
 | `font-size increase` / `decrease` / `reset`                 | フォントサイズを変える                                              | [外観](/niwaterm/appearance/#フォントと文字の色)                             |
 | `keybind list`                                              | 有効なキーバインドを一覧する                                        | [キーバインド](/niwaterm/keybindings/)                                       |

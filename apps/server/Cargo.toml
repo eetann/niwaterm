@@ -34,7 +34,14 @@ windows-sys = { version = "0.61", features = [
   "Win32_NetworkManagement_IpHelper",
   "Win32_NetworkManagement_Ndis",
   "Win32_Networking_WinSock",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Console",
+  "Win32_System_Registry",
 ] }
+
+# `--log`で出力をファイルへ向ける
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [target.'cfg(unix)'.dev-dependencies]
 libc = "0.2"

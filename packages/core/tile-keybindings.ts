@@ -79,6 +79,7 @@ export type TileCommand =
   | { type: "showConfig" }
   | { type: "openRemoteAccess" }
   | { type: "closeRemoteAccess" }
+  | { type: "setServerAutostart"; enabled: boolean }
   | { type: "quitApp" };
 
 // keydownイベントから使うプロパティだけを受け取る（テストでモックしやすくするため最小化）
@@ -394,6 +395,10 @@ export function actionToTileCommand(action: KeybindAction): TileCommand {
       return { type: "openRemoteAccess" };
     case "close-remote-access":
       return { type: "closeRemoteAccess" };
+    case "enable-server-autostart":
+      return { type: "setServerAutostart", enabled: true };
+    case "disable-server-autostart":
+      return { type: "setServerAutostart", enabled: false };
     case "quit-app":
       return { type: "quitApp" };
     default: {

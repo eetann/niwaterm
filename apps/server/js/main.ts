@@ -32,6 +32,11 @@ import {
   SERVER_REMOTE_OPEN,
   SERVER_REMOTE_SHOW,
 } from "../../../packages/protocol/src/remote";
+import {
+  autostartSetParamsOf,
+  SERVER_AUTOSTART_SET,
+  SERVER_AUTOSTART_SHOW,
+} from "../../../packages/protocol/src/autostart";
 import { createArbiter, RESIZE_METHOD } from "./arbiter";
 import { loadServerConfig, openConfigVm } from "./config";
 import { createGuiClients } from "./gui";
@@ -316,6 +321,17 @@ const handlers: Record<string, Handler> = {
     isRemote,
   ),
   [SERVER_REMOTE_SHOW]: () => tailnet.request({ op: "show" }),
+  [SERVER_AUTOSTART_SHOW]: () => JSON.parse(__host.autostartShow()),
+  // ホストPCのログインの設定を書き換えるので、ホストPCの中からだけ許す
+  [SERVER_AUTOSTART_SET]: localOnly(
+    SERVER_AUTOSTART_SET,
+    (params) => {
+      const set = autostartSetParamsOf(params);
+      if (set === null) throw new Error("expected { enabled: boolean }");
+      return JSON.parse(__host.autostartSet(set.enabled));
+    },
+    isRemote,
+  ),
   "model.unsubscribe": (_params, { conn }) => {
     subscribers.delete(conn);
     return null;

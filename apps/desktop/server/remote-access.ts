@@ -1,10 +1,12 @@
-// コマンドパレットから、別のPC・スマホから繋げるようにする（`niwa server remote open`/`close`と同じ）
+// コマンドパレットから、別のPC・スマホから繋げるようにする（`niwa server remote open`/`close`と同じ）。
+// ログインしたときにサーバーを起動する登録（`niwa server autostart set`/`clear`と同じ）もここに置く
 
 import {
   type RemoteStatus,
   SERVER_REMOTE_CLOSE,
   SERVER_REMOTE_OPEN,
 } from "../../../packages/protocol/src/remote";
+import { SERVER_AUTOSTART_SET } from "../../../packages/protocol/src/autostart";
 import type { NiwaUiToastRequest } from "../../../packages/core/niwa-ui";
 
 export interface RemoteAccessOps {
@@ -58,6 +60,32 @@ export async function closeRemoteAccess(ops: RemoteAccessOps): Promise<void> {
   } catch (err) {
     ops.toast({
       title: "別のPC・スマホからの接続を閉じられませんでした",
+      body: errorMessage(err),
+      tone: "destructive",
+      duration: TOAST_MS,
+    });
+  }
+}
+
+/** ログインしたときにサーバーを起動するよう登録する・外し、結果を知らせる */
+export async function setServerAutostart(ops: RemoteAccessOps, enabled: boolean): Promise<void> {
+  try {
+    await ops.call(SERVER_AUTOSTART_SET, { enabled });
+    ops.toast({
+      title: enabled
+        ? "ログインしたときにサーバーを起動するようにしました"
+        : "ログインしたときにサーバーを起動しないようにしました",
+      body: enabled
+        ? "このPCにログインすると、ウィンドウを開かなくても別のPC・niwaコマンドから繋げます"
+        : "",
+      tone: "success",
+      duration: TOAST_MS,
+    });
+  } catch (err) {
+    ops.toast({
+      title: enabled
+        ? "ログインしたときにサーバーを起動するようにできませんでした"
+        : "ログインしたときにサーバーを起動しないようにできませんでした",
       body: errorMessage(err),
       tone: "destructive",
       duration: TOAST_MS,

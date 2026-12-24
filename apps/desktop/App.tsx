@@ -42,7 +42,12 @@ import { WindowResizeEdges } from "./ui/window-resize-edges";
 import { guiFeatureHandlers } from "../../packages/core/gui-features";
 import { guiNiwaHandlers } from "../../packages/core/gui-niwa";
 import { decideGuiClose, GUI_CLOSE_DIALOG } from "./server/gui-close";
-import { closeRemoteAccess, openRemoteAccess, type RemoteAccessOps } from "./server/remote-access";
+import {
+  closeRemoteAccess,
+  openRemoteAccess,
+  type RemoteAccessOps,
+  setServerAutostart,
+} from "./server/remote-access";
 import { connectOrLaunchServer } from "./server/server-launch";
 import { stopOutdatedServer, tcpTarget } from "./server/server-client";
 import { SERVER_SHUTDOWN } from "../../packages/protocol/src/lifecycle";
@@ -488,6 +493,7 @@ function App(props: {
       },
       openRemoteAccess: () => void openRemoteAccess(remoteAccess),
       closeRemoteAccess: () => void closeRemoteAccess(remoteAccess),
+      setServerAutostart: (enabled) => void setServerAutostart(remoteAccess, enabled),
     },
     statusBar.ops,
     sidebar,

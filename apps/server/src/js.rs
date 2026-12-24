@@ -177,6 +177,28 @@ fn install_host<'js>(
             },
         )?,
     )?;
+    let variant = options["appVariant"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let v = variant.clone();
+    host.set(
+        "autostartShow",
+        Function::new(ctx.clone(), move |ctx: Ctx<'js>| {
+            crate::autostart::show(&v)
+                .map(|status| status.to_string())
+                .map_err(|e| Exception::throw_message(&ctx, &e))
+        })?,
+    )?;
+    let log_dir = options["stateDir"].as_str().map(std::path::PathBuf::from);
+    host.set(
+        "autostartSet",
+        Function::new(ctx.clone(), move |ctx: Ctx<'js>, enabled: bool| {
+            crate::autostart::set(&variant, log_dir.as_deref(), enabled)
+                .map(|status| status.to_string())
+                .map_err(|e| Exception::throw_message(&ctx, &e))
+        })?,
+    )?;
     config::install(ctx, &host, configs)?;
     let c = commands.clone();
     host.set(

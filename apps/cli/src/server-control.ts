@@ -1,10 +1,17 @@
-// `niwa server status` / `stop` / `kill`。サーバー（apps/server）自体を扱う。
+// `niwa server status` / `stop` / `kill` / `autostart`。サーバー（apps/server）自体を扱う。
 // `kill`は応答しないサーバーへの最終手段で、サーバーが状態ディレクトリへ書く`server-processes.json`
 // （apps/server/src/process_record.rs）を読み、サーバーと端末のシェルのプロセスを止める
 
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import type { AutostartStatus } from "../../../packages/protocol/src/autostart";
 import type { ServerStatus } from "../../../packages/protocol/src/lifecycle";
+
+/** `server autostart set`・`show`が出す行 */
+export function formatAutostartStatus(status: AutostartStatus): string[] {
+  if (!status.enabled) return ["disabled"];
+  return status.command === null ? ["enabled"] : ["enabled", `registered: ${status.command}`];
+}
 
 /** apps/server/src/process_record.rsの`FILE`と揃える */
 export const PROCESS_RECORD_FILE = "server-processes.json";

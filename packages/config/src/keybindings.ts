@@ -99,6 +99,8 @@ export const KEYBIND_ACTIONS = [
   "show-config",
   "open-remote-access",
   "close-remote-access",
+  "enable-server-autostart",
+  "disable-server-autostart",
   "quit-app",
 ] as const;
 

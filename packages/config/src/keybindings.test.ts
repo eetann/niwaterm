@@ -273,6 +273,9 @@ const UNASSIGNED_BINDING_ACTIONS = [
   // 頻繁に切り替える操作ではないため）
   "open-remote-access",
   "close-remote-access",
+  // ログイン時の自動起動の登録も、PCごとに一度決めれば変えない操作なので既定キーを持たない
+  "enable-server-autostart",
+  "disable-server-autostart",
   // quit-appも既定キーを持たない（全ウィンドウのプロセスがまとめて落ちる最も破壊的な操作で、
   // OSのCmd+Q・×ボタンで代替できるため。実行前にy/n確認ダイアログを挟む）
   "quit-app",

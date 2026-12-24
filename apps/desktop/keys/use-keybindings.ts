@@ -55,6 +55,7 @@ export interface KeybindingWindowOps {
   closeWindow(): void;
   openRemoteAccess(): void;
   closeRemoteAccess(): void;
+  setServerAutostart(enabled: boolean): void;
 }
 
 export function useKeybindings(
@@ -102,6 +103,7 @@ export function useKeybindings(
     closeWindow: window.closeWindow,
     openRemoteAccess: window.openRemoteAccess,
     closeRemoteAccess: window.closeRemoteAccess,
+    setServerAutostart: window.setServerAutostart,
     statusBar,
     sidebar,
     browserDefaultUrl: () => config.resolved().browser.defaultUrl,

@@ -36,6 +36,8 @@ export interface CommandTarget {
   openRemoteAccess(): void;
   /** tailnetでの待ち受けをやめる */
   closeRemoteAccess(): void;
+  /** ログインしたときにサーバーを起動するよう登録する・外す */
+  setServerAutostart(enabled: boolean): void;
   /** 新しいウィンドウを開く */
   newWindow(): void;
   /** フォーカス中のウィンドウを閉じる（メインウィンドウならアプリを終える） */
@@ -206,6 +208,9 @@ export function runTileCommand(command: TileCommand, target: CommandTarget): voi
       return;
     case "closeRemoteAccess":
       target.closeRemoteAccess();
+      return;
+    case "setServerAutostart":
+      target.setServerAutostart(command.enabled);
       return;
     // 検索して選ぶパレットからは誤爆しやすいので、OSの閉じるボタンと違い確かめる
     case "closeWindow":

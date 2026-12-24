@@ -6,10 +6,11 @@ use niwaterm_server::{
     server::{self, Options},
 };
 
-const USAGE: &str = "usage: niwaterm-server [--app-variant <name>] [--socket <path>] [--state-dir <dir>] [--config <niwaterm.config.ts>] [--bridge]
+const USAGE: &str = "usage: niwaterm-server [--app-variant <name>] [--socket <path>] [--state-dir <dir>] [--config <niwaterm.config.ts>] [--bridge] [--log <file>]
 
 --socketを省くと、アプリ名（--app-variant）の状態ディレクトリのserver.sockで待ち受け、
---state-dir・--configも省いたものはGUIと同じ既定の置き場所を使う";
+--state-dir・--configも省いたものはGUIと同じ既定の置き場所を使う。
+--logを渡すと、標準出力・標準エラーをそのファイルへ書く（ログインしたときに起動するとき）";
 
 /// `--app-variant`を渡されなかったときに名乗るアプリ名
 const DEFAULT_APP_VARIANT: &str = "niwaterm";
@@ -20,6 +21,7 @@ struct Args {
     state_dir: Option<PathBuf>,
     app_variant: String,
     bridge: bool,
+    log: Option<PathBuf>,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -29,6 +31,7 @@ fn parse_args() -> Result<Args, String> {
     let mut state_dir = None;
     let mut app_variant = None;
     let mut bridge = false;
+    let mut log = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--socket" => socket = args.next().map(PathBuf::from),
@@ -36,6 +39,7 @@ fn parse_args() -> Result<Args, String> {
             "--state-dir" => state_dir = args.next().map(PathBuf::from),
             "--app-variant" => app_variant = args.next(),
             "--bridge" => bridge = true,
+            "--log" => log = args.next().map(PathBuf::from),
             "--version" => {
                 println!("niwaterm-server {}", env!("CARGO_PKG_VERSION"));
                 std::process::exit(0);
@@ -70,7 +74,40 @@ fn parse_args() -> Result<Args, String> {
         state_dir,
         app_variant,
         bridge,
+        log,
     })
+}
+
+/// 標準出力・標準エラーを`path`へ向ける。ログインしたときに起動したサーバーには、出力を受け取る相手がいないため
+fn redirect_output(path: &std::path::Path) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let file = std::fs::File::create(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        for target in [libc::STDOUT_FILENO, libc::STDERR_FILENO] {
+            if unsafe { libc::dup2(file.as_raw_fd(), target) } < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::IntoRawHandle;
+        use windows_sys::Win32::System::Console::{
+            STD_ERROR_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle,
+        };
+        // Rustの標準出力は書くたびにGetStdHandleで引くので、差し替えればそのまま届く。ハンドルは終わるまで使う
+        let handle = file.into_raw_handle();
+        for target in [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+            if unsafe { SetStdHandle(target, handle) } == 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+        }
+    }
+    Ok(())
 }
 fn main() -> ExitCode {
     let args = match parse_args() {
@@ -80,6 +117,14 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if let Some(log) = &args.log
+        && let Err(e) = redirect_output(log)
+    {
+        eprintln!(
+            "[niwaterm-server] cannot write the log to {}: {e}",
+            log.display()
+        );
+    }
     let vt = match niwaterm_term::vt::build_info() {
         Ok(info) => info.id,
         Err(e) => {

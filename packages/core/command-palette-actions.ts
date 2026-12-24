@@ -538,6 +538,22 @@ export const COMMAND_PALETTE_ACTIONS: readonly CommandPaletteActionDef[] = [
     icon: "globe-lock",
     keywords: ["tailscale", "server remote close", "リモート"],
   },
+  {
+    action: "enable-server-autostart",
+    labelEn: "Start Server at Login",
+    label: "ログインしたときにサーバーを起動する",
+    category: "アプリ",
+    icon: "power",
+    keywords: ["autostart", "server autostart set", "自動起動", "スタートアップ"],
+  },
+  {
+    action: "disable-server-autostart",
+    labelEn: "Don't Start Server at Login",
+    label: "ログインしたときにサーバーを起動しない",
+    category: "アプリ",
+    icon: "power-off",
+    keywords: ["autostart", "server autostart clear", "自動起動", "スタートアップ"],
+  },
   // 「アプリ」カテゴリを末尾に置くのは、cmdkが先に並ぶカテゴリの項目を優先して選択状態にするため
   // （docs/known-issues/cmdk-earlier-group-wins-over-better-match.md）。全ウィンドウのプロセスが
   // まとめて落ちる操作なので、他のコマンドを検索したときに巻き込まれる側へ置く。
