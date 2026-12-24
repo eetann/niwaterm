@@ -7,13 +7,18 @@
 //!
 //! 書き込みを専用のスレッドへ任せるのは、サーバーが読むのに遅れてソケットの送り口が詰まっても、
 //! 呼び出したJSのスレッド（画面の描画と同じ）を止めないため。
+//!
+//! 別のPCのサーバー（tailnetの待ち受け）へはTCPで繋ぐ。相手が落ちているとTCPの接続は数十秒かかることがあるので、
+//! 繋ぐのも書き込みのスレッドで行い、繋がるまでに送ったものは溜めておく。
 
 use std::{
     collections::HashMap,
     io::Write,
+    net::{TcpStream, ToSocketAddrs},
     path::Path,
     sync::{Arc, Mutex, mpsc},
     thread,
+    time::Duration,
 };
 
 use niwaterm_protocol::{
@@ -90,9 +95,57 @@ impl Drop for Channel {
     }
 }
 
+/// TCPで繋ぐときに待つ上限。tailnetの向こうのPCが眠っていると応答が無いまま待たされる
+const TCP_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// `ServerConnection`の接続先を書いた文字列のうち、TCPを指すものの頭
+const TCP_PREFIX: &str = "tcp://";
+
+/// 繋ぐ先
+enum Target {
+    /// unix domain socketのパス
+    Socket(String),
+    /// `host:port`
+    Tcp(String),
+}
+
+impl Target {
+    fn parse(text: &str) -> Self {
+        match text.strip_prefix(TCP_PREFIX) {
+            Some(address) => Self::Tcp(address.to_owned()),
+            None => Self::Socket(text.to_owned()),
+        }
+    }
+}
+
+fn connect_tcp(address: &str) -> std::io::Result<Stream> {
+    let mut last = None;
+    for addr in address.to_socket_addrs()? {
+        match TcpStream::connect_timeout(&addr, TCP_CONNECT_TIMEOUT) {
+            Ok(stream) => return Ok(stream.into()),
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(last.unwrap_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("no address found for {address}"),
+        )
+    }))
+}
+
+/// 繋いだソケット。TCPでまだ繋いでいる途中ならNone。閉じた後に繋がったものは捨てる
+#[derive(Default)]
+struct Socket {
+    stream: Option<Stream>,
+    closed: bool,
+}
+
 /// 繋いだソケットと、書き込みのスレッドへの送り口
 struct Connection {
-    stream: Stream,
+    socket: Arc<Mutex<Socket>>,
+    /// 繋げなかった・切れた理由
+    error: Arc<Mutex<Option<String>>>,
     writer: mpsc::Sender<Vec<u8>>,
     /// 閉じたことを受け口へ伝える。Windowsでは自分の側を`shutdown`しても、相手が閉じるまで
     /// 読み取りのスレッドの`recv`が返らないため、読み取りのスレッドを待たずに伝える
@@ -100,27 +153,103 @@ struct Connection {
     routes: Routes,
 }
 
+fn lock_socket(socket: &Mutex<Socket>) -> std::sync::MutexGuard<'_, Socket> {
+    socket.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 impl Connection {
-    /// `path`のサーバーへ繋ぐ。制御チャネルのメッセージは返す受け口へ届き、切れたら受け口が閉じる
+    /// unix domain socketの`path`のサーバーへ繋ぐ。制御チャネルのメッセージは返す受け口へ届き、切れたら受け口が閉じる
     fn open(path: &Path) -> std::io::Result<(Self, UnboundedReceiver<Incoming>)> {
         let stream = Stream::connect(path)?;
-        let reader = stream.try_clone()?;
-        let mut sink = stream.try_clone()?;
+        Self::start(Some(stream), None)
+    }
+
+    /// `host:port`のサーバーへTCPで繋ぐ。すぐに返り、繋ぐのは書き込みのスレッドが行う。繋げなければ受け口が閉じ、
+    /// 理由を`error`に残す
+    fn open_tcp(address: String) -> std::io::Result<(Self, UnboundedReceiver<Incoming>)> {
+        Self::start(None, Some(address))
+    }
+
+    /// 読み書きのスレッドを立てる。`stream`が無ければ`address`へ書き込みのスレッドで繋いでから読み書きを始める
+    fn start(
+        stream: Option<Stream>,
+        address: Option<String>,
+    ) -> std::io::Result<(Self, UnboundedReceiver<Incoming>)> {
+        let socket = Arc::new(Mutex::new(Socket::default()));
+        let error = Arc::new(Mutex::new(None));
         let (control, control_rx) = unbounded_channel();
-        let control_tx = control.clone();
         let routes = Routes::default();
-        let reader_routes = routes.clone();
-        thread::Builder::new()
-            .name("niwaterm-server-read".into())
-            .spawn(move || {
-                read_loop(reader, &control_tx, &reader_routes);
-                let _ = control_tx.send(None);
-                lock(&reader_routes).clear();
-            })?;
         let (writer, queue) = mpsc::channel::<Vec<u8>>();
+        let spawn_reader = {
+            let control = control.clone();
+            let routes = routes.clone();
+            move |reader: Stream| {
+                let control = control.clone();
+                let routes = routes.clone();
+                thread::Builder::new()
+                    .name("niwaterm-server-read".into())
+                    .spawn(move || {
+                        read_loop(reader, &control, &routes);
+                        let _ = control.send(None);
+                        lock(&routes).clear();
+                    })
+                    .map(|_| ())
+            }
+        };
+        let sink = match stream {
+            Some(stream) => {
+                let reader = stream.try_clone()?;
+                let sink = stream.try_clone()?;
+                lock_socket(&socket).stream = Some(stream);
+                spawn_reader.clone()(reader)?;
+                Some(sink)
+            }
+            None => None,
+        };
+        let thread_socket = socket.clone();
+        let thread_error = error.clone();
+        let thread_control = control.clone();
         thread::Builder::new()
             .name("niwaterm-server-write".into())
             .spawn(move || {
+                let mut sink = match sink {
+                    Some(sink) => sink,
+                    None => {
+                        let address = address.unwrap_or_default();
+                        let fail = |message: String| {
+                            log::warn!("[server] {message}");
+                            *thread_error.lock().unwrap_or_else(|e| e.into_inner()) = Some(message);
+                            let _ = thread_control.send(None);
+                        };
+                        let stream = match connect_tcp(&address) {
+                            Ok(stream) => stream,
+                            Err(e) => return fail(format!("failed to connect to {address}: {e}")),
+                        };
+                        let clones = stream
+                            .try_clone()
+                            .and_then(|r| Ok((r, stream.try_clone()?)));
+                        let (reader, sink) = match clones {
+                            Ok(pair) => pair,
+                            Err(e) => {
+                                return fail(format!(
+                                    "failed to use the connection to {address}: {e}"
+                                ));
+                            }
+                        };
+                        {
+                            let mut guard = lock_socket(&thread_socket);
+                            if guard.closed {
+                                stream.shutdown();
+                                return;
+                            }
+                            guard.stream = Some(stream);
+                        }
+                        if let Err(e) = spawn_reader(reader) {
+                            return fail(format!("failed to start reading from {address}: {e}"));
+                        }
+                        sink
+                    }
+                };
                 for bytes in queue {
                     if let Err(e) = sink.write_all(&bytes) {
                         log::warn!("[server] failed to write: {e}");
@@ -132,7 +261,8 @@ impl Connection {
             })?;
         Ok((
             Self {
-                stream,
+                socket,
+                error,
                 writer,
                 control,
                 routes,
@@ -174,7 +304,12 @@ impl Connection {
     }
 
     fn close(&self) {
-        self.stream.shutdown();
+        let mut socket = lock_socket(&self.socket);
+        socket.closed = true;
+        if let Some(stream) = &socket.stream {
+            stream.shutdown();
+        }
+        drop(socket);
         let _ = self.control.send(None);
         // 開いているチャネルの受け口も、読み取りのスレッドを待たずに閉じる
         lock(&self.routes).clear();
@@ -223,10 +358,16 @@ pub struct ServerConnection {
 
 #[class]
 impl ServerConnection {
-    /// `socketPath`で待ち受けるサーバーへ繋ぐ。繋げなければ例外。
-    pub fn new(socket_path: String) -> Result<Self, String> {
-        let (conn, control) = Connection::open(Path::new(&socket_path))
-            .map_err(|e| format!("failed to connect to {socket_path}: {e}"))?;
+    /// `target`のサーバーへ繋ぐ。unix domain socketのパスなら、繋げなければ例外。
+    /// `tcp://host:port`ならすぐに返って裏で繋ぎ、繋げなければ`next`がnullで終わって`error`に理由が残る。
+    pub fn new(target: String) -> Result<Self, String> {
+        let opened = match Target::parse(&target) {
+            Target::Socket(path) => Connection::open(Path::new(&path))
+                .map_err(|e| format!("failed to connect to {path}: {e}")),
+            Target::Tcp(address) => Connection::open_tcp(address.clone())
+                .map_err(|e| format!("failed to connect to {address}: {e}")),
+        };
+        let (conn, control) = opened?;
         Ok(Self {
             conn,
             control: Some(control),
@@ -266,6 +407,15 @@ impl ServerConnection {
             .ok_or_else(|| format!("channel must be an integer from 1 to {}", u32::MAX))?;
         let (channel, incoming) = self.conn.open_channel(channel)?;
         TermSession::replica(channel, incoming, &options)
+    }
+
+    /// 繋げなかった理由。繋げている・まだ繋いでいる途中ならnull。
+    pub fn error(&self) -> Option<String> {
+        self.conn
+            .error
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// 接続を閉じる。待っている`next`はnullで終わる。
@@ -378,6 +528,48 @@ mod tests {
         conn.close();
         assert_eq!(incoming.blocking_recv(), None);
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn connects_over_tcp_and_sends_what_was_queued_while_connecting() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        // 繋がる前に送ったものも、繋がってから届く
+        let (conn, mut control) = Connection::open_tcp(address).unwrap();
+        conn.send(CONTROL_CHANNEL, br#"{"type":"hello"}"#).unwrap();
+        let mut server: Stream = listener.accept().unwrap().0.into();
+        let sent = frame::read(&mut server).unwrap().unwrap();
+        assert_eq!(sent.payload, br#"{"type":"hello"}"#);
+        server
+            .write_all(&frame::encode(CONTROL_CHANNEL, br#"{"type":"welcome"}"#))
+            .unwrap();
+        assert_eq!(
+            control.blocking_recv().flatten().as_deref(),
+            Some(r#"{"type":"welcome"}"#)
+        );
+        assert!(conn.error.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn a_failed_tcp_connection_ends_the_control_messages_with_the_reason() {
+        // 空いたポートを掴んで放し、誰も待ち受けていない番号にする
+        let address = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.local_addr().unwrap().to_string()
+        };
+        let (conn, mut control) = Connection::open_tcp(address.clone()).unwrap();
+        assert_eq!(control.blocking_recv(), Some(None));
+        let error = conn.error.lock().unwrap().clone().unwrap();
+        assert!(error.contains(&address), "{error}");
+    }
+
+    #[test]
+    fn parses_tcp_targets() {
+        assert!(matches!(Target::parse("tcp://my-pc:47321"), Target::Tcp(a) if a == "my-pc:47321"));
+        assert!(matches!(
+            Target::parse("/tmp/server.sock"),
+            Target::Socket(_)
+        ));
     }
 
     #[test]

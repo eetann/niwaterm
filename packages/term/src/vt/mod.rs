@@ -121,8 +121,9 @@ pub enum Direction {
 pub struct BuildInfo {
     /// libghostty-vt自身の版（例: "0.1.0-dev"）。ghosttyのリリースタグとは別の番号
     pub version: String,
-    /// 読み込んだlibghostty-vtを見分ける値（`<version>+<ファイルの中身のハッシュ>`）。サーバーと端末の複製を持つ
-    /// クライアントはこれを突き合わせる（スナップショットの形式に互換の保証が無いため。ADR 0012）
+    /// libghostty-vtを見分ける値（`<version>+<ビルドに使ったghosttyのタグ>`）。サーバーと端末の複製を持つ
+    /// クライアントはこれを突き合わせる（スナップショットの形式に互換の保証が無いため。ADR 0012）。
+    /// 同じソースからのビルドならOSが違っても一致させたいので、ライブラリのファイルの中身では見分けない
     pub id: String,
     /// ReleaseFastでビルドされているか。Debugビルドはスクロール1行あたり約700µsかかり、
     /// PTYの読み取りごと止まる（docs/known-issues/libghostty-vt-debug-build-makes-scrolling-slow.md）
@@ -170,7 +171,7 @@ pub fn build_info() -> Result<BuildInfo, String> {
     }
     let version = String::from_utf8_lossy(&unsafe { version.to_vec() }).into_owned();
     Ok(BuildInfo {
-        id: format!("{version}+{}", ffi::fingerprint().unwrap_or("unknown")),
+        id: format!("{version}+{}", env!("NIWATERM_GHOSTTY_REF")),
         version,
         release_fast: optimize == ffi::OPTIMIZE_RELEASE_FAST,
     })

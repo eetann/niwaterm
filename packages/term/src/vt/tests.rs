@@ -51,11 +51,11 @@ fn vendor_library_is_release_fast() {
 }
 
 #[test]
-fn build_id_carries_the_version_and_the_library_hash() {
+fn build_id_carries_the_version_and_the_ghostty_tag() {
     let info = build_info().unwrap();
-    let (version, hash) = info.id.split_once('+').unwrap();
+    let (version, tag) = info.id.split_once('+').unwrap();
     assert_eq!(version, info.version);
-    assert_eq!(hash.len(), 16, "{}", info.id);
+    assert!(tag.starts_with('v'), "{}", info.id);
 }
 
 #[test]

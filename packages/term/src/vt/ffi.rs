@@ -689,31 +689,8 @@ fn load() -> Result<Api, String> {
                 "{LIB_NAME} not found. Build libghostty-vt with `mise run build:vendor:win` or `build:vendor:mac`"
             )
         })?;
-    let _ = FINGERPRINT.set(fingerprint_of(&path));
     let lib = Library::open(&path)?;
     Api::load(&lib)
-}
-
-/// 読み込んだlibghostty-vtのファイルの中身のハッシュ（FNV-1a、16進16桁）。読めなければ"unknown"
-static FINGERPRINT: OnceLock<String> = OnceLock::new();
-
-fn fingerprint_of(path: &Path) -> String {
-    let Ok(bytes) = std::fs::read(path) else {
-        return "unknown".into();
-    };
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in bytes {
-        hash ^= u64::from(b);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
-    format!("{hash:016x}")
-}
-
-/// 読み込んだlibghostty-vtを見分ける値。libghostty-vtの版の文字列はghosttyのタグやコミットが違っても
-/// 同じになるので、スナップショットの互換を確かめるにはファイルの中身で見分ける
-pub fn fingerprint() -> Option<&'static str> {
-    api().ok()?;
-    FINGERPRINT.get().map(String::as_str)
 }
 
 /// libghostty-vtの関数表。初回の呼び出しで読み込み、以降は同じものを返す
