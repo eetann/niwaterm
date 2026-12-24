@@ -10,14 +10,16 @@ export const SERVER_REMOTE_CLOSE = "server.remote.close";
 export const SERVER_REMOTE_SHOW = "server.remote.show";
 
 export interface RemoteOpenParams {
-  /** 待ち受けるポート。省くと覚えている番号か、アプリ名ごとの既定の番号（塞がっていれば空き番号） */
+  /** 待ち受けるポート。省くと前に開いた番号か、アプリ名ごとの既定の番号（塞がっていれば空き番号） */
   port?: number;
 }
 
 export interface RemoteStatus {
   /** 開いている（開けずに開き直しを試し続けている間も含む） */
   open: boolean;
-  /** 開いているときに使うポート。閉じていればnull */
+  /**
+   * 開いているときに使うポート。閉じているときは次に開くときに使う番号（前に開いた番号）で、一度も開いていなければnull
+   */
   port: number | null;
   /** このアプリ名の既定のポート */
   defaultPort: number;

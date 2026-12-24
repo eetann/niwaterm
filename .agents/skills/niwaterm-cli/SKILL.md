@@ -59,7 +59,7 @@ niwatermアプリ（ターミナル・マルチプレクサ・ワークスペー
 - `shell-profile list` — 利用可能なシェルプロファイルの一覧（`tab new --shell`・`tab restart --shell`・レイアウトプリセットの`shellProfile`に指定するidをここで確認する）
 - `font-size increase|decrease|reset` — フォントサイズの拡大・縮小・リセット（configファイルは変更しない実行時ズーム）
 - `server status|stop|kill` — タブのプロセスを持つサーバーの様子を見る（`status`、動いていなければ終了コード1）・状態を保存して止める（`stop`、GUIも閉じる）・応答しないサーバーを強制終了する（`kill`、状態は保存しない）。**wipの動作確認で止めるときは`niwa-dev`で叩く**（`niwa`はdailyを止める）
-- `server remote open|close|show` — ホストPCのTailscaleのアドレスで待ち受け、同じTailscaleアカウントのデバイスから繋げるようにする（`open`、`--port`で番号指定）・やめる（`close`）・様子を見る（`show`）。開いた状態は状態ディレクトリの`remote.json`に残り、起動し直しても開いたまま。別のPCからは`NIWATERM_SERVER_ADDRESS=<ホスト>:<ポート>`で繋ぐ。詳細は`niwa docs show remote-access`
+- `server remote open|close|show` — ホストPCのTailscaleのアドレスで待ち受け、同じTailscaleアカウントのデバイスから繋げるようにする（`open`、`--port`で番号指定）・やめる（`close`）・様子を見る（`show`）。開いた状態と番号は状態ディレクトリの`remote.json`に残り、起動し直しても開いたまま。閉じても番号は覚え、開き直すと同じ番号を使う。別のPCからは`NIWATERM_SERVER_ADDRESS=<ホスト>:<ポート>`で繋ぐ。詳細は`niwa docs show remote-access`
 - `notify --title <title> [--body] [--subtitle] [--silent] [--tab]` — OSのデスクトップ通知を出す（タスク完了等をユーザーへ知らせる用途。macOSではクリックで通知元タブへ遷移する）
 - `complete <bash|zsh|fish|powershell>` — シェルの補完スクリプトを出力する。コマンド名・オプション名に加えてtabId・レイアウトプリセット名などの値も補完される。設置手順は`niwa docs show shell-integration`の「シェル補完」節
 

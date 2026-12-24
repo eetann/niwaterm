@@ -49,14 +49,23 @@ pub fn default_port(app_variant: &str) -> u16 {
     }
 }
 
-/// 覚えているポート。開いていなければNone
-fn load(dir: &Path) -> Option<u16> {
+/// 覚えているポートと、開いているか。`open`の無い書き方は開いているものとして読む
+fn load(dir: &Path) -> Option<(u16, bool)> {
     let text = state_file::read(dir, STATE_FILE).ok()??;
     let v: Value = serde_json::from_str(&text).ok()?;
-    v["port"]
+    let port = v["port"]
         .as_u64()
         .and_then(|p| u16::try_from(p).ok())
-        .filter(|p| *p != 0)
+        .filter(|p| *p != 0)?;
+    Some((port, v["open"].as_bool().unwrap_or(true)))
+}
+
+/// 覚えているポートと、開いているかを書く
+fn save(dir: &Path, port: u16, open: bool) {
+    let text = json!({ "port": port, "open": open }).to_string();
+    if let Err(e) = state_file::write(dir, STATE_FILE, &text) {
+        eprintln!("[niwaterm-server] remote: {e}");
+    }
 }
 
 /// 開いたアドレスとポート、確かめに使うホストの持ち主
@@ -244,6 +253,9 @@ pub struct Remote {
     accept: Accept,
     /// 開いているときに使うポート。閉じていればNone
     port: Option<u16>,
+    /// 前に開いたポート。閉じても忘れず、次に開くときに使う。接続先として番号を覚えたクライアントが
+    /// 開き直した後も同じアドレスで繋げるようにするため
+    remembered: Option<u16>,
     listening: Option<Listening>,
     /// 最後に開けなかった理由
     error: Option<String>,
@@ -262,8 +274,10 @@ impl Remote {
         info: ServerInfo,
         accept: Accept,
     ) -> Self {
+        let saved = state_dir.as_deref().and_then(load);
         Self {
-            port: state_dir.as_deref().and_then(load),
+            port: saved.filter(|(_, open)| *open).map(|(port, _)| port),
+            remembered: saved.map(|(port, _)| port),
             state_dir,
             default_port: default_port(app_variant),
             info,
@@ -294,19 +308,20 @@ impl Remote {
         }
     }
 
-    /// `server.remote.open`。`port`を指定されたらその番号で、無ければ覚えている番号か既定の番号で開く。
+    /// `server.remote.open`。`port`を指定されたらその番号で、無ければ前に開いた番号か既定の番号で開く。
     /// すぐ答えられれば答え（[`answer`]の形）を返し、試す必要があれば`id`を待たせて試す頼みを返す
     pub fn open(&mut self, id: u64, port: Option<u16>) -> Result<Value, Attempt> {
         if self.listening.is_some() && port.is_none_or(|p| Some(p) == self.port) {
             return Ok(self.answer(None));
         }
         self.waiting.push(id);
-        let fallback = port.is_none() && self.port.is_none();
-        let port = port.or(self.port).unwrap_or(self.default_port);
+        let remembered = self.port.or(self.remembered);
+        let fallback = port.is_none() && remembered.is_none();
+        let port = port.or(remembered).unwrap_or(self.default_port);
         Err(self.start(port, fallback))
     }
 
-    /// `server.remote.close`。閉じて、覚えていたポートも忘れる。tailnetから繋いでいる接続は呼び出し側が切る。
+    /// `server.remote.close`。閉じる。ポートは次に開くときのために覚えておく。tailnetから繋いでいる接続は呼び出し側が切る。
     /// 答えと、開くのを待っていた呼び出しへの答え`(id, 答え)`を返す
     pub fn close(&mut self) -> (Value, Vec<(u64, Value)>) {
         // 試している最中の結果は捨てる
@@ -316,10 +331,8 @@ impl Remote {
         self.listening = None;
         self.port = None;
         self.error = None;
-        if let Some(dir) = &self.state_dir
-            && let Ok(path) = state_file::path_of(dir, STATE_FILE)
-        {
-            let _ = std::fs::remove_file(path);
+        if let (Some(dir), Some(port)) = (&self.state_dir, self.remembered) {
+            save(dir, port, false);
         }
         let cancelled = self.answer(Some("closed before it opened".into()));
         let waiting = self
@@ -347,12 +360,10 @@ impl Remote {
                 let port = opened.port;
                 self.listening = Some(serve(opened, &self.info, &self.accept));
                 self.port = Some(port);
+                self.remembered = Some(port);
                 self.error = None;
-                if let Some(dir) = &self.state_dir
-                    && let Err(e) =
-                        state_file::write(dir, STATE_FILE, &json!({ "port": port }).to_string())
-                {
-                    eprintln!("[niwaterm-server] remote: {e}");
+                if let Some(dir) = &self.state_dir {
+                    save(dir, port, true);
                 }
                 self.answer(None)
             }
@@ -399,7 +410,7 @@ impl Remote {
             "error": error,
             "status": {
                 "open": self.port.is_some(),
-                "port": self.port,
+                "port": self.port.or(self.remembered),
                 "defaultPort": self.default_port,
                 "listening": listening,
                 "opening": self.opening,

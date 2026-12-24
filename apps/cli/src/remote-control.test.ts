@@ -11,8 +11,11 @@ const closed = {
 };
 
 describe("formatRemoteStatus", () => {
-  test("閉じているときは既定のポートだけ出す", () => {
+  test("閉じているときは、次に開く番号（一度も開いていなければ既定の番号）を出す", () => {
     expect(formatRemoteStatus(closed)).toEqual(["closed (default port 47321)"]);
+    expect(formatRemoteStatus({ ...closed, port: 50000 })).toEqual([
+      "closed (opens again on port 50000)",
+    ]);
   });
 
   test("開いているときは待ち受けているアドレスを並べる", () => {

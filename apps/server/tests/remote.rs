@@ -83,6 +83,15 @@ fn connect(port: u16) -> Client {
     Client::from_stream(TcpStream::connect(("127.0.0.1", port)).unwrap().into())
 }
 
+/// 閉じて、待ち受けていた番号が離れるまで待つ
+fn close(client: &mut Client, port: u16) {
+    result(call(client, "server.remote.close", Value::Null));
+    wait_until(
+        || TcpStream::connect(("127.0.0.1", port)).is_err(),
+        "still listening after close",
+    );
+}
+
 fn wait_until(mut f: impl FnMut() -> bool, what: &str) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while !f() {
@@ -131,7 +140,40 @@ fn lets_in_only_devices_of_the_host_owner() {
         || TcpStream::connect(("127.0.0.1", port)).is_err(),
         "still listening after close",
     );
-    assert!(!dir.0.join("state").join("remote.json").exists());
+}
+
+#[test]
+fn reopens_on_the_same_port_after_closing_and_stays_closed_over_a_restart() {
+    let dir = TempDir::new("remote-close");
+    let path = fake_tailscale(&dir, HOST_USER);
+    let server = start(&dir, &path);
+    let mut local = Client::attach(&server.socket);
+    // 既定の番号はほかのテストと取り合うので、空いている番号を指して開く
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let status = result(call(
+        &mut local,
+        "server.remote.open",
+        json!({ "port": port }),
+    ));
+    assert_eq!(status["port"], port);
+    close(&mut local, port);
+    // 閉じても番号は覚えていて、開き直すと同じ番号で開く（接続先として番号を覚えたクライアントのため）
+    assert_eq!(open(&mut local), port);
+    close(&mut local, port);
+    drop(local);
+    drop(server);
+
+    // 閉じたまま起動し直したら開かない
+    let server = start(&dir, &path);
+    let mut local = Client::attach(&server.socket);
+    thread::sleep(Duration::from_millis(300));
+    let status = result(call(&mut local, "server.remote.show", Value::Null));
+    assert_eq!(status["open"], false);
+    assert_eq!(open(&mut local), port);
 }
 
 #[test]

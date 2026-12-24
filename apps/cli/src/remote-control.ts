@@ -5,7 +5,9 @@ import type { RemoteStatus } from "../../../packages/protocol/src/remote";
 /** `server remote show`・`open`が出す行 */
 export function formatRemoteStatus(status: RemoteStatus): string[] {
   if (!status.open) {
-    return [`closed (default port ${status.defaultPort})`];
+    return status.port === null
+      ? [`closed (default port ${status.defaultPort})`]
+      : [`closed (opens again on port ${status.port})`];
   }
   const lines = [
     status.listening.length > 0
