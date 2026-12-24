@@ -205,7 +205,9 @@ export function StatusBar(props: {
           <Each of={SECTIONS}>
             {(section) => (
               <View class="flex-row items-center gap-3">
-                <Each of={state.config().sections[section()]} key={(item) => item.id}>
+                {/* keyは付けない。idで表示を使い回すと、設定を読み直して中身（runの有無・ビルトインかどうか等）が
+                    変わっても、同じidの部品は前の設定のまま残る */}
+                <Each of={state.config().sections[section()]}>
                   {(item) => (
                     <StatusBarItem
                       state={state}
