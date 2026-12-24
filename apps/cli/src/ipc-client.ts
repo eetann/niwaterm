@@ -944,6 +944,7 @@ export function newTab(
   shellProfileId?: string,
   cwd?: string,
   customViewId?: string,
+  name?: string,
 ): Promise<NewTabResult> {
   const body: {
     tileId: TileId;
@@ -952,12 +953,14 @@ export function newTab(
     customViewId?: string;
     shellProfileId?: string;
     cwd?: string;
+    name?: string;
   } = { tileId };
   if (url !== undefined) body.url = url;
   if (customView !== undefined) body.customView = customView;
   if (customViewId !== undefined) body.customViewId = customViewId;
   if (shellProfileId !== undefined) body.shellProfileId = shellProfileId;
   if (cwd !== undefined) body.cwd = toAppAccessiblePath(endpoint, cwd);
+  if (name !== undefined) body.name = name;
   return postJson(endpoint, "/new-tab", body);
 }
 

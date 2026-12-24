@@ -659,6 +659,45 @@ describe("POST /new-tab", () => {
     expect(mgr.hasTab(body.tabId)).toBe(false);
   });
 
+  test("nameを指定すると作成したタブにその名前を付ける（ターミナル・ブラウザとも）", async () => {
+    const { mgr } = createTestWorkspaceManager();
+    const tileId = (mgr.snapshot().workspace.board!.layout as TileLeaf).id;
+    serve(mgr);
+
+    const terminal = await request("/new-tab", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ tileId, name: "server" }),
+    });
+    const browser = await request("/new-tab", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ tileId, url: "https://example.com", name: "rrmap" }),
+    });
+
+    const terminalTabId = ((await terminal.json()) as { tabId: string }).tabId;
+    const browserTabId = ((await browser.json()) as { tabId: string }).tabId;
+    expect(mgr.listWorkspaces()[0]?.boards[0]?.tabNames).toEqual({
+      [terminalTabId]: "server",
+      [browserTabId]: "rrmap",
+    });
+  });
+
+  test("空白だけのnameは400を返し、タブを作らない", async () => {
+    const { mgr } = createTestWorkspaceManager();
+    const layout = mgr.snapshot().workspace.board!.layout as TileLeaf;
+    serve(mgr);
+
+    const res = await request("/new-tab", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ tileId: layout.id, name: "  " }),
+    });
+
+    expect(res.status).toBe(400);
+    expect((mgr.snapshot().workspace.board!.layout as TileLeaf).tabIds).toEqual(layout.tabIds);
+  });
+
   test("空文字列のurlは400を返す", async () => {
     const { mgr } = createTestWorkspaceManager();
     const tileId = (mgr.snapshot().workspace.board!.layout as TileLeaf).id;

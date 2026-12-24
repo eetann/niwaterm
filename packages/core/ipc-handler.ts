@@ -141,6 +141,8 @@ interface NewTabRequestBody extends TileIdRequestBody {
   customViewId?: string;
   shellProfileId?: string;
   cwd?: string;
+  /** 作成したタブに付ける名前。ターミナル・ブラウザどちらのタブにも付けられる */
+  name?: string;
 }
 
 /**
@@ -160,6 +162,7 @@ function parseNewTabBody(body: unknown): NewTabRequestBody | null {
     customViewId?: unknown;
     shellProfileId?: unknown;
     cwd?: unknown;
+    name?: unknown;
   };
   const hasUrl = b.url !== undefined;
   const hasCustomView = b.customView !== undefined;
@@ -170,6 +173,10 @@ function parseNewTabBody(body: unknown): NewTabRequestBody | null {
   if (hasCwd && (hasUrl || hasCustomView)) return null;
 
   const result: NewTabRequestBody = { ...tileIdBody };
+  if (b.name !== undefined) {
+    if (typeof b.name !== "string" || b.name.trim() === "") return null;
+    result.name = b.name;
+  }
   if (hasCwd) {
     if (typeof b.cwd !== "string" || b.cwd.length === 0) return null;
     result.cwd = b.cwd;
@@ -1438,11 +1445,12 @@ export function createIpcHandler(deps: IpcHandlerDeps): IpcHandler {
         {
           ok: false,
           error:
-            "expected { tileId: string, url?: string, customView?: boolean, customViewId?: string, shellProfileId?: string, cwd?: string } (url, customView, shellProfileId are mutually exclusive; customViewId requires customView; cwd is only valid for terminal tabs)",
+            "expected { tileId: string, url?: string, customView?: boolean, customViewId?: string, shellProfileId?: string, cwd?: string, name?: string } (url, customView, shellProfileId are mutually exclusive; customViewId requires customView; cwd is only valid for terminal tabs; name must not be blank)",
         },
         400,
       );
     }
+    let tabId: string | null;
     if (parsed.customView) {
       const customViews = await getCustomViews();
       const customView =
@@ -1452,19 +1460,16 @@ export function createIpcHandler(deps: IpcHandlerDeps): IpcHandler {
       if (!customView) {
         return c.json({ ok: false, error: customViewNotFoundError(parsed.customViewId) }, 400);
       }
-      const tabId = workspaceManager.newBrowserTab(parsed.tileId, customView.url);
-      if (!tabId) return c.json({ ok: false, error: `tile not found: ${parsed.tileId}` }, 404);
-      return c.json({ ok: true, tabId });
+      tabId = workspaceManager.newBrowserTab(parsed.tileId, customView.url);
+    } else if (parsed.url) {
+      tabId = workspaceManager.newBrowserTab(parsed.tileId, parsed.url);
+    } else {
+      const resolved = resolveShellProfileCommand(getShellProfiles(), parsed.shellProfileId);
+      if (!resolved.ok) return c.json({ ok: false, error: resolved.error }, 400);
+      tabId = workspaceManager.newTab(parsed.tileId, resolved.command, parsed.cwd);
     }
-    if (parsed.url) {
-      const tabId = workspaceManager.newBrowserTab(parsed.tileId, parsed.url);
-      if (!tabId) return c.json({ ok: false, error: `tile not found: ${parsed.tileId}` }, 404);
-      return c.json({ ok: true, tabId });
-    }
-    const resolved = resolveShellProfileCommand(getShellProfiles(), parsed.shellProfileId);
-    if (!resolved.ok) return c.json({ ok: false, error: resolved.error }, 400);
-    const tabId = workspaceManager.newTab(parsed.tileId, resolved.command, parsed.cwd);
     if (!tabId) return c.json({ ok: false, error: `tile not found: ${parsed.tileId}` }, 404);
+    if (parsed.name !== undefined) workspaceManager.setTabName(tabId, parsed.name);
     return c.json({ ok: true, tabId });
   });
 

@@ -31,7 +31,7 @@ niwatermはターミナル・マルチプレクサ・ワークスペースを1�
 ```sh
 niwa list --json                         # 全体の状態（id・cwd・タブ変数）
 niwa tile split                          # 自分のタイルを分割する。新しいtileとtabのidが出る
-niwa tab new                             # 自分のタイルに新しいタブを作る。tabのidが出る
+niwa tab new                             # 自分のタイルに新しいタブを作る。tabのidが出る（--nameで名前を付ける）
 niwa tab send-keys --tab tab-3 'bun run dev' Enter  # 別のタブでコマンドを動かす
 niwa tab capture --tab tab-3             # そのタブの画面に今出ている内容をテキストで取る
 niwa tab capture --tab tab-3 --lines 200 # スクロールバックへ遡り、最新の出力から200行取る（全部なら--scrollback）

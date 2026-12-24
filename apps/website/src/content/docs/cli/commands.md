@@ -70,6 +70,17 @@ niwa board switch --board "$board"
 
 名前を付けていないタイル・タブの`name`は空になる。Boardの`name`は、名前を付けていなければ自動で付いた名前になる。ポップアップから実行したときは、タイルに属していないので`tile.id`・`tile.name`が空になる。`--json`を付けると、同じ内容をJSONで出力する。
 
+## タブを作る（`tab new`）
+
+`niwa tab new`で、タイルに新しいタブを作る。作ったタブのidが出力される。`--url`を付けるとブラウザタブ、`--shell`を付けると指定したシェルプロファイルのターミナルタブになる。
+
+`--name`を付けると、作ったタブに名前が付く。ターミナルタブにもブラウザタブにも付けられる。
+
+```sh
+niwa tab new --name server
+niwa tab new --url http://localhost:3000 --name preview
+```
+
 ## メインウィンドウと一時ウィンドウ
 
 ウィンドウは2種類ある。
