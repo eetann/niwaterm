@@ -110,6 +110,10 @@ export interface AppConfig {
   ): SidebarToolbarHandle;
   /** サーバーから回ってくる、部品の評価した値（`gui.component.values`）の受け口 */
   serverHandlers: Record<string, (params: unknown) => Promise<unknown>>;
+  /** 設定ファイル（niwaterm.config.ts）の絶対パス */
+  configFile: string;
+  /** 最後に読めたときに読んだファイル（設定ファイルとimportしたもの）。読み直すたびに変わる */
+  configFiles: () => readonly string[];
 }
 
 export function createAppConfig(options: AppConfigOptions): AppConfig {
@@ -245,6 +249,7 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
     return next;
   }
 
+  const configFiles = signal<readonly string[]>([]);
   let loadError: string | null = null;
   let loaded = false;
   /** 設定ファイルを一度でも適用できたか。読めなかった知らせの文面（前の設定のままか、既定値か）を分ける */
@@ -308,9 +313,10 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
         entry: configFile,
         packageEntry: options.packageEntry,
         host: vmHost,
-        onLoad: (config) => {
+        onLoad: (config, files) => {
           try {
             apply(config);
+            configFiles.set([...files]);
           } catch (err) {
             // 設定の中身ではなく解決の処理自体の不具合。前に読めた設定のままにする
             console.error(`[config] 設定を適用できませんでした: ${String(err)}`);
@@ -348,6 +354,8 @@ export function createAppConfig(options: AppConfigOptions): AppConfig {
         resolved: () => resolvedSidebarToolbarConfigOf(definition),
       };
     },
+    configFile,
+    configFiles,
     serverHandlers: {
       [GUI_COMPONENT_VALUES]: async (params) => {
         const received = componentValuesOf(params);

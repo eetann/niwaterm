@@ -93,6 +93,13 @@ interface NiwaServerHost {
   dirExists(path: string): boolean;
   /** ファイルがあるか */
   fileExists(path: string): boolean;
+  /**
+   * 接続`conn`が送ってきた手元の設定ファイル（`files`は相対パス→中身のJSON）を一時ディレクトリへ書き直し、
+   * `entry`の絶対パスを返す。ディレクトリの外を指すパスがあれば投げる
+   */
+  writeGuestConfig(conn: number, entry: string, files: string): string;
+  /** 接続`conn`の設定のディレクトリを消す */
+  removeGuestConfig(conn: number): void;
   /** 一時ファイルを置くディレクトリ（`popup open --capture-stdout`の受け渡し） */
   tempDir(): string;
   /** `path`の中身を読んで消す。無ければnull */

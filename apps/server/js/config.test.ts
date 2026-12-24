@@ -113,11 +113,11 @@ describe("loadServerConfig", () => {
         return { stop() {}, reload() {} };
       },
     );
-    options?.onLoad({ shell: "zsh" });
+    options?.onLoad({ shell: "zsh" }, ["/c.ts"]);
     expect(config.status()).toEqual({ entry: "/c.ts", loaded: true, error: null });
     options?.onError("SyntaxError");
     expect(config.status()).toEqual({ entry: "/c.ts", loaded: true, error: "SyntaxError" });
-    options?.onLoad(null);
+    options?.onLoad(null, []);
     expect(config.status()).toEqual({ entry: "/c.ts", loaded: false, error: null });
   });
 

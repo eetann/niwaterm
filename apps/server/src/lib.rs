@@ -8,6 +8,7 @@ pub mod autostart;
 pub mod bridge;
 pub mod config;
 pub mod conn;
+pub mod guest_config;
 pub mod handshake;
 pub mod js;
 pub mod process;

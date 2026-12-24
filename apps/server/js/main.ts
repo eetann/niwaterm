@@ -40,6 +40,9 @@ import {
 import { createArbiter, RESIZE_METHOD } from "./arbiter";
 import { loadServerConfig, openConfigVm } from "./config";
 import { createGuiClients } from "./gui";
+import { createGuestConfigs, routeConfigHandlers } from "./guest-config";
+import { CONFIG_GUEST_LOAD, guestConfigPayloadOf } from "../../../packages/core/guest-config";
+import { createServerConfig as createConfigFunctions } from "../../../packages/core/config-remote";
 import { createServerIpc } from "./ipc";
 import { localOnly } from "./local-only";
 import { createServerModel } from "./model";
@@ -186,6 +189,48 @@ const config = loadServerConfig(
   watchUserConfig,
 );
 
+// 接続先を見ているGUIが送ってきた手元の設定を、その接続専用の設定VMで動かす（guest-config.ts）
+const guests = createGuestConfigs({
+  write: (conn, payload) =>
+    __host.writeGuestConfig(conn, payload.entry, JSON.stringify(payload.files)),
+  remove: (conn) => __host.removeGuestConfig(conn),
+  createNiwa: (conn, entry, reload) => {
+    const call = (method: string, params: unknown) => rpc.call(conn, method, params);
+    return createServerNiwa({
+      platform: options.platform,
+      configEntry: entry,
+      manager: model.manager,
+      runShell,
+      gui: remoteGuiNiwa(call, (message) => __host.log("error", `[guest config] ${message}`)),
+      fileExists: (path) => __host.fileExists(path),
+      reload,
+      log: __host.log,
+    });
+  },
+  createFunctions: (conn, guestNiwa) =>
+    createConfigFunctions({
+      resolved: () => guestNiwa.resolved(),
+      gui: (method, params) => rpc.call(conn, method, params),
+      log: (message) => __host.log("error", `[guest config] ${message}`),
+    }),
+  load: (entry, guestNiwa, onLoad) =>
+    loadServerConfig(
+      __host,
+      {
+        entry,
+        packageEntry: options.packageEntry,
+        log: __host.log,
+        niwa: guestNiwa.vmHost,
+        onLoad(loaded) {
+          // ゲストの設定はこのサーバーのモデルの設定（シェル・レイアウトなど）には使わない
+          guestNiwa.apply(loaded as NiwatermConfig | null);
+          onLoad();
+        },
+      },
+      watchUserConfig,
+    ),
+});
+
 // Windowsで見つけたPowerShell・WSLのディストロを、設定のshell.profilesと合わせて並べる
 const shellsDetected: Promise<void> =
   options.platform === "win32"
@@ -253,7 +298,12 @@ const handlers: Record<string, Handler> = {
   ...gui.handlers,
   ...ipc.handlers,
   ...guiNiwa.handlers,
-  ...serverConfig.handlers,
+  ...routeConfigHandlers(serverConfig.handlers, guests),
+  [CONFIG_GUEST_LOAD]: (params, { conn }) => {
+    const payload = guestConfigPayloadOf(params);
+    if (payload === null) throw new Error("expected { entry, files } inside the config directory");
+    return guests.load(conn, payload);
+  },
   "gui.register": (params, ctx) => {
     const result = gui.handlers["gui.register"]!(params, ctx);
     flushNotices();
@@ -364,6 +414,7 @@ globalThis.__niwaServer = {
     arbiter.disconnected(conn);
     subscribers.delete(conn);
     gui.disconnected(conn);
+    guests.drop(conn);
     rpc.disconnected(conn);
   },
   timer: timers.fire,

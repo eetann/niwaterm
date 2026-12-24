@@ -18,8 +18,8 @@ export interface UserConfigOptions {
   /** `paths`のどれかが変わる・消える・現れるのを見張る */
   watch(paths: string[]): ConfigWatcher;
   host: ConfigVmHost;
-  /** 読めたとき。設定ファイルが無ければnull */
-  onLoad(config: unknown): void;
+  /** 読めたとき。設定ファイルが無ければnull。`files`は読んだファイル（設定ファイルとimportしたもの） */
+  onLoad(config: unknown, files: readonly string[]): void;
   /** 読めなかったとき。直前に読めた設定はそのまま使い続けてよい */
   onError(message: string): void;
 }
@@ -56,7 +56,7 @@ export function watchUserConfig(options: UserConfigOptions): UserConfigWatch {
       options.onError(result.error);
     } else {
       files = result.files;
-      options.onLoad(result.config);
+      options.onLoad(result.config, files);
     }
     watcher?.close();
     // 設定ファイル自体はいつも見張る。まだ無い・消えたファイルが作られたときに読むため

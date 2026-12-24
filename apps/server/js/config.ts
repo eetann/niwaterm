@@ -110,6 +110,8 @@ export interface ServerConfig {
   settled: Promise<void>;
   /** 変化を待たずに今すぐ読み直す（設定ファイルが無ければ何もしない） */
   reload(): void;
+  /** 見張りをやめ、設定VMを捨てる */
+  stop(): void;
 }
 
 /** 設定ファイルを読み、変わるたびに読み直す */
@@ -123,6 +125,7 @@ export function loadServerConfig(
     status: () => ({ ...status }),
     settled: Promise.resolve(),
     reload: () => {},
+    stop: () => {},
   };
   const { entry, packageEntry } = options;
   if (entry === null) return idle;
@@ -160,5 +163,10 @@ export function loadServerConfig(
       settle();
     },
   });
-  return { status: () => ({ ...status }), settled, reload: watching.reload };
+  return {
+    status: () => ({ ...status }),
+    settled,
+    reload: watching.reload,
+    stop: watching.stop,
+  };
 }

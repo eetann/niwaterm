@@ -55,6 +55,8 @@ import { CONFIG_METHODS } from "../../packages/core/config-remote";
 import { HOSTS_FILE } from "../../packages/core/remote-hosts";
 import { createHostsState, type HostsState, LOCAL_HOST_ID } from "./server/hosts-state";
 import { HostOverlay } from "./ui/host-overlay";
+import { createGuestSync } from "./server/guest-sync";
+import { buildGuestConfigPayload } from "../../packages/core/guest-config";
 import type { SidebarHosts } from "./layout/SidebarHosts";
 
 const variant = AppInfo.variant();
@@ -109,8 +111,8 @@ function newWindowSize(): { width: number; height: number } {
 }
 
 /**
- * 手元の設定の関数を動かす呼び出し。関数は自分のPCのサーバーの設定VMで動き、`niwa.*`は自分のPCのモデルを触るので、
- * 接続先を見ている間は送らない
+ * 手元の設定の関数を動かす呼び出し。接続先を見ている間は、接続先が手元の設定を受け取っていれば接続先へ送る。
+ * 受け取っていなければ送らない（自分のPCのサーバーで動かすと、`niwa.*`が自分のPCのモデルを触るため）
  */
 const LOCAL_ONLY_CONFIG_METHODS: ReadonlySet<string> = new Set([
   CONFIG_METHODS.keybindRun,
@@ -135,7 +137,7 @@ function createThrottle(ms: number): () => boolean {
 /** サイドバーのホストのタブへ渡すもの */
 function sidebarHostsOf(
   hosts: HostsState,
-  actions: Pick<SidebarHosts, "onConnectNew" | "onRename" | "onRemove">,
+  actions: Pick<SidebarHosts, "onConnectNew" | "onRename" | "onRemove" | "onDisconnect">,
 ): SidebarHosts {
   return {
     tabs: () =>
@@ -150,7 +152,6 @@ function sidebarHostsOf(
     onSelect: (id) => hosts.display(id),
     onConnectSaved: (id) => hosts.connectSaved(id),
     onRetry: (id) => hosts.retryNow(id),
-    onDisconnect: (id) => hosts.disconnect(id),
     ...actions,
   };
 }
@@ -299,6 +300,32 @@ function App(props: {
     },
   });
   const warnLocalOnly = createThrottle(5000);
+  /** `@niwaterm/config`のソースの置き場所。接続先も自分のものを持っているので送らない */
+  const configPackageDirs = (() => {
+    const entry = AppInfo.configPackageEntry()?.replace(/\\/gu, "/");
+    return entry ? [entry.slice(0, entry.lastIndexOf("/"))] : [];
+  })();
+  // 接続先へ手元の設定を送り、接続先のモデルで手元の設定の関数を動かす（packages/core/guest-config.ts）
+  const guestSync = createGuestSync({
+    payload: () => {
+      const loaded = config;
+      if (!loaded) return { ok: false, error: "設定をまだ読んでいません" };
+      return buildGuestConfigPayload(
+        AppInfo.configDir(),
+        loaded.configFile,
+        untracked(loaded.configFiles),
+        (path) => AppInfo.readTextFile(path),
+        configPackageDirs,
+      );
+    },
+    log: (message) => console.log(`[guest config] ${message}`),
+  });
+  /** 表示中の接続先が手元の設定を受け取り済みなら、その接続 */
+  const guestTarget = () => {
+    if (untracked(hosts.isLocalDisplayed)) return null;
+    const client = untracked(() => hosts.sessionOf(hosts.displayedId()))?.remote.client;
+    return client && untracked(() => guestSync.ready(client)) ? client : null;
+  };
   const appConfig = createAppConfig({
     server: (method, params) => {
       // 接続先のリンクは手元のブラウザで開く。手元の設定のハンドラは手元のモデルを触り、
@@ -308,16 +335,19 @@ function App(props: {
         if (typeof url === "string") void openUrl(url);
         return Promise.resolve(null);
       }
+      // 手元の設定を受け取った接続先では、関数を接続先のモデルで動かす
+      const guest = guestTarget();
+      if (guest) return guest.call(method, params);
       if (!untracked(hosts.isLocalDisplayed) && LOCAL_ONLY_CONFIG_METHODS.has(method)) {
         if (warnLocalOnly()) {
           toaster.show(uiWindowId(), {
-            title: "接続先では設定の関数はまだ使えません",
-            body: "組み込みのアクションは使えます。関数を割り当てたキー・ボタンは、このPCのワークスペースで使ってください",
+            title: "接続先では設定の関数を使えません",
+            body: "接続先がこのPCの設定を読めていません（接続先のniwatermが古い・設定に誤りがあるなど）。組み込みのアクションは使えます",
             tone: "warning",
             duration: 5000,
           });
         }
-        return Promise.reject(new Error("接続先では設定の関数はまだ使えません"));
+        return Promise.reject(new Error("接続先では設定の関数を使えません"));
       }
       return callLocal(method, params);
     },
@@ -335,6 +365,11 @@ function App(props: {
     getShellRunEnv: () => ({}),
   });
   config = appConfig;
+  // 手元の設定を読み直したら、接続先へも送り直す
+  effect(() => {
+    appConfig.configFiles();
+    untracked(() => guestSync.resend());
+  });
   syncConfigTypes();
   cleanup(appConfig.watch());
   useAppTheme(appConfig);
@@ -364,29 +399,32 @@ function App(props: {
     sendNotification: (n) => notifier.send(n),
     activateWindow,
   });
-  hosts.serveGui((hostId, session) => ({
-    ...appConfig.serverHandlers,
-    ...guiFeatureHandlers({
-      ...guiFeatures,
-      // 押したときに通知元のホストのタブを出せるよう、どのホストからの通知かを添える
-      sendNotification: (n) => notifier.send(n, hostId === LOCAL_HOST_ID ? undefined : hostId),
-    }),
-    ...guiNiwaHandlers(
-      {
-        clipboard: hostClipboard,
-        openLinkExternal: (url) => void openUrl(url),
-        openCommandTemplate: (templateId) => openUi({ kind: "commandTemplate", templateId }),
-        ui: niwaUi,
-        isWindowFocused: (windowId) => isFocusedOn(hostId, windowId),
-      },
-      // ダイアログの入力の変化。サーバーは知らせを受けないので、呼び出しで返して答えは捨てる
-      (method, params) => {
-        session.remote.client.call(method, params).catch((err: unknown) => {
-          console.error(`[server] ${method}: ${String(err)}`);
-        });
-      },
-    ),
-  }));
+  hosts.serveGui((hostId, session) => {
+    if (hostId !== LOCAL_HOST_ID) guestSync.send(hostId, session.remote.client);
+    return {
+      ...appConfig.serverHandlers,
+      ...guiFeatureHandlers({
+        ...guiFeatures,
+        // 押したときに通知元のホストのタブを出せるよう、どのホストからの通知かを添える
+        sendNotification: (n) => notifier.send(n, hostId === LOCAL_HOST_ID ? undefined : hostId),
+      }),
+      ...guiNiwaHandlers(
+        {
+          clipboard: hostClipboard,
+          openLinkExternal: (url) => void openUrl(url),
+          openCommandTemplate: (templateId) => openUi({ kind: "commandTemplate", templateId }),
+          ui: niwaUi,
+          isWindowFocused: (windowId) => isFocusedOn(hostId, windowId),
+        },
+        // ダイアログの入力の変化。サーバーは知らせを受けないので、呼び出しで返して答えは捨てる
+        (method, params) => {
+          session.remote.client.call(method, params).catch((err: unknown) => {
+            console.error(`[server] ${method}: ${String(err)}`);
+          });
+        },
+      ),
+    };
+  });
   const quit = () => {
     hosts.dispose();
     Application.quit();
@@ -488,9 +526,15 @@ function App(props: {
           okLabel: "削除",
         },
         onResult: (checked) => {
-          if (checked !== null) hosts.remove(hostId);
+          if (checked === null) return;
+          guestSync.forget(hostId);
+          hosts.remove(hostId);
         },
       }),
+    onDisconnect: (hostId) => {
+      guestSync.forget(hostId);
+      hosts.disconnect(hostId);
+    },
   });
   const keys = useKeybindings(
     app,

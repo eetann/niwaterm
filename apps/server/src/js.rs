@@ -333,6 +333,29 @@ fn install_host<'js>(
         })?,
     )?;
     host.set(
+        "writeGuestConfig",
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, conn: f64, entry: String, files: String| {
+                let files: Vec<(String, String)> =
+                    serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&files)
+                        .map_err(|e| Exception::throw_message(&ctx, &e.to_string()))?
+                        .into_iter()
+                        .map(|(rel, text)| (rel, text.as_str().unwrap_or_default().to_owned()))
+                        .collect();
+                crate::guest_config::write(conn as u64, &entry, &files)
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .map_err(|e| Exception::throw_message(&ctx, &e))
+            },
+        )?,
+    )?;
+    host.set(
+        "removeGuestConfig",
+        Function::new(ctx.clone(), |conn: f64| {
+            crate::guest_config::remove(conn as u64)
+        })?,
+    )?;
+    host.set(
         "tempDir",
         Function::new(ctx.clone(), || {
             std::env::temp_dir().to_string_lossy().into_owned()
