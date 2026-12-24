@@ -33,7 +33,7 @@ niwatermアプリ（ターミナル・マルチプレクサ・ワークスペー
 - `init` — 設定ディレクトリ(`~/.config/niwaterm/`、`NIWATERM_CONFIG_DIR`で変更可)の初期セットアップ（`niwaterm.config.ts`/`tsconfig.json`生成と、補完用の型定義の配置）
 - `list` — ワークスペース・Board・タイル・タブの一覧（操作対象のIDを確認する起点。Boardが1つのみのワークスペースはBoard行を省略）。**実行しているタブが載っているOSウィンドウのぶんだけ**表示される。`--json`でタブの種類・cwd・URL・タブ変数まで含むJSONになる（パースするならこちら。形は`niwa docs show cli/commands`）
 - `tab new` / `switch` / `close` / `restart` / `focus` / `capture` / `send-keys` — タブ操作（作成・切替・削除・プロセス再起動・目視確認用アクティブ化・画面内容取得・キー送信）
-- `tab show` — タブの所属ワークスペース・Board・タイルのidと名前を表示する。`--field board.id`のように1項目だけ値を出せるので、シェルスクリプトから`--board "$(niwa tab show --field board.id)"`と渡せる（`--json`も可）。ポップアップのタブは`tile.*`が空になる
+- `tab show` — タブの所属ワークスペース・Board・タイルのidと名前を表示する。`--field board.id`のように1項目だけ値を出せるので、シェルスクリプトから`--board "$(niwa tab show --field board.id)"`と渡せる（`--json`も可）。ポップアップのタブは`tile.*`が空になる。`--prompt [--lines N]`で、ユーザーがAIに貼る「Board "foo"のタブ "bar" を`niwa tab capture ...`で見て」の1行を出す（GUIのタブ・選択範囲の右クリックメニューからも同じ行をコピーできる）
 - `tab auto-zoom set` / `clear` — フォーカスしている間だけタイルをズームするタブにする・やめる（別タイル・同じタイルの別タブへ移ると自動で解除。`tab new --auto-zoom`で作成時に付けられる。手動で切り替えたズームは自動では解除しない）
 - `tab hover list` / `reveal` / `hide` — タブの端に出るホバーボタン（設定の`hoverButtons`）の確認と強制表示。ホバーは合成入力では当てにくいので、実機での目視・スクリーンショット確認は`reveal`を使う
 - `tab var get` / `set` / `list` / `find` — タブごとのkey-value変数（タブ間の連携に使える。`find`は`key=value`が一致するタブを1つのBoard内（既定は`NIWATERM_TAB_ID`のタブが属するBoard、`--board`で明示可）から検索する）

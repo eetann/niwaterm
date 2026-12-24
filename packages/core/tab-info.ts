@@ -46,3 +46,16 @@ export function describeTab(workspaces: WorkspaceListEntry[], tabId: TabId): Tab
   }
   return null;
 }
+
+/**
+ * タブの中身をAIに読ませるための、貼り付ける1行。タブ名・Board名を添えるのは、idが再起動で
+ * 振り直されて別のタブを指すようになったとき、貼った側が名前の食い違いで気づけるようにするため。
+ * `--tab`を省かないのは、AIが別のタブで動いていると省略時の対象がAI自身のタブになるため。
+ * `lines`を省くと見えている範囲だけを読ませる
+ */
+export function tabSharePrompt(info: TabInfo, lines?: number): string {
+  const command = ["niwa", "tab", "capture", "--tab", info.tab.id];
+  if (lines !== undefined) command.push("--lines", String(lines));
+  const board = info.board?.name ? `Board "${info.board.name}"の` : "";
+  return `${board}タブ "${info.tab.name ?? info.tab.id}" を\`${command.join(" ")}\`で見て`;
+}

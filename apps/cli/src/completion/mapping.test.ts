@@ -12,6 +12,7 @@ const FREE_INPUT_ARGS = new Set([
   "tab new name",
   "tab new url",
   "tab capture lines",
+  "tab show lines",
   "tab restart command",
   "tab send-keys keys",
   "tab var get key",

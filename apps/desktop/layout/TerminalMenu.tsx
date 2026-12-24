@@ -6,9 +6,10 @@ import { ContextMenu, MenuItem, MenuSeparator } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import type { SelectionMenuEntry } from "../../../packages/core/selection-menu";
 import { tileIdForTabOrFocused } from "../../../packages/core/tab-context";
+import { describeTab, tabSharePrompt } from "../../../packages/core/tab-info";
 import type { AppConfig } from "../config/app-config";
 import { copyToClipboard } from "../terminal/clipboard";
-import { selectedTextOf, selectionRangeOf } from "../terminal/session";
+import { historyTotalOf, selectedTextOf, selectionRangeOf } from "../terminal/session";
 import type { AppState } from "./app-state";
 
 const MENU_CLASS = "min-w-40 rounded-md border border-border bg-popover p-1 shadow-md";
@@ -34,6 +35,9 @@ export function TerminalMenu(props: TerminalMenuProps) {
   const open = signal(false);
   const text = signal("");
   const range = signal<ReturnType<typeof selectionRangeOf>>(null);
+  // 選択の先頭から最下行までの行数（`tab capture --lines`の数え方）。開いた時点で数えるので、
+  // 後から出力が増えるとcaptureの範囲は選択の先頭より後ろから始まる
+  const linesFromSelection = signal<number | null>(null);
   const items = signal<SelectionMenuEntry[]>([]);
   // 組み立て中に閉じて開き直されたとき、前の結果で上書きしないための世代
   const generation = signal(0);
@@ -46,7 +50,12 @@ export function TerminalMenu(props: TerminalMenuProps) {
     const current = generation() + 1;
     generation.set(current);
     text.set(selected);
-    range.set(id === null ? null : selectionRangeOf(id));
+    const selection = id === null ? null : selectionRangeOf(id);
+    range.set(selection);
+    const total = id === null ? null : historyTotalOf(id);
+    linesFromSelection.set(
+      selection && total !== null ? Math.max(total - selection.start.y, 1) : null,
+    );
     items.set([]);
     open.set(true);
     const handle = props.config?.resolved().selectionMenu;
@@ -102,6 +111,19 @@ export function TerminalMenu(props: TerminalMenuProps) {
             }
           >
             <MenuText>コピーモードで続ける</MenuText>
+          </MenuItem>
+        )}
+      </If>
+      <If when={linesFromSelection()}>
+        {(lines) => (
+          <MenuItem
+            class={MENU_ITEM_CLASS}
+            onSelect={() => {
+              const info = describeTab(props.app.view().workspaces, props.tabId());
+              if (info) copyToClipboard(tabSharePrompt(info, lines()));
+            }}
+          >
+            <MenuText>ここからAIに共有するコマンドをコピー</MenuText>
           </MenuItem>
         )}
       </If>

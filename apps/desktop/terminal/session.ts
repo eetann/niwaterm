@@ -106,6 +106,11 @@ export function selectionRangeOf(
   } | null;
 }
 
+/** セッション`sessionId`の履歴の総行数（スクロールバック＋画面）。セッションが無ければnull */
+export function historyTotalOf(sessionId: number): number | null {
+  return liveSessions.get(sessionId)?.history()[0] ?? null;
+}
+
 /** セッション`sessionId`の行数。セッションが無ければnull */
 export function rowsOf(sessionId: number): number | null {
   return liveSessions.get(sessionId)?.size()[1] ?? null;

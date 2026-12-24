@@ -5,7 +5,9 @@ import { AnimatedValue, type Point, signal, Text, View } from "nsh";
 import { ContextMenu, Menu, MenuItem } from "nsh/base";
 import type { KeybindAction, ShellProfile } from "@niwaterm/config";
 import { resolveShellProfileCommand } from "../../../packages/core/shell-profiles";
+import { describeTab, tabSharePrompt } from "../../../packages/core/tab-info";
 import type { TabId, TileLeaf } from "../../../packages/core/tile-layout";
+import { copyToClipboard } from "../terminal/clipboard";
 import { Hint, ICON_BUTTON_CLASS } from "../ui/hint";
 import { HintLabel } from "../ui/hint-mode";
 import {
@@ -172,6 +174,15 @@ function TabItem(props: TabBarProps & { tabId: TabId }) {
         onSelect={() => app.manager.setTabAutoZoom(tabId, !autoZoom())}
       >
         <Text class="text-xs text-popover-foreground">フォーカス時にズーム</Text>
+      </MenuItem>
+      <MenuItem
+        class={MENU_ITEM_CLASS}
+        onSelect={() => {
+          const info = describeTab(view().workspaces, tabId);
+          if (info) copyToClipboard(tabSharePrompt(info));
+        }}
+      >
+        <Text class="text-xs text-popover-foreground">AIに共有するコマンドをコピー</Text>
       </MenuItem>
     </ContextMenu>
   );

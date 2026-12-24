@@ -1,6 +1,7 @@
 import { define } from "gunshi";
 import { failAndExit } from "../../cli-error";
 import { getTabInfo, resolveIpcEndpoint, type TabInfo } from "../../ipc-client";
+import { tabSharePrompt } from "../../../../../packages/core/tab-info";
 import { createTargetResolver } from "../../resolve-target";
 
 export const TAB_INFO_FIELDS = [
@@ -50,17 +51,38 @@ export default define({
       type: "boolean",
       description: "JSON形式で出力する。--fieldとは同時指定不可",
     },
+    prompt: {
+      type: "boolean",
+      description:
+        "AIに貼り付ける1行（Board名・タブ名と、このタブを読む`niwa tab capture`のコマンド）を出力する。--field・--jsonとは同時指定不可",
+    },
+    lines: {
+      type: "number",
+      short: "n",
+      description:
+        "--promptのコマンドに付ける`--lines`の行数（画面の最下行から遡る）。省略時は見えている範囲を読むコマンドになる",
+    },
   },
   run: async (ctx) => {
-    const { field, json } = ctx.values;
-    if (field && json) {
-      failAndExit("tab showに失敗しました: --fieldと--jsonは同時に指定できません");
+    const { field, json, prompt, lines } = ctx.values;
+    if ([field, json, prompt].filter(Boolean).length > 1) {
+      failAndExit("tab showに失敗しました: --field・--json・--promptは同時に指定できません");
+    }
+    if (lines !== undefined && !prompt) {
+      failAndExit("tab showに失敗しました: --linesは--promptと一緒に指定してください");
+    }
+    if (lines !== undefined && (!Number.isInteger(lines) || lines < 1)) {
+      failAndExit("tab showに失敗しました: --linesには1以上の整数を指定してください");
     }
     const endpoint = resolveIpcEndpoint();
     const target = createTargetResolver(endpoint, "tab show", { tabId: ctx.values.tab });
     const result = await getTabInfo(endpoint, await target.tabId());
     if (!result.ok) {
       failAndExit(`tab showに失敗しました: ${result.error}`);
+    }
+    if (prompt) {
+      console.log(tabSharePrompt(result.info, lines));
+      return;
     }
     if (field) {
       console.log(tabInfoField(result.info, field));

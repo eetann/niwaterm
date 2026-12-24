@@ -1,5 +1,5 @@
 import { describe, expect, test } from "./testing";
-import { describeTab } from "./tab-info";
+import { describeTab, tabSharePrompt } from "./tab-info";
 import type { BoardStatusEntry, WorkspaceListEntry } from "./workspace-manager";
 
 function boardEntry(overrides: Partial<BoardStatusEntry> = {}): BoardStatusEntry {
@@ -105,5 +105,32 @@ describe("describeTab", () => {
 
   test("見つからないtabIdはnull", () => {
     expect(describeTab([workspaceEntry([boardEntry()])], "tab-404")).toBeNull();
+  });
+});
+
+describe("tabSharePrompt", () => {
+  const info = {
+    workspace: { id: "workspace-1", name: null },
+    board: { id: "board-1", name: "auth-fix" },
+    tile: { id: "tile-1", name: null },
+    tab: { id: "tab-12", name: "claude" },
+  };
+
+  test("Board名・タブ名とcaptureのコマンドを1行にする", () => {
+    expect(tabSharePrompt(info, 200)).toBe(
+      'Board "auth-fix"のタブ "claude" を`niwa tab capture --tab tab-12 --lines 200`で見て',
+    );
+  });
+
+  test("行数を省くと見えている範囲を読むコマンドになる", () => {
+    expect(tabSharePrompt(info)).toBe(
+      'Board "auth-fix"のタブ "claude" を`niwa tab capture --tab tab-12`で見て',
+    );
+  });
+
+  test("タブ名が無ければidを出し、Boardが無ければBoardの部分を省く", () => {
+    expect(tabSharePrompt({ ...info, board: null, tab: { id: "tab-3", name: null } })).toBe(
+      'タブ "tab-3" を`niwa tab capture --tab tab-3`で見て',
+    );
   });
 });
