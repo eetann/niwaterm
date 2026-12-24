@@ -140,3 +140,32 @@ export function buildPaletteItems(sources: PaletteSources): PaletteItem[] {
   }));
   return [...templates, ...[...byGroup.values()].flat()];
 }
+
+/**
+ * nsh-baseのCommandが`query`で並べる項目のid（並び順）。Commandの絞り込みと同じく、
+ * 前後の空白を除いて小文字にした語をラベルか検索語のどれかが含むものを、元の順のまま残す
+ */
+export function shownPaletteIds(items: readonly PaletteItem[], query: string): string[] {
+  const folded = query.trim().toLowerCase();
+  if (folded === "") return items.map((item) => item.id);
+  return items
+    .filter((item) =>
+      [item.label, ...item.keywords].some((text) => text.toLowerCase().includes(folded)),
+    )
+    .map((item) => item.id);
+}
+
+/**
+ * ハイライトを`by`の向きへ1つ動かした先。Commandの↑↓と同じく端では反対の端へ回り、
+ * どれもハイライトしていなければ下へは先頭、上へは末尾から始める。並べる項目が無ければnull
+ */
+export function stepPaletteHighlight(
+  shown: readonly string[],
+  current: string | null,
+  by: 1 | -1,
+): string | null {
+  if (shown.length === 0) return null;
+  const at = current === null ? -1 : shown.indexOf(current);
+  if (at === -1) return by === 1 ? shown[0]! : shown[shown.length - 1]!;
+  return shown[(at + by + shown.length) % shown.length]!;
+}

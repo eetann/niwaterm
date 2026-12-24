@@ -156,6 +156,23 @@ test("パレットのBoardの名前を変更で入力欄が開き、確定した
   expect(app.shows("text:board:work")).toBe(true);
 });
 
+test("パレットではC-n/C-pで候補を上下に移れ、端では反対の端へ回る", async () => {
+  const app = await open("./fixtures/keys.tsx", { width: 800, height: 600 });
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("shift+;");
+  await app.wait(50);
+  // Rename Tab・Rename Board・Rename Workspaceの順に並ぶ
+  await app.type("label:コマンド", "Rename");
+  await app.wait(50);
+  await app.keyboard.press("ctrl+p");
+  await app.keyboard.press("ctrl+n");
+  await app.keyboard.press("ctrl+n");
+  await app.wait(50);
+  await app.keyboard.press("enter");
+  await app.wait(50);
+  expect(app.shows("label:Boardの名前を変更")).toBe(true);
+});
+
 test("Boardの移動先はワークスペースが1つだけなら開かない", async () => {
   const app = await open("./fixtures/keys.tsx", { width: 800, height: 600 });
   await runFromPalette(app, "Move Board to Workspace");

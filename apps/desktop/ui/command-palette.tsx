@@ -1,10 +1,10 @@
 // コマンドパレット。nsh-baseのCommand（文字を打つと名前・検索語で絞り込む）をDialogへ入れて出す。
 // 項目の組み立てはcommand-palette-items.ts、選んだ後の処理は呼び出し側が持つ。
 
-import { Text, View } from "nsh";
-import { Command, Dialog } from "nsh/base";
+import { keymap, signal, Text, View } from "nsh";
+import { Command, type CommandRef, Dialog } from "nsh/base";
 import { Icon, lucideIcon, CircleQuestionMark } from "./icons";
-import type { PaletteItem } from "./command-palette-items";
+import { type PaletteItem, shownPaletteIds, stepPaletteHighlight } from "./command-palette-items";
 
 export interface CommandPaletteProps {
   items: () => PaletteItem[];
@@ -35,6 +35,19 @@ function PaletteRow(props: { item: PaletteItem | undefined }) {
 
 export function CommandPalette(props: CommandPaletteProps) {
   const byId = () => new Map(props.items().map((item) => [item.id, item]));
+  const command = signal<CommandRef | null>(null);
+  const query = signal("");
+  const highlighted = signal<string | null>(null);
+  // nsh-baseのCommandは↑↓でしか動かないので、C-n/C-pはここで拾ってハイライトを動かす。
+  // 検索欄が入力に使うキーなので、フォーカス中の欄より先に取る（overFocused）
+  const move = (by: 1 | -1) => {
+    const shown = shownPaletteIds(props.items(), query());
+    const next = stepPaletteHighlight(shown, highlighted(), by);
+    if (next !== null) command()?.highlight(next);
+  };
+  const keyOptions = { when: "always", overFocused: true, repeat: true } as const;
+  keymap.bind("ctrl+n", () => move(1), keyOptions);
+  keymap.bind("ctrl+p", () => move(-1), keyOptions);
   return (
     // 中央に置くと候補の数で高さが変わるたびに上端が上下するので、上端を画面の上から決まった距離に置く
     <Dialog
@@ -47,6 +60,9 @@ export function CommandPalette(props: CommandPaletteProps) {
       }}
     >
       <Command
+        ref={(ref) => {
+          command.set(ref);
+        }}
         autoFocus
         placeholder="コマンドを検索..."
         accessibilityLabel="コマンド"
@@ -68,6 +84,12 @@ export function CommandPalette(props: CommandPaletteProps) {
           </Text>
         }
         renderItem={(entry) => <PaletteRow item={byId().get(entry.id)} />}
+        onQueryChange={(e) => {
+          query.set(e.query);
+        }}
+        onHighlightChange={(e) => {
+          highlighted.set(e.highlighted);
+        }}
         onSelect={(e) => {
           const item = byId().get(e.id);
           if (item) props.onSelect(item);

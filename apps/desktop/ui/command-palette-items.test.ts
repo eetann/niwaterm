@@ -1,6 +1,11 @@
 import { expect, test } from "nsh/test";
 import type { SidebarWorkspaceItem } from "../../../packages/core/sidebar-props";
-import { buildPaletteItems, type PaletteSources } from "./command-palette-items";
+import {
+  buildPaletteItems,
+  type PaletteSources,
+  shownPaletteIds,
+  stepPaletteHighlight,
+} from "./command-palette-items";
 import { lucideIcon } from "./icons";
 
 function workspace(id: string, active: boolean, boards: [string, boolean][]): SidebarWorkspaceItem {
@@ -70,4 +75,22 @@ test("英語の名前で絞り込むと、そのコマンドが最初に当た�
   expect(first("close window")).toBe("Close Window");
   expect(first("new workspace")).toBe("New Workspace");
   expect(first("split tile vertically")).toBe("Split Tile Vertically");
+});
+
+test("絞り込みはラベルか検索語が語を含む項目を、前後の空白と大文字小文字を無視して元の順で残す", () => {
+  const items = buildPaletteItems(sources);
+  const shown = shownPaletteIds(items, "  RENAME ");
+  expect(shown).toEqual(["action:rename-tab", "action:rename-board", "action:rename-workspace"]);
+  expect(shownPaletteIds(items, "PowerShellで")).toEqual(["shell:pwsh"]);
+  expect(shownPaletteIds(items, "")).toHaveLength(items.length);
+});
+
+test("ハイライトは1つずつ動き、端では反対の端へ回る", () => {
+  const shown = ["a", "b", "c"];
+  expect(stepPaletteHighlight(shown, "a", 1)).toBe("b");
+  expect(stepPaletteHighlight(shown, "c", 1)).toBe("a");
+  expect(stepPaletteHighlight(shown, "a", -1)).toBe("c");
+  expect(stepPaletteHighlight(shown, null, 1)).toBe("a");
+  expect(stepPaletteHighlight(shown, null, -1)).toBe("c");
+  expect(stepPaletteHighlight([], null, 1)).toBeNull();
 });
