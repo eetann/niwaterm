@@ -116,8 +116,10 @@ Windowsでは新しいConPTY（`conpty.dll`＋`OpenConsole.exe`）を同梱し�
 - サーバーの実行ファイルは、GUIの実行ファイルの隣（`mise run package`がreleaseでビルドして置く）→（debugビルドのみ）`apps/server/target/debug/`の順に探す。release版のサーバーはlibghostty-vtを実行ファイルの隣にしか探さないので、リポジトリからは動かない。`NIWATERM_SERVER_EXE`で指定もできる。`mise run start`は先に`apps/server`をdebugでビルドする
 - 環境変数`NIWATERM_SERVER_SOCKET`を渡すと、そのソケットのサーバーへ繋ぎ、起動はしない（手で立てたサーバーを試すとき）
 - GUIを閉じるときにサーバーを残すかは設定の`server.onGuiClose`で決まる。残したサーバーには次に起動したGUIが繋ぎ直すので、サーバーを作り直したら`mise run stop`で止めてから起動する（`stop`はこのワークツリーの`apps/`配下のプロセスを止めるので、サーバーも止まる）
-- **Windowsの`nsh run`（`mise run start`）では、閉じるときにサーバーを残せない**。WSLから起動した`nsh run`は抜けるのを許さないジョブオブジェクトの中にいて、GUIが終わるとサーバーも道連れになる。残す動きはエクスプローラーから起動したパッケージ版で確かめる
-  - wip用の設定を読ませるなら、スタートメニューから開いたPowerShellで`$env:NIWATERM_CONFIG_DIR = "$env:USERPROFILE\.config\niwaterm-wip"`としてから`apps\desktop\.nsh\out\niwaterm-wip\niwaterm-wip.exe`を起動する。WSLから起動すると同じジョブに入り、dailyのタブの中から起動するとdaily宛ての`NIWATERM_*`を引き継ぐので、どちらも避ける
+- WSLから起動した`nsh run`は抜けるのを許さないジョブオブジェクトの中にいて、その中でGUIが起動したサーバーはGUIが終わると道連れになる。そこでWindowsの`mise run start`は、`nsh run`より先にサーバーをジョブの外で起動しておく（`scripts/start-server-outside-job.ps1`。WMIの`Win32_Process.Create`に作らせる）。GUIはそれへ繋ぐので、閉じるときにサーバーを残せる
+  - 引数と環境はGUIが起動するときと揃える。`Win32_Process.Create`に渡す環境変数は環境を丸ごと置き換えるので、起動元の環境をすべて渡している
+  - 同じソケットのサーバーが動いていれば起動しない（`--log`で`server.log`を作り直してしまうため）。`NIWATERM_SERVER_SOCKET`を指定したときも起動しない
+- パッケージ版で残す動きを確かめるときは、エクスプローラーから起動する。wip用の設定を読ませるなら、スタートメニューから開いたPowerShellで`$env:NIWATERM_CONFIG_DIR = "$env:USERPROFILE\.config\niwaterm-wip"`としてから`apps\desktop\.nsh\out\niwaterm-wip\niwaterm-wip.exe`を起動する。WSLから起動すると同じジョブに入り、dailyのタブの中から起動するとdaily宛ての`NIWATERM_*`を引き継ぐので、どちらも避ける
 
 ## CLIの接続
 

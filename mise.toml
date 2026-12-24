@@ -110,7 +110,9 @@ if grep -qi microsoft /proc/version 2>/dev/null; then
   mise run win:sync
   WORKTREE_NAME=$(basename "$(git rev-parse --show-toplevel)")
   LOG_FILE="/tmp/niwaterm-nsh-${APP_NAME#niwaterm-}.log"
-  nohup powershell.exe -NoProfile -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); \$env:NIWATERM_APP_NAME='$APP_NAME'; \$env:NIWATERM_CONFIG_DIR='$CONFIG_DIR'; \$env:NIWATERM_SERVER_SOCKET='${NIWATERM_SERVER_SOCKET:-}'; cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME\apps\server; cmd /c 'cargo build --color never 2>&1'; cd ..\desktop; cmd /c 'nsh run --port $PORT 2>&1'" > "$LOG_FILE" 2>&1 &
+  # サーバーはnsh runより先にジョブの外で起動しておく。nsh runの中からGUIが起動すると、WSLのジョブから
+  # 抜けられずにGUIを閉じたときに道連れになり、server.onGuiCloseで残せない（docs/build/nsh-build.md）
+  nohup powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \$env:PATH=[Environment]::GetEnvironmentVariable('PATH','User')+';'+[Environment]::GetEnvironmentVariable('PATH','Machine'); \$env:NIWATERM_APP_NAME='$APP_NAME'; \$env:NIWATERM_CONFIG_DIR='$CONFIG_DIR'; \$env:NIWATERM_SERVER_SOCKET='${NIWATERM_SERVER_SOCKET:-}'; cd \$env:USERPROFILE\niwaterm-worktrees\\$WORKTREE_NAME\apps\server; cmd /c 'cargo build --color never 2>&1'; & ..\..\scripts\start-server-outside-job.ps1 -AppVariant '$APP_NAME'; cd ..\desktop; cmd /c 'nsh run --port $PORT 2>&1'" > "$LOG_FILE" 2>&1 &
   disown
   echo "起動しました（バックグラウンド、$APP_NAME）。ログ: $LOG_FILE"
   echo "停止するには: mise run stop"
