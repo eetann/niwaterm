@@ -334,7 +334,9 @@ export function createHostsState(options: HostsStateOptions): HostsState {
       guiHandlersOf = handlersOf;
       for (const slot of untracked(slots)) {
         const session = untracked(slot.session);
-        if (session && untracked(slot.state).kind === "connected") serve(slot, session);
+        // 接続の状態（slot.state）では絞らない。最初の1本はアプリの状態を先に作り、状態がconnectedになるのは
+        // 後のマイクロタスクなので、絞ると名乗る機会を失い、サーバーがGUIの機能を頼めないままになる
+        if (session) serve(slot, session);
       }
     },
     dispose() {
