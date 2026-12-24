@@ -659,6 +659,7 @@ function App(props: {
                     <HostOverlay
                       state={entry}
                       local={entry().id === LOCAL_HOST_ID}
+                      inset={() => (sidebar.visible() ? sidebar.width() : 0)}
                       onRetry={() => hosts.retryNow(entry().id)}
                       onBackToLocal={() => hosts.display(LOCAL_HOST_ID)}
                     />

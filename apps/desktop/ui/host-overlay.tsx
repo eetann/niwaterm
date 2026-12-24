@@ -1,5 +1,6 @@
 // 表示中のホストへ繋がっていない間、メインの領域にかける幕。最後に見えていた画面を薄く残したまま、
-// 繋ぎ直しの状態と「今すぐ繋ぎ直す」「このPCへ戻る」を出す。幕が押下を受けるので、下の端末は触れない
+// 繋ぎ直しの状態と「今すぐ繋ぎ直す」「このPCへ戻る」を出す。幕が押下を受けるので、下の端末は触れない。
+// サイドバーは覆わない。切れている間もホストのタブで別のホストへ移れるようにするため
 
 import { Text, View } from "nsh";
 import { CircleQuestionMark, Icon, lucideIcon } from "./icons";
@@ -29,13 +30,16 @@ export function HostOverlay(props: {
   state: () => HostOverlayState;
   /** 自分のPCの幕では「このPCへ戻る」を出さない */
   local: boolean;
+  /** 左から覆わない幅（サイドバーの幅） */
+  inset: () => number;
   onRetry: () => void;
   onBackToLocal: () => void;
 }) {
   return (
     <View
       testID="host-overlay"
-      class="absolute inset-0 items-center justify-center bg-background/70"
+      class="absolute inset-y-0 right-0 items-center justify-center bg-background/70"
+      style={{ left: props.inset() }}
       onPress={() => {}}
     >
       <View class="w-md gap-3 rounded-lg border border-border bg-popover p-5 shadow-lg">
