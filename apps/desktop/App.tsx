@@ -49,7 +49,7 @@ import {
   setServerAutostart,
 } from "./server/remote-access";
 import { connectOrLaunchServer } from "./server/server-launch";
-import { stopOutdatedServer, tcpTarget } from "./server/server-client";
+import { type ServerClient, stopOutdatedServer, tcpTarget } from "./server/server-client";
 import { SERVER_SHUTDOWN } from "../../packages/protocol/src/lifecycle";
 import { CONFIG_METHODS } from "../../packages/core/config-remote";
 import { HOSTS_FILE } from "../../packages/core/remote-hosts";
@@ -58,6 +58,7 @@ import { HostOverlay } from "./ui/host-overlay";
 import { setRemoteHostContextSource } from "./server/host-context";
 import { IPC_REQUEST } from "../../packages/protocol/src/ipc";
 import type { LayoutListEntry } from "../../packages/core/layout-presets";
+import { createTunnelUrlMapper, type TunnelUrlMapper } from "../../packages/core/localhost-tunnel";
 import { createGuestSync } from "./server/guest-sync";
 import { buildGuestConfigPayload } from "../../packages/core/guest-config";
 import type { SidebarHosts } from "./layout/SidebarHosts";
@@ -240,10 +241,28 @@ function App(props: {
     if (untracked(hosts.isLocalDisplayed)) return null;
     return untracked(() => hosts.sessionOf(hosts.displayedId()))?.remote.status ?? null;
   };
+  /** 接続ごとの`localhost`の中継。繋ぎ直したら開き直す */
+  const tunnelUrls = new WeakMap<object, TunnelUrlMapper>();
+  const tunnelUrlsOf = (client: ServerClient): TunnelUrlMapper => {
+    const cached = tunnelUrls.get(client);
+    if (cached) return cached;
+    const created = createTunnelUrlMapper((port) => {
+      try {
+        return client.openTunnel(port);
+      } catch (err) {
+        console.error(`[tunnel] ${String(err)}`);
+        return null;
+      }
+    });
+    tunnelUrls.set(client, created);
+    return created;
+  };
   setRemoteHostContextSource(() => {
     const status = displayedRemoteStatus();
-    if (!status?.platform) return null;
+    const client = untracked(() => hosts.sessionOf(hosts.displayedId()))?.remote.client;
+    if (!status?.platform || !client) return null;
     return {
+      tunnelUrls: tunnelUrlsOf(client),
       platform: status.platform,
       appVariant: status.appVariant,
       homeDir: status.homeDir ?? null,

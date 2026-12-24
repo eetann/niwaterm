@@ -3,6 +3,7 @@
 
 import type { HostPlatform } from "../../../packages/core/host-platform";
 import type { LayoutListEntry } from "../../../packages/core/layout-presets";
+import type { TunnelUrlMapper } from "../../../packages/core/localhost-tunnel";
 
 export interface RemoteHostContext {
   platform: HostPlatform;
@@ -10,6 +11,8 @@ export interface RemoteHostContext {
   homeDir: string | null;
   /** \`cwd\`から見える起動時レイアウトのプリセット（ホストPCのディスクで探す） */
   listLayouts(cwd: string | null): Promise<LayoutListEntry[]>;
+  /** ブラウザタブの`localhost`をホストPCの開発サーバーへ向ける読み替え（接続ごとに中継を開く） */
+  tunnelUrls: TunnelUrlMapper;
 }
 
 let source: () => RemoteHostContext | null = () => null;

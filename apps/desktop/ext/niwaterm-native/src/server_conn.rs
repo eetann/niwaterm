@@ -13,10 +13,15 @@
 
 use std::{
     collections::HashMap,
+    io::Read,
     io::Write,
-    net::{TcpStream, ToSocketAddrs},
+    net::{TcpListener, TcpStream, ToSocketAddrs},
     path::Path,
-    sync::{Arc, Mutex, mpsc},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU32, Ordering},
+        mpsc,
+    },
     thread,
     time::Duration,
 };
@@ -25,6 +30,7 @@ use niwaterm_protocol::{
     frame::{self, CONTROL_CHANNEL},
     socket::Stream,
     stream::ClientMessage,
+    tunnel::{DATA_HEADER, TUNNEL_CHANNEL_BASE, TunnelClientMessage, TunnelServerMessage},
 };
 use nsh_core::{JsonValue, prelude::*};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -72,6 +78,68 @@ impl StreamWriter {
 pub struct Channel {
     pub writer: StreamWriter,
     routes: Routes,
+}
+
+/// 手元で繋がってきた`stream`を、中継のチャネル`channel`でサーバーのPCの`localhost:<port>`へ繋ぐ
+fn relay(
+    stream: TcpStream,
+    channel: u32,
+    port: u16,
+    routes: &Routes,
+    writer: &mpsc::Sender<Vec<u8>>,
+) {
+    let _ = stream.set_nonblocking(false);
+    let _ = stream.set_nodelay(true);
+    let Ok(mut reader) = stream.try_clone() else {
+        return;
+    };
+    let (tx, mut rx) = unbounded_channel::<Vec<u8>>();
+    lock(routes).insert(channel, tx);
+    let post = {
+        let writer = writer.clone();
+        move |message: &TunnelClientMessage| {
+            let _ = writer.send(frame::encode(channel, &message.encode()));
+        }
+    };
+    post(&TunnelClientMessage::Open { port });
+    let read_post = post.clone();
+    let _ = thread::Builder::new()
+        .name(format!("niwaterm-tunnel-{channel}-read"))
+        .spawn(move || {
+            let mut buf = vec![0u8; (64 * 1024).min(frame::MAX_PAYLOAD - DATA_HEADER)];
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => read_post(&TunnelClientMessage::Data(buf[..n].to_vec())),
+                }
+            }
+            read_post(&TunnelClientMessage::Close);
+        });
+    let routes = routes.clone();
+    let mut sink = stream;
+    let _ = thread::Builder::new()
+        .name(format!("niwaterm-tunnel-{channel}-write"))
+        .spawn(move || {
+            // 接続が切れると受け口が閉じて終わる
+            while let Some(payload) = rx.blocking_recv() {
+                match TunnelServerMessage::decode(&payload) {
+                    Ok(TunnelServerMessage::Data(data)) => {
+                        if sink.write_all(&data).is_err() {
+                            break;
+                        }
+                    }
+                    Ok(TunnelServerMessage::Close(reason)) => {
+                        if !reason.is_empty() {
+                            log::warn!("[tunnel] localhost:{port}: {reason}");
+                        }
+                        break;
+                    }
+                    Err(e) => log::warn!("[tunnel] {e}"),
+                }
+            }
+            let _ = sink.shutdown(std::net::Shutdown::Both);
+            lock(&routes).remove(&channel);
+        });
 }
 
 #[cfg(test)]
@@ -151,6 +219,8 @@ struct Connection {
     /// 読み取りのスレッドの`recv`が返らないため、読み取りのスレッドを待たずに伝える
     control: UnboundedSender<Incoming>,
     routes: Routes,
+    /// 次に開く中継のチャネルの、[`TUNNEL_CHANNEL_BASE`]からの番号
+    next_tunnel: Arc<AtomicU32>,
 }
 
 fn lock_socket(socket: &Mutex<Socket>) -> std::sync::MutexGuard<'_, Socket> {
@@ -266,9 +336,49 @@ impl Connection {
                 writer,
                 control,
                 routes,
+                next_tunnel: Arc::new(AtomicU32::new(0)),
             },
             control_rx,
         ))
+    }
+
+    /// サーバーのPCの`localhost:<remote_port>`への中継を、手元の127.0.0.1の空きポートで待ち受ける。
+    /// 繋がってくるたびに中継のチャネルを1つ開く。待ち受けたポートを返す。接続を閉じたら待ち受けもやめる
+    fn open_tunnel(&self, remote_port: u16) -> std::io::Result<u16> {
+        let listener = TcpListener::bind(("127.0.0.1", 0))?;
+        let local_port = listener.local_addr()?.port();
+        // 接続を閉じたのに気づけるよう、待ちっぱなしにせず時々見に行く
+        listener.set_nonblocking(true)?;
+        let socket = self.socket.clone();
+        let routes = self.routes.clone();
+        let writer = self.writer.clone();
+        let next = self.next_tunnel.clone();
+        thread::Builder::new()
+            .name(format!("niwaterm-tunnel-{remote_port}"))
+            .spawn(move || {
+                loop {
+                    if lock_socket(&socket).closed {
+                        return;
+                    }
+                    match listener.accept() {
+                        Ok((stream, _)) => {
+                            let channel = TUNNEL_CHANNEL_BASE
+                                .saturating_add(next.fetch_add(1, Ordering::Relaxed));
+                            relay(stream, channel, remote_port, &routes, &writer);
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                            thread::sleep(std::time::Duration::from_millis(200));
+                        }
+                        Err(e) => {
+                            log::warn!(
+                                "[tunnel] stopped listening for localhost:{remote_port}: {e}"
+                            );
+                            return;
+                        }
+                    }
+                }
+            })?;
+        Ok(local_port)
     }
 
     fn send(&self, channel: u32, payload: &[u8]) -> Result<(), String> {
@@ -407,6 +517,19 @@ impl ServerConnection {
             .ok_or_else(|| format!("channel must be an integer from 1 to {}", u32::MAX))?;
         let (channel, incoming) = self.conn.open_channel(channel)?;
         TermSession::replica(channel, incoming, &options)
+    }
+
+    /// サーバーのPCの`localhost:<port>`への中継を手元の127.0.0.1で待ち受け、待ち受けたポートを返す。
+    /// 接続先のホストのブラウザタブで、ホストPCの開発サーバーを開くのに使う。接続を閉じるまで待ち受ける。
+    pub fn open_tunnel(&self, port: f64) -> Result<f64, String> {
+        let port = u16::try_from(port as i64)
+            .ok()
+            .filter(|p| f64::from(*p) == port && *p != 0)
+            .ok_or_else(|| "port must be an integer from 1 to 65535".to_owned())?;
+        self.conn
+            .open_tunnel(port)
+            .map(f64::from)
+            .map_err(|e| format!("cannot open a tunnel to localhost:{port}: {e}"))
     }
 
     /// 繋げなかった理由。繋げている・まだ繋いでいる途中ならnull。
@@ -561,6 +684,49 @@ mod tests {
         assert_eq!(control.blocking_recv(), Some(None));
         let error = conn.error.lock().unwrap().clone().unwrap();
         assert!(error.contains(&address), "{error}");
+    }
+
+    #[test]
+    fn relays_a_local_connection_through_a_tunnel_channel() {
+        use std::io::Read as _;
+        let (conn, _control, mut server, path) = connected();
+        let local = conn.open_tunnel(5173).unwrap();
+        let mut browser = std::net::TcpStream::connect(("127.0.0.1", local)).unwrap();
+        browser.write_all(b"GET /").unwrap();
+
+        let open = frame::read(&mut server).unwrap().unwrap();
+        assert!(open.channel >= TUNNEL_CHANNEL_BASE);
+        assert_eq!(
+            TunnelClientMessage::decode(&open.payload).unwrap(),
+            TunnelClientMessage::Open { port: 5173 }
+        );
+        let mut sent = Vec::new();
+        while sent.len() < 5 {
+            let data = frame::read(&mut server).unwrap().unwrap();
+            assert_eq!(data.channel, open.channel);
+            let TunnelClientMessage::Data(bytes) =
+                TunnelClientMessage::decode(&data.payload).unwrap()
+            else {
+                panic!("expected data");
+            };
+            sent.extend(bytes);
+        }
+        assert_eq!(sent, b"GET /");
+
+        // サーバーが返したものは手元へ届き、閉じると手元も閉じる
+        let reply = TunnelServerMessage::Data(b"200 OK".to_vec()).encode();
+        server
+            .write_all(&frame::encode(open.channel, &reply))
+            .unwrap();
+        let close = TunnelServerMessage::Close(String::new()).encode();
+        server
+            .write_all(&frame::encode(open.channel, &close))
+            .unwrap();
+        let mut got = Vec::new();
+        browser.read_to_end(&mut got).unwrap();
+        assert_eq!(got, b"200 OK");
+        drop(conn);
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]

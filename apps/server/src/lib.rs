@@ -18,6 +18,7 @@ pub mod server;
 pub mod state_file;
 pub mod tailscale;
 pub mod terminal;
+pub mod tunnel;
 
 pub use niwaterm_protocol::{frame, socket, stream};
 

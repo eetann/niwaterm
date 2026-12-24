@@ -11,6 +11,7 @@ import {
   parseBrowserKeyForwardMessage,
 } from "../../../packages/core/browser-key-forward";
 import { buildBrowserDragShimScript } from "../../../packages/core/browser-drag-shim";
+import { remoteHostContext } from "../server/host-context";
 import { AppInfo } from "niwaterm-native";
 import { hostPlatform } from "../host-platform";
 import type { TabId } from "../../../packages/core/tile-layout";
@@ -119,11 +120,15 @@ export function BrowserTab(props: BrowserTabProps) {
     const from = served.slice(0, served.lastIndexOf("/") + 1);
     return u.startsWith(from) ? url.slice(0, url.lastIndexOf("/") + 1) + u.slice(from.length) : u;
   };
+  // 接続先のホストを見ているなら、`localhost`はホストPCの開発サーバーへ中継して開く。モデル・URL欄には元のURLを出す
+  const tunnel = view ? null : (remoteHostContext()?.tunnelUrls ?? null);
+  const toLocal = (u: string) => (tunnel ? tunnel.toLocal(u) : u);
+  const fromLocal = (u: string) => (tunnel ? tunnel.fromLocal(u) : u);
   const slot = webViewSlot(tabId);
   const toolbar = createBrowserToolbarState(url);
   cleanup(() => slot.dispose());
   // 再読み込みで開き直すURL。インラインのHTMLには開き直すURLが無いのでnull
-  const currentSrc = signal<string | null>(html !== null ? null : (served ?? url));
+  const currentSrc = signal<string | null>(html !== null ? null : (served ?? toLocal(url)));
   // 再読み込みは`reload()`ではなく今のURLの`load`にする。最初の読み込みが失敗した
   // （開発サーバーがまだ立っていない）WebViewは`reload()`しても何も描かず、URLを開き直したときだけ描くため
   const toolbarTarget = () => {
@@ -132,7 +137,7 @@ export function BrowserTab(props: BrowserTabProps) {
     return {
       goBack: () => webView.goBack(),
       goForward: () => webView.goForward(),
-      load: (options: { src: string }) => webView.load(options),
+      load: (options: { src: string }) => webView.load({ ...options, src: toLocal(options.src) }),
       reload: () => {
         const src = untracked(currentSrc);
         if (src === null) webView.reload();
@@ -189,14 +194,14 @@ export function BrowserTab(props: BrowserTabProps) {
               html,
               injectedJavaScriptBeforeContentLoaded: bootstrap(),
             }
-          : { src: served ?? url, injectedJavaScriptBeforeContentLoaded: bootstrap() })}
+          : { src: served ?? toLocal(url), injectedJavaScriptBeforeContentLoaded: bootstrap() })}
         onMessage={(e) => onMessage(e.data)}
         onNavigationStateChange={(e) => {
           // エラーページなどhttp(s)でないURLは開き直す先にしない
           if (untracked(currentSrc) !== null && /^https?:/i.test(e.url)) currentSrc.set(e.url);
-          toolbar.navigated({ ...e, url: shownUrl(e.url) });
+          toolbar.navigated({ ...e, url: shownUrl(fromLocal(e.url)) });
           // カスタムビューのURLは設定のものから動かさない。配るURLはアプリを起動し直すたびに変わる
-          if (!view && e.url && !e.loading) app.manager.setBrowserTabUrl(tabId, e.url);
+          if (!view && e.url && !e.loading) app.manager.setBrowserTabUrl(tabId, fromLocal(e.url));
         }}
       />
     </View>

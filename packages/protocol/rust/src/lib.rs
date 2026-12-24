@@ -6,6 +6,7 @@ pub mod frame;
 pub mod paths;
 pub mod socket;
 pub mod stream;
+pub mod tunnel;
 
 /// packages/protocol/src/control.tsの`PROTOCOL_VERSION`と揃える
 pub const PROTOCOL_VERSION: u64 = 2;

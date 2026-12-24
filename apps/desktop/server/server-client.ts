@@ -32,6 +32,11 @@ export interface ServerClient extends Client {
    * 複製はスナップショット→続きの出力の順で正本に追い付く（ADR 0012）
    */
   attachTerminal(terminalId: string, options: ReplicaOptions): Promise<AttachedTerminal>;
+  /**
+   * サーバーのPCの`localhost:<port>`への中継を手元の127.0.0.1で待ち受け、そのポートを返す（packages/protocol/rust/src/tunnel.rs）。
+   * 開けなければ例外
+   */
+  openTunnel(port: number): number;
 }
 
 /** 端末のストリームのチャネル番号の上限（フレームのチャネルはu32） */
@@ -73,6 +78,7 @@ export async function connectServer(
 
   return {
     ...client,
+    openTunnel: (port) => native.openTunnel(port),
     async attachTerminal(terminalId, replicaOptions) {
       // 閉じたチャネルの番号は使い回さない。サーバーから行き違いに届く前の端末の出力を、新しい複製へ混ぜないため
       if (lastChannel >= MAX_CHANNEL) throw new Error("no channel is left for terminals");

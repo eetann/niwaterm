@@ -209,6 +209,7 @@ pub fn run(options: Options, ready: impl FnOnce()) -> Result<(), String> {
         connections: HashMap::new(),
         terminals,
         channels: HashMap::new(),
+        tunnels: crate::tunnel::Tunnels::default(),
         timers: Timers::default(),
         record,
         last_typist: None,
@@ -432,6 +433,8 @@ struct Loop {
     terminals: Terminals,
     /// 接続とチャネル番号から、そのチャネルに流している端末
     channels: HashMap<(u64, u32), String>,
+    /// 接続先のホストの`localhost`への中継（[`crate::tunnel`]）
+    tunnels: crate::tunnel::Tunnels,
     timers: Timers,
     /// 端末のシェルのpidの記録（[`process_record`]）
     record: ProcessRecord,
@@ -500,6 +503,7 @@ impl Loop {
                     self.last_typist = None;
                 }
                 self.channels.retain(|(c, _), _| *c != conn);
+                self.tunnels.close_conn(conn);
                 for t in self.terminals.borrow().values() {
                     t.detach_conn(conn);
                 }
@@ -621,6 +625,13 @@ impl Loop {
 
     /// 端末のストリームのチャネルに届いたもの（入力・送り直しの依頼）
     fn stream(&mut self, conn: u64, frame: frame::Frame) {
+        if niwaterm_protocol::tunnel::is_tunnel_channel(frame.channel) {
+            if let Some(c) = self.connections.get(&conn) {
+                self.tunnels
+                    .message(conn, frame.channel, &frame.payload, &c.writer);
+            }
+            return;
+        }
         let terminals = self.terminals.borrow();
         let Some(terminal) = self
             .channels
