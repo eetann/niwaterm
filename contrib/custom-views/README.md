@@ -20,8 +20,8 @@ niwaterm.call("list") → handlers.list(payload, niwa) → niwa.shell.run(...)
 ```
 
 HTML側から見えるのは自分が定義したハンドラだけで、niwatermのAPIが丸ごと露出するわけではない。
-ハンドラの中は設定ファイルと同じ実行環境なので、`niwa`（`niwa.shell.run`・`niwa.tab`等）に加えて
-`Bun.spawn`・`node:fs`もそのまま書ける。
+ハンドラの中は設定ファイルと同じ実行環境なので、`niwa`（`niwa.shell.run`・`niwa.tab`等）を使える。
+設定ファイルと同じく、`Bun.spawn`・`node:fs`は使えない。
 
 ## 導入の流れ
 

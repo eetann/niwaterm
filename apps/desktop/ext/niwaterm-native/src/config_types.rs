@@ -69,7 +69,7 @@ fn copy_tree(from: &Path, to: &Path, skip_stamp: bool) -> io::Result<()> {
             continue;
         }
         let dest = to.join(&name);
-        // シンボリックリンクは辿った先を写す（node_modulesの型がリンクで置かれていることがある）
+        // シンボリックリンクは辿った先を写す
         let path = entry.path();
         if path.is_dir() {
             std::fs::create_dir_all(&dest)?;

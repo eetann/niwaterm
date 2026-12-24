@@ -1,6 +1,6 @@
 // キーバインドの値に関数ハンドラを取れるようにするための実行時API。
 // ADR等の議論の要点: tmuxのif-shell/run-shell/{}束ねのような専用DSLは増やさず、
-// 素のTSのif文・Bun.spawn・関数呼び出しの並びに任せる。niwaterm固有の状態・操作にアクセスする
+// 素のTSのif文・niwa.shell.run・関数呼び出しの並びに任せる。niwaterm固有の状態・操作にアクセスする
 // 部分（タイル・タブ・ポップアップ・Board・ワークスペース・クリップボード）だけをAPIとして提供する。
 //
 // 実装（createNiwaApi）はpackages/core/niwa-api.tsが持つ。このファイルは型のみで、実装への依存を持たない

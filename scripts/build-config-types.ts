@@ -3,28 +3,22 @@
 // （apps/desktop/ext/niwaterm-native/src/config_types.rs）、設定ファイルは`/// <reference path>`でそれを読む。
 //
 // 生成物:
-//   niwaterm.d.ts  … @niwaterm/configの型を`declare module`で包んだもの＋Bunの型への参照
-//   node_modules/  … bun-types・@types/node・undici-typesの宣言ファイル。`/// <reference types>`は
-//                    参照元ファイルから上向きにnode_modulesを探すため、niwaterm.d.tsの隣に置く
+//   niwaterm.d.ts  … 設定VMのグローバル（packages/config-vm/src/globals.d.ts）＋
+//                    @niwaterm/configの型を`declare module`で包んだもの
+//   tsconfig.json  … 設定ディレクトリのtsconfig.jsonがextendsする設定
 //   stamp          … 中身のハッシュ。アプリはこれを比べて同期が要るかを決める
+//
+// 設定ファイルはBunではなく設定VM（QuickJS）で評価するので、Bun・Node.jsの型は含めない。
+// 含めると、設定VMに無い`Bun.spawn`・`node:*`・`fetch`が補完に出て、型チェックも通ってしまう
 import { execFileSync } from "node:child_process";
-import {
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { join, relative } from "node:path";
 
 const projectRoot = join(import.meta.dir, "..");
 const outDir = join(projectRoot, ".config-types-build");
 const configPackageDir = join(projectRoot, "packages", "config");
+const vmGlobalsPath = join(projectRoot, "packages", "config-vm", "src", "globals.d.ts");
 
 /** 包んだ各ファイルのモジュール名の接頭辞。ユーザーが直接importする名前ではない */
 const INTERNAL_PREFIX = "@niwaterm/config/_internal/";
@@ -83,28 +77,11 @@ function buildNiwatermDts(dtsDir: string): string {
   const jsxRuntime = `declare module "@niwaterm/config/jsx-runtime" {\n\texport * from "${INTERNAL_PREFIX}jsx-runtime";\n}\n`;
   return [
     "// niwatermが生成するファイル。編集しても起動時に上書きされる",
-    '/// <reference types="bun-types" />',
     "",
+    readFileSync(vmGlobalsPath, "utf8"),
     ...modules,
     jsxRuntime,
   ].join("\n");
-}
-
-/** パッケージのpackage.jsonと宣言ファイルだけを、ディレクトリ構成を保ってコピーする */
-function copyTypesPackage(srcDir: string, destDir: string): void {
-  cpSync(srcDir, destDir, {
-    recursive: true,
-    dereference: true,
-    filter: (src) => {
-      if (statSync(src).isDirectory()) return !src.endsWith("node_modules");
-      return src.endsWith(".d.ts") || relative(srcDir, src) === "package.json";
-    },
-  });
-}
-
-/** bun-typesが参照する@types/node、@types/nodeが参照するundici-typesを順に辿って解決する */
-function resolvePackageDir(name: string, fromDir: string): string {
-  return dirname(realpathSync(Bun.resolveSync(`${name}/package.json`, fromDir)));
 }
 
 function hashDir(dir: string): string {
@@ -151,23 +128,18 @@ writeFileSync(
         strict: true,
         skipLibCheck: true,
         noEmit: true,
+        // libを省くとDOMの型まで入り、設定VMに無い`fetch`・`document`が通ってしまう
+        lib: ["ESNext"],
         types: [],
       },
       files: ["./niwaterm.d.ts"],
       include: ["../**/*.ts", "../**/*.tsx"],
-      exclude: ["../node_modules", "./node_modules"],
+      exclude: ["../node_modules"],
     },
     null,
     2,
   )}\n`,
 );
-
-const bunTypesDir = resolvePackageDir("bun-types", resolvePackageDir("@types/bun", projectRoot));
-const nodeTypesDir = resolvePackageDir("@types/node", bunTypesDir);
-const undiciTypesDir = resolvePackageDir("undici-types", nodeTypesDir);
-copyTypesPackage(bunTypesDir, join(outDir, "node_modules", "bun-types"));
-copyTypesPackage(nodeTypesDir, join(outDir, "node_modules", "@types", "node"));
-copyTypesPackage(undiciTypesDir, join(outDir, "node_modules", "undici-types"));
 
 writeFileSync(join(outDir, "stamp"), hashDir(outDir));
 
