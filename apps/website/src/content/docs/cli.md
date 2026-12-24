@@ -37,7 +37,7 @@ niwatermは、`niwa`コマンド（CLI）からも操作できる。タイルを
 | `status-bar refresh` / `toggle`                             | ステータスバーを描き直す・隠す                                      | [ステータスバー](/niwaterm/status-bar/)                                      |
 | `browser navigate` / `get-text` / `get-html` / `screenshot` | ブラウザタブを操作する・内容を取る                                  | [ブラウザタブ](/niwaterm/browser/)                                           |
 | `notify`                                                    | デスクトップ通知を出す                                              | [ベルと通知](/niwaterm/bell/)                                                |
-| `server status` / `stop` / `kill`                           | タブのプロセスを持つサーバーの様子を見る・止める                    | [閉じてもタブを動かし続ける](/niwaterm/closing/#サーバーを止める)            |
+| `server status` / `stop` / `kill`                           | タブのプロセスを動かすサーバーの様子を見る・止める                  | [閉じてもタブを動かし続ける](/niwaterm/closing/#サーバーを止める)            |
 | `server remote open` / `close` / `show`                     | 別のPC・スマホからTailscale経由で繋げるようにする                   | [別のPC・スマホから繋ぐ](/niwaterm/remote-access/)                           |
 | `font-size increase` / `decrease` / `reset`                 | フォントサイズを変える                                              | [外観](/niwaterm/appearance/#フォントと文字の色)                             |
 | `keybind list`                                              | 有効なキーバインドを一覧する                                        | [キーバインド](/niwaterm/keybindings/)                                       |
@@ -55,6 +55,14 @@ niwatermは、`niwa`コマンド（CLI）からも操作できる。タイルを
 ウィンドウが複数開いているときは、実行しているタブがあるウィンドウが対象になる。niwaterm以外から実行した場合は、最後にフォーカスしたウィンドウが対象になる。
 
 `--tab`だけを指定して`--tile`を省略すると、指定したタブがあるタイルが対象になる。存在しないIDを渡したときは、ほかの対象に置き換えずにエラーになる。
+
+## 別のPCのniwatermを操作する
+
+コマンドの前に`--host <接続先>`を付けると、Tailscale経由で繋いだ別のPC（ホストPC）のniwatermを操作する。`--host`を付けた`--tab`などの省略は、ホストPCでフォーカスしているタイルとタブが対象になる。準備と使い方は[別のPC・スマホから繋ぐ](/niwaterm/remote-access/#niwaコマンドから)を参照。
+
+```sh
+niwa --host my-desktop list
+```
 
 ## ワークスペースを名前で指定する
 

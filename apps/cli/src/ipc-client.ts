@@ -28,6 +28,14 @@ import { dirname, join } from "node:path";
 import { ServerRejectedError } from "../../../packages/protocol/src/client";
 import type { IpcCallParams } from "../../../packages/protocol/src/ipc";
 import {
+  findHost,
+  HOSTS_FILE,
+  parseHostAddress,
+  parseHostsFile,
+  type RemoteHost,
+} from "../../../packages/core/remote-hosts";
+import { HOST_ENV } from "./host-select";
+import {
   callServer,
   requestServer,
   type ServerAddress,
@@ -186,6 +194,8 @@ function wslBridgeHosts(): string[] {
 export function resolveIpcEndpoint(): IpcEndpoint {
   const remote = process.env["NIWATERM_SERVER_ADDRESS"];
   if (remote) return parseServerAddress(remote);
+  const host = process.env[HOST_ENV];
+  if (host) return resolveHostEndpoint(host);
   if (isWsl()) {
     const envPort = Number(process.env["NIWATERM_BRIDGE_PORT"]);
     const files = envPort ? null : readBridgeFiles();
@@ -205,6 +215,38 @@ export function resolveIpcEndpoint(): IpcEndpoint {
     return { kind: "tcp", hosts: wslBridgeHosts(), port, appVariant, token };
   }
   return { kind: "unix", path: process.env["NIWATERM_SOCKET"] || ipcSocketPath() };
+}
+
+/**
+ * niwatermのウィンドウで足した接続先（状態ディレクトリの`hosts.json`）。読めなければ空
+ */
+export function readRemoteHosts(): RemoteHost[] {
+  const dir = resolveStateDir();
+  if (dir === null) return [];
+  try {
+    return parseHostsFile(readFileSync(join(dir, HOSTS_FILE), "utf8"));
+  } catch {
+    return [];
+  }
+}
+
+/** 接続先のホストへの接続先 */
+export function remoteHostEndpoint(host: RemoteHost): IpcEndpoint {
+  return parseServerAddress(host.address);
+}
+
+/**
+ * `--host`で指された接続先。niwatermのウィンドウで足した接続先の名前・idか、`host:port`
+ */
+export function resolveHostEndpoint(query: string): IpcEndpoint {
+  const found = findHost(readRemoteHosts(), query);
+  if (found) return remoteHostEndpoint(found);
+  if (parseHostAddress(query)) return parseServerAddress(query);
+  const known = readRemoteHosts().map((h) => h.name);
+  return {
+    kind: "unavailable",
+    reason: `接続先「${query}」が見つかりません。niwatermのウィンドウで足した接続先の名前か、「ホスト:ポート」で指定してください${known.length > 0 ? `（足してある接続先: ${known.join(", ")}）` : ""}`,
+  };
 }
 
 /**
@@ -670,9 +712,17 @@ export interface ListTreeTab {
 
 export type ListTreeResult = { ok: true; tree: ListTree } | { ok: false; error: string };
 
-export async function getListTree(endpoint: IpcEndpoint): Promise<ListTreeResult> {
+export async function getListTree(
+  endpoint: IpcEndpoint,
+  timeoutMs?: number,
+): Promise<ListTreeResult> {
   try {
-    const res = await ipcFetch(endpoint, ipcUrl(endpoint, "/list-tree"), ipcFetchInit(endpoint));
+    const res = await ipcFetch(
+      endpoint,
+      ipcUrl(endpoint, "/list-tree"),
+      ipcFetchInit(endpoint),
+      timeoutMs,
+    );
     if (!res.ok) return { ok: false, error: `unexpected status ${res.status}` };
     const body = (await res.json()) as { workspaces?: unknown };
     if (!Array.isArray(body.workspaces)) return { ok: false, error: "malformed response" };

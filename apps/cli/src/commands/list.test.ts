@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ListTreeBoard, ListTreeTab, ListTreeTile, ListTreeWorkspace } from "../ipc-client";
-import { formatListTree, type ListPalette } from "./list";
+import { formatHostedList, formatListTree, type ListPalette } from "./list";
 
 function tile(id: string, tabIds: string[], overrides: Partial<ListTreeTile> = {}): ListTreeTile {
   return {
@@ -193,6 +193,27 @@ describe("formatListTree", () => {
       "  board-1 <state>(active) <tag>[phase: review]",
       "    tile-1 <state>(focused)",
       "      tab-1 <state>(active)",
+    ]);
+  });
+});
+
+describe("formatHostedList", () => {
+  test("自分のPCの後に接続先ごとの見出しと一覧を並べ、繋がらない接続先は理由を添える", () => {
+    const tree = { workspaces: [workspace()] };
+    const lines = formatHostedList(tree, [
+      { id: "host-1", name: "my-desktop", address: "my-desktop:47321", tree, error: null },
+      { id: "host-2", name: "office", address: "office:1", tree: null, error: "refused" },
+    ]);
+    expect(lines).toEqual([
+      "[このPC]",
+      "workspace-1 (active)",
+      "  tile-1 (focused)",
+      "    tab-1 (active)",
+      "[my-desktop] my-desktop:47321",
+      "workspace-1 (active)",
+      "  tile-1 (focused)",
+      "    tab-1 (active)",
+      "[office] office:1 (unreachable: refused)",
     ]);
   });
 });

@@ -6,6 +6,7 @@ import { cliName, docsHintLine } from "./agent-hint";
 import { buildCompletionConfig, COMPLETION_SHELLS } from "./completion";
 import { failAndExit } from "./cli-error";
 import { subCommands } from "./commands";
+import { applyHostSelection } from "./host-select";
 
 const DESCRIPTION = "niwatermターミナルアプリをCLIから操作する";
 
@@ -32,19 +33,22 @@ if (process.argv[2] === "_hook") {
   process.exit(0);
 }
 
+// `niwa --host my-desktop tab ...`の`--host`は、どのサブコマンドでも使えるよう先に取り出す
+const argv = applyHostSelection(process.argv.slice(2), process.env);
+
 // 補完スクリプトが呼ぶコマンドをPATH上の名前（niwaterm・niwa-dev）へ寄せる。
 // @gunshi/plugin-completionは実行中のbunバイナリとエントリの絶対パスをスクリプトへ埋め込むが、
 // それだとniwa-devのラッパーが渡す接続先（NIWATERM_APP_VARIANT）が落ち、
 // 開発中インスタンスを操作しているのに候補だけ普段遣いのインスタンスから引かれる。
 // bun以外の名前で起動された場合は単一実行ファイルとみなして実行ファイル名だけを埋め込む
 // 実装なので、名前を差し替えるとコマンド名だけが残る（判定が変われば絶対パスに戻るだけで壊れない）
-if (process.argv[2] === "complete" && COMPLETION_SHELLS.has(process.argv[3] ?? "")) {
+if (argv[0] === "complete" && COMPLETION_SHELLS.has(argv[1] ?? "")) {
   process.execPath = cliName();
 }
 
 // gunshiのバージョン表示はctx.env.versionをそのまま出すだけで差し込む余地が無いため、
 // cli()へ渡す前に処理する。導線はバージョン文字列をパースする側を壊さないようstderrへ出す
-if (process.argv[2] === "-v" || process.argv[2] === "--version") {
+if (argv[0] === "-v" || argv[0] === "--version") {
   console.log(VERSION);
   console.error(docsHintLine());
   process.exit(0);
@@ -60,12 +64,12 @@ const mainCommand = define({
 });
 
 try {
-  await cli(process.argv.slice(2), mainCommand, {
+  await cli(argv, mainCommand, {
     name: cliName(),
     version: VERSION,
     description: DESCRIPTION,
     renderHeader: null,
-    plugins: [completion({ config: await buildCompletionConfig(process.argv.slice(2)) })],
+    plugins: [completion({ config: await buildCompletionConfig(argv) })],
     // ctx.env.renderUsageはサブコマンドのヘルプでも使われるため、ここだけで全ヘルプに導線が付く
     renderUsage: async (ctx) =>
       `${(await renderUsage(ctx)).replace(...COMPLETE_DESCRIPTION)}\n\n${docsHintLine()}`,

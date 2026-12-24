@@ -1,5 +1,6 @@
 import {
   addHost,
+  findHost,
   normalizeHostAddress,
   parseHostAddress,
   parseHostsFile,
@@ -97,5 +98,19 @@ describe("名前・繋いでいるかの変更と削除", () => {
   test("繋いでいるかを変える・消す", () => {
     expect(setHostConnected(hosts, "host-1", false)[0]?.connected).toBe(false);
     expect(removeHost(hosts, "host-1").map((h) => h.id)).toEqual(["host-2"]);
+  });
+});
+
+describe("findHost", () => {
+  const hosts = [
+    { id: "host-1", name: "My-Desktop", address: "100.64.0.1:47321", connected: true },
+    { id: "host-2", name: "office", address: "office:47321", connected: false },
+  ];
+
+  test("id・名前（大文字小文字を問わない）・アドレスで探す", () => {
+    expect(findHost(hosts, "host-2")?.name).toBe("office");
+    expect(findHost(hosts, "my-desktop")?.id).toBe("host-1");
+    expect(findHost(hosts, "100.64.0.1:47321")?.id).toBe("host-1");
+    expect(findHost(hosts, "nope")).toBeNull();
   });
 });

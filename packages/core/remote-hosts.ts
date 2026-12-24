@@ -138,3 +138,18 @@ export function setHostConnected(
 ): RemoteHost[] {
   return hosts.map((h) => (h.id === id ? { ...h, connected } : h));
 }
+
+/**
+ * 名前・id・アドレスで接続先を探す。名前は大文字小文字を区別しない。見つからなければnull
+ */
+export function findHost(hosts: readonly RemoteHost[], query: string): RemoteHost | null {
+  const trimmed = query.trim();
+  const lower = trimmed.toLowerCase();
+  const address = normalizeHostAddress(trimmed);
+  return (
+    hosts.find((h) => h.id === trimmed) ??
+    hosts.find((h) => h.name.toLowerCase() === lower) ??
+    (address === null ? undefined : hosts.find((h) => h.address === address)) ??
+    null
+  );
+}

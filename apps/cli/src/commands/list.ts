@@ -1,7 +1,11 @@
 import { styleText } from "node:util";
 import { define } from "gunshi";
 import { failAndExit } from "../cli-error";
+import type { RemoteHost } from "../../../../packages/core/remote-hosts";
+import { targetsRemoteHost } from "../host-select";
 import {
+  readRemoteHosts,
+  remoteHostEndpoint,
   resolveIpcEndpoint,
   getListTree,
   type ListTree,
@@ -118,6 +122,47 @@ export function formatListTree(tree: ListTree, palette: ListPalette = PLAIN_PALE
   return tree.workspaces.flatMap((entry) => workspaceLines(entry, palette));
 }
 
+/** 接続先のホスト1台ぶんの一覧。繋げなければ`tree`がnullで`error`に理由 */
+export interface RemoteHostList {
+  id: string;
+  name: string;
+  address: string;
+  tree: ListTree | null;
+  error: string | null;
+}
+
+/** 自分のPCの一覧の後に、接続先のホストごとの見出しと一覧を並べる */
+export function formatHostedList(
+  local: ListTree,
+  remotes: readonly RemoteHostList[],
+  palette: ListPalette = PLAIN_PALETTE,
+): string[] {
+  const lines = [palette.name("[このPC]"), ...formatListTree(local, palette)];
+  for (const remote of remotes) {
+    const head = `${palette.name(`[${remote.name}]`)} ${palette.muted(remote.address)}`;
+    if (remote.tree === null) {
+      lines.push(`${head} ${palette.alert(`(unreachable: ${remote.error ?? "unknown"})`)}`);
+      continue;
+    }
+    lines.push(head, ...formatListTree(remote.tree, palette));
+  }
+  return lines;
+}
+
+/** 接続先が応答しないときに待つ上限。落ちているホストで自分のPCの一覧まで待たせないよう短くする */
+const REMOTE_LIST_TIMEOUT_MS = 3000;
+
+async function listRemote(host: RemoteHost): Promise<RemoteHostList> {
+  const result = await getListTree(remoteHostEndpoint(host), REMOTE_LIST_TIMEOUT_MS);
+  return {
+    id: host.id,
+    name: host.name,
+    address: host.address,
+    tree: result.ok ? result.tree : null,
+    error: result.ok ? null : result.error,
+  };
+}
+
 export default define({
   name: "list",
   description: "ワークスペース・Board・タイル・タブの一覧を表示",
@@ -128,18 +173,28 @@ export default define({
     },
   },
   run: async (ctx) => {
-    const result = await getListTree(resolveIpcEndpoint());
+    // `--host`で指したときはそのホストだけ。指していなければ、niwatermのウィンドウで繋いでいる接続先も並べる
+    const connected = targetsRemoteHost(process.env)
+      ? []
+      : readRemoteHosts().filter((h) => h.connected);
+    const [result, remotes] = await Promise.all([
+      getListTree(resolveIpcEndpoint()),
+      Promise.all(connected.map(listRemote)),
+    ]);
     if (!result.ok) {
       failAndExit(`niwatermに接続できませんでした: ${result.error}`);
     }
     if (ctx.values.json) {
+      const body = remotes.length > 0 ? { ...result.tree, remoteHosts: remotes } : result.tree;
       // タブ変数を含むため大きくなりうる。console.logはパイプ相手だと途中で切れる
       // （docs/known-issues/bun-cli-stdout-breaks-over-pipe-for-large-output.md）
-      process.stdout.write(`${JSON.stringify(result.tree, null, 2)}\n`);
+      process.stdout.write(`${JSON.stringify(body, null, 2)}\n`);
       return;
     }
-    for (const line of formatListTree(result.tree, COLOR_PALETTE)) {
-      console.log(line);
-    }
+    const lines =
+      remotes.length > 0
+        ? formatHostedList(result.tree, remotes, COLOR_PALETTE)
+        : formatListTree(result.tree, COLOR_PALETTE);
+    for (const line of lines) console.log(line);
   },
 });

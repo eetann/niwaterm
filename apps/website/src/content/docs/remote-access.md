@@ -63,11 +63,24 @@ niwa server remote close
 
 ### niwaコマンドから
 
-別のPCでは、環境変数`NIWATERM_SERVER_ADDRESS`にホストPCのアドレスとポートを入れて`niwa`を実行する。
+コマンドの前に`--host`を付けると、ホストPCのniwatermを操作する。niwatermのウィンドウで足した接続先の名前か、アドレスとポートを渡す。
 
 ```sh
-export NIWATERM_SERVER_ADDRESS=my-desktop:47321
-niwa list
+niwa --host my-desktop tab send-keys --tab tab-3 'npm test' Enter
+niwa --host my-desktop:47321 list
+```
+
+`--tab`などの対象を省くと、ホストPCでフォーカスしているタイルとタブが対象になる。続けて何度も使うときは、`--host`の代わりに環境変数`NIWATERM_HOST`へ同じ値を入れておいてもよい。
+
+`--host`を付けない`niwa list`は、このPCの一覧の後に、niwatermのウィンドウで繋いでいる接続先の一覧を見出し付きで並べる。
+
+```text
+[このPC]
+workspace-0 (active)
+  ...
+[my-desktop] my-desktop:47321
+workspace-0 (active)
+  ...
 ```
 
 別のPCからでも、ホストPCの中と同じ操作ができる。ただし、外から止めると起動し直せなくなるので、`niwa server stop`と`niwa server remote open`・`close`はホストPCでだけ実行できる。
