@@ -36,6 +36,8 @@ export type TileCommand =
   | { type: "newBrowserTab" }
   | { type: "newCustomViewTab" }
   | { type: "focusUrlBar" }
+  // hardならキャッシュを使わずに読み直す（スーパーリロード）
+  | { type: "reloadBrowserTab"; hard: boolean }
   | { type: "cycleTab"; delta: 1 | -1 }
   | { type: "renameTab" }
   | { type: "restartTab" }
@@ -295,6 +297,10 @@ export function actionToTileCommand(action: KeybindAction): TileCommand {
       return { type: "newCustomViewTab" };
     case "focus-url-bar":
       return { type: "focusUrlBar" };
+    case "reload-browser-tab":
+      return { type: "reloadBrowserTab", hard: false };
+    case "hard-reload-browser-tab":
+      return { type: "reloadBrowserTab", hard: true };
     case "next-tab":
       return { type: "cycleTab", delta: 1 };
     case "prev-tab":

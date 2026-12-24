@@ -5,6 +5,7 @@ function createFakeRpc(overrides: Partial<BrowserBridgeRpc["request"]> = {}): Br
   return {
     request: {
       browserNavigate: overrides.browserNavigate ?? (async () => ({ ok: true })),
+      browserReload: overrides.browserReload ?? (async () => ({ ok: true })),
       execBrowserJs: overrides.execBrowserJs ?? (async () => ({ ok: true, result: "" })),
     },
   };
@@ -25,6 +26,22 @@ describe("createBrowserBridge", () => {
 
     expect(result).toEqual({ ok: true });
     expect(received).toEqual({ tabId: "tab-1", url: "https://example.com" });
+  });
+
+  test("reloadはrpc.request.browserReloadへtabId/hardをそのまま渡す", async () => {
+    let received: unknown;
+    const rpc = createFakeRpc({
+      browserReload: async (p) => {
+        received = p;
+        return { ok: true };
+      },
+    });
+    const bridge = createBrowserBridge(() => rpc);
+
+    const result = await bridge.reload("tab-1", true);
+
+    expect(result).toEqual({ ok: true });
+    expect(received).toEqual({ tabId: "tab-1", hard: true });
   });
 
   test("getTextはexecBrowserJsの結果（文字列）をtextとして返す", async () => {

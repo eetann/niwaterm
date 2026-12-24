@@ -44,7 +44,7 @@ niwatermアプリ（ターミナル・マルチプレクサ・ワークスペー
 - `board worktree set <path>` / `clear` / `show` — そのBoardに紐づくワークツリーの設定・解除・表示。`worktree new`/`open`で開いたBoardには自動で付いており、`worktree open`の「既に開いているBoardか」の判定キーになる。紐づけ先が消えるとサイドバーに警告アイコンが出る。設定の`board.newTabCwd: "worktree"`と組み合わせると新しいタブがここで開く
 - `tile split` / `focus` / `resize` / `zoom` — タイルの分割・フォーカス移動・リサイズ・一時的なズーム表示切替（`focus`は`--tile`直接指定と`--direction`隣接移動のどちらか一方、`resize`はtmuxの`resize-pane`相当、`zoom`はtmuxの`resize-pane -Z`相当のトグル）
 - `popup open` / `close` / `toggle` / `promote` — タイル・タブに所属しない一時的なポップアップ画面（tmuxのpopup/floating相当。`open`は`--cwd`/`--width`/`--height`指定可、コマンド指定でワンショット実行）
-- `browser navigate` / `get-text` / `get-html` / `screenshot` — ブラウザタブ操作
+- `browser navigate` / `reload` / `get-text` / `get-html` / `screenshot` — ブラウザタブ操作（`reload --hard`でキャッシュを使わずに読み直す）
 - `sidebar switch --view <viewId>` — サイドバーに出すビューの切替（ワークスペース一覧の`workspaces`、または設定の`customViews`のid。idは`config show`で確認）
 - `status-bar refresh [--item <id>]` / `status-bar toggle [--visible on|off]` — ステータスバーの部品の評価し直し・表示切り替え（全ウィンドウ共通。部品のidは`config show`で確認）
 - `layout list` / `apply <name>` — niwaterm.config.tsまたはプロジェクトローカルの`.niwaterm/config.ts`で定義したレイアウトプリセットの一覧・適用(vde-layoutライク)。`--replace`は既存タブ・PTYを無条件でcloseするためy/n確認プロンプトが挟まる（非TTY実行だとエラーで終了する）。AIエージェントから確認なしで実行したい場合は`--replace-force`を使う。`--startup`を付けるとそのBoardが次回起動時も同じプリセットで組み直される（`board startup`で後から切替・解除可）

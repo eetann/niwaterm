@@ -155,6 +155,22 @@ export const COMMAND_PALETTE_ACTIONS: readonly CommandPaletteActionDef[] = [
     keywords: ["address bar", "location", "url", "goto"],
   },
   {
+    action: "reload-browser-tab",
+    labelEn: "Reload Browser Tab",
+    label: "ブラウザタブを再読み込み",
+    category: "タブ",
+    icon: "rotate-cw",
+    keywords: ["refresh"],
+  },
+  {
+    action: "hard-reload-browser-tab",
+    labelEn: "Hard Reload Browser Tab",
+    label: "ブラウザタブをキャッシュを使わずに再読み込み",
+    category: "タブ",
+    icon: "refresh-ccw-dot",
+    keywords: ["super reload", "refresh", "cache", "no-cache"],
+  },
+  {
     action: "next-tab",
     labelEn: "Next Tab",
     label: "次のタブへ切り替え",

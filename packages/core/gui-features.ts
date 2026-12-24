@@ -32,6 +32,7 @@ export const GUI_METHODS = {
   customViews: "gui.customViews",
   activateWindow: "gui.activateWindow",
   browserNavigate: "gui.browser.navigate",
+  browserReload: "gui.browser.reload",
   browserGetText: "gui.browser.getText",
   browserGetHtml: "gui.browser.getHtml",
   browserGetUrl: "gui.browser.getUrl",
@@ -53,6 +54,7 @@ export function remoteGuiFeatures(call: GuiCall): GuiFeatures {
   const ask = <T>(method: string, params: unknown = null) => call(method, params) as Promise<T>;
   const browserBridge: BrowserBridge = {
     navigate: (tabId, url) => ask(GUI_METHODS.browserNavigate, { tabId, url }),
+    reload: (tabId, hard) => ask(GUI_METHODS.browserReload, { tabId, hard }),
     getText: (tabId) => ask(GUI_METHODS.browserGetText, { tabId }),
     getHtml: (tabId) => ask(GUI_METHODS.browserGetHtml, { tabId }),
     getUrl: (tabId) => ask(GUI_METHODS.browserGetUrl, { tabId }),
@@ -106,6 +108,8 @@ export function guiFeatureHandlers(
     },
     [GUI_METHODS.browserNavigate]: async (params) =>
       browserBridge.navigate(tabIdOf(params), fields(params)["url"] as string),
+    [GUI_METHODS.browserReload]: async (params) =>
+      browserBridge.reload(tabIdOf(params), fields(params)["hard"] === true),
     [GUI_METHODS.browserGetText]: async (params) => browserBridge.getText(tabIdOf(params)),
     [GUI_METHODS.browserGetHtml]: async (params) => browserBridge.getHtml(tabIdOf(params)),
     [GUI_METHODS.browserGetUrl]: async (params) => browserBridge.getUrl(tabIdOf(params)),

@@ -249,6 +249,10 @@ const UNASSIGNED_BINDING_ACTIONS = [
   // clear-board-startupも既定キーを持たない（起動時レイアウトの付け外しはサイドバーの右クリック・
   // コマンドパレット・CLIから行える操作で、付ける側のプリセット選択がキーで完結しないため）
   "clear-board-startup",
+  // reload-browser-tab・hard-reload-browser-tabも既定キーを持たない（ブラウザタブを使う人だけの操作で、
+  // ツールバーの再読み込みボタン（Shift+クリックでスーパーリロード）からも行えるため）
+  "reload-browser-tab",
+  "hard-reload-browser-tab",
   // prev-sidebar-viewも既定キーを持たない（customViewが1つだけならnext-sidebar-viewの往復で足りるため）
   "prev-sidebar-view",
   // toggle-status-bar・refresh-status-barも既定キーを持たない（バーを隠すのは画面を広く使いたい人の

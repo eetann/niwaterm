@@ -48,6 +48,8 @@ export const KEYBIND_ACTIONS = [
   "new-browser-tab",
   "new-custom-view-tab",
   "focus-url-bar",
+  "reload-browser-tab",
+  "hard-reload-browser-tab",
   "next-tab",
   "prev-tab",
   "rename-tab",

@@ -11,6 +11,10 @@ import {
   parseBrowserKeyForwardMessage,
 } from "../../../packages/core/browser-key-forward";
 import { buildBrowserDragShimScript } from "../../../packages/core/browser-drag-shim";
+import {
+  buildHardReloadScript,
+  HARD_RELOAD_HEADERS,
+} from "../../../packages/core/browser-hard-reload";
 import { remoteHostContext } from "../server/host-context";
 import { AppInfo } from "niwaterm-native";
 import { hostPlatform } from "../host-platform";
@@ -64,6 +68,9 @@ function bootstrapScript(handlerNames: string[]): string {
     window.dispatchEvent(new Event("niwaterm:ready"));
   })();`;
 }
+
+/** スーパーリロードの下ごしらえ（ページの中でのキャッシュの掃除）を待つ長さ。過ぎたらそのまま読み直す */
+const HARD_RELOAD_PREPARE_TIMEOUT_MS = 10_000;
 
 /** `file:`のURLをファイルのパスにする（Windowsは`file:///C:/...`） */
 function filePathOf(url: string): string {
@@ -124,13 +131,33 @@ export function BrowserTab(props: BrowserTabProps) {
   const tunnel = view ? null : (remoteHostContext()?.tunnelUrls ?? null);
   const toLocal = (u: string) => (tunnel ? tunnel.toLocal(u) : u);
   const fromLocal = (u: string) => (tunnel ? tunnel.fromLocal(u) : u);
-  const slot = webViewSlot(tabId);
-  const toolbar = createBrowserToolbarState(url);
-  cleanup(() => slot.dispose());
   // 再読み込みで開き直すURL。インラインのHTMLには開き直すURLが無いのでnull
   const currentSrc = signal<string | null>(html !== null ? null : (served ?? toLocal(url)));
   // 再読み込みは`reload()`ではなく今のURLの`load`にする。最初の読み込みが失敗した
-  // （開発サーバーがまだ立っていない）WebViewは`reload()`しても何も描かず、URLを開き直したときだけ描くため
+  // （開発サーバーがまだ立っていない）WebViewは`reload()`しても何も描かず、URLを開き直したときだけ描くため。
+  // スーパーリロードは、先にページの中でキャッシュを掃除してから読み直す（packages/core/browser-hard-reload.ts）
+  const reload = async (hard: boolean) => {
+    const webView = slot.get();
+    if (!webView) return;
+    if (hard) {
+      try {
+        await webView.evaluate(buildHardReloadScript(), {
+          timeout: HARD_RELOAD_PREPARE_TIMEOUT_MS,
+        });
+      } catch {
+        // 読み込みに失敗したページ・evaluateの無い環境では掃除できない。ページ本体だけでも新しく読む
+      }
+      // 掃除を待つ間にタブが閉じられていたら読み直さない
+      if (slot.get() !== webView) return;
+    }
+    const src = untracked(currentSrc);
+    if (src === null) webView.reload();
+    else if (hard) webView.load({ src, headers: { ...HARD_RELOAD_HEADERS } });
+    else webView.load({ src });
+  };
+  const slot = webViewSlot(tabId, reload);
+  const toolbar = createBrowserToolbarState(url);
+  cleanup(() => slot.dispose());
   const toolbarTarget = () => {
     const webView = slot.get();
     if (!webView) return null;
@@ -138,11 +165,7 @@ export function BrowserTab(props: BrowserTabProps) {
       goBack: () => webView.goBack(),
       goForward: () => webView.goForward(),
       load: (options: { src: string }) => webView.load({ ...options, src: toLocal(options.src) }),
-      reload: () => {
-        const src = untracked(currentSrc);
-        if (src === null) webView.reload();
-        else webView.load({ src });
-      },
+      reload: (hard: boolean) => void reload(hard),
     };
   };
 

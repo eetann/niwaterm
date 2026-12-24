@@ -134,6 +134,15 @@ function parseBrowserNavigateBody(body: unknown): BrowserNavigateRequestBody | n
   return { ...tabIdBody, url: b.url };
 }
 
+/** `hard`は省略するとfalse（通常の再読み込み） */
+function parseBrowserReloadBody(body: unknown): { tabId: string; hard: boolean } | null {
+  const tabIdBody = parseTabIdBody(body);
+  if (!tabIdBody) return null;
+  const b = body as { hard?: unknown };
+  if (b.hard !== undefined && typeof b.hard !== "boolean") return null;
+  return { tabId: tabIdBody.tabId, hard: b.hard === true };
+}
+
 interface NewTabRequestBody extends TileIdRequestBody {
   url?: string;
   customView?: boolean;
@@ -1730,6 +1739,29 @@ export function createIpcHandler(deps: IpcHandlerDeps): IpcHandler {
     if (!result.ok) return c.json({ ok: false, error: result.error }, 409);
     // bun側のURLはwebviewのdid-navigate（browserUrlChanged）で追従させ、ここでは書き換えない。
     // 要求したURLで上書きすると、リダイレクト後の最終URLが要求時のURLへ戻ってしまう
+    return c.json({ ok: true });
+  });
+
+  // ブラウザタブを再読み込みする。hard:trueならキャッシュを使わずに読み直す（スーパーリロード）。
+  // 対象タブの所属ワークスペースが非アクティブなら、browser-navigateと同じく409を返す
+  app.post("/browser-reload", async (c) => {
+    const body = readJsonBody(c);
+    if (body === undefined) return c.json({ ok: false, error: "invalid JSON body" }, 400);
+    const parsed = parseBrowserReloadBody(body);
+    if (!parsed) {
+      return c.json({ ok: false, error: "expected { tabId: string, hard?: boolean }" }, 400);
+    }
+    const location = workspaceManager.locateBrowserTab(parsed.tabId);
+    if (!location)
+      return c.json({ ok: false, error: `browser tab not found: ${parsed.tabId}` }, 404);
+    if (!workspaceManager.isWorkspaceActive(location.workspaceId)) {
+      return c.json(
+        { ok: false, error: `tab's workspace is not active; call show-tab first: ${parsed.tabId}` },
+        409,
+      );
+    }
+    const result = await browserBridge.reload(parsed.tabId, parsed.hard);
+    if (!result.ok) return c.json({ ok: false, error: result.error }, 409);
     return c.json({ ok: true });
   });
 

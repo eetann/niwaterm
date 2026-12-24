@@ -23,6 +23,7 @@ function recordingFeatures() {
     activateWindow: record("activateWindow", undefined),
     browserBridge: {
       navigate: async (...args) => record("navigate", { ok: true as const })(...args),
+      reload: async (...args) => record("reload", { ok: true as const })(...args),
       getText: async (...args) => record("getText", { ok: true as const, text: "t" })(...args),
       getHtml: async (...args) => record("getHtml", { ok: true as const, html: "h" })(...args),
       getUrl: async (...args) => record("getUrl", { ok: true as const, url: "u" })(...args),
@@ -71,6 +72,7 @@ describe("remoteGuiFeatures", () => {
     expect(await remote.browserBridge.navigate("tab-1", "https://example.com")).toEqual({
       ok: true,
     });
+    expect(await remote.browserBridge.reload("tab-1", true)).toEqual({ ok: true });
     expect(await remote.browserBridge.getText("tab-1")).toEqual({ ok: true, text: "t" });
     expect(await remote.browserBridge.getHtml("tab-1")).toEqual({ ok: true, html: "h" });
     expect(await remote.browserBridge.getUrl("tab-1")).toEqual({ ok: true, url: "u" });
@@ -91,6 +93,7 @@ describe("remoteGuiFeatures", () => {
       ["activateWindow", "w2"],
       ["activateWindow", null],
       ["navigate", "tab-1", "https://example.com"],
+      ["reload", "tab-1", true],
       ["getText", "tab-1"],
       ["getHtml", "tab-1"],
       ["getUrl", "tab-1"],

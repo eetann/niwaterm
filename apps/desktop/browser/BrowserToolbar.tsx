@@ -1,10 +1,10 @@
-// ブラウザタブの上の、戻る・進む・再読み込みのボタンとURL欄。
+// ブラウザタブの上の、戻る・進む・再読み込みのボタンとURL欄。再読み込みはShiftを押しながらでスーパーリロードになる。
 
 import { signal, untracked, View, type ViewRef } from "nsh";
 import { Input } from "nsh/base";
 import { normalizeUrl } from "../../../packages/core/normalize-url";
 import type { TabId } from "../../../packages/core/tile-layout";
-import { ICON_BUTTON_CLASS } from "../ui/hint";
+import { Hint, ICON_BUTTON_CLASS } from "../ui/hint";
 import { Icon, lucideIcon } from "../ui/icons";
 
 const ARROW_LEFT = lucideIcon("arrow-left") ?? [];
@@ -26,7 +26,8 @@ export function focusBrowserUrl(tabId: TabId): boolean {
 export interface BrowserToolbarTarget {
   goBack(): void;
   goForward(): void;
-  reload(): void;
+  /** `hard`ならキャッシュを使わずに読み直す（スーパーリロード） */
+  reload(hard: boolean): void;
   load(options: { src: string }): void;
 }
 
@@ -87,7 +88,8 @@ export function BrowserToolbar(props: {
         testID="browser-reload"
         class={ICON_BUTTON_CLASS}
         accessibilityLabel="再読み込み"
-        onPress={() => props.target()?.reload()}
+        tooltip={<Hint label="再読み込み" shortcut="Shift+クリックでスーパーリロード" />}
+        onPress={(e) => props.target()?.reload(e.modifiers.shift)}
       >
         <Icon icon={ROTATE_CW} />
       </View>

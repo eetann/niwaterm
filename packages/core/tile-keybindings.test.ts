@@ -203,6 +203,17 @@ describe("createKeybindResolver（デフォルトキーバインド・prefix方�
     expect(actionToTileCommand("focus-url-bar")).toEqual({ type: "focusUrlBar" });
   });
 
+  test("reload-browser-tab・hard-reload-browser-tab はブラウザタブの再読み込みコマンドへ変換される", () => {
+    expect(actionToTileCommand("reload-browser-tab")).toEqual({
+      type: "reloadBrowserTab",
+      hard: false,
+    });
+    expect(actionToTileCommand("hard-reload-browser-tab")).toEqual({
+      type: "reloadBrowserTab",
+      hard: true,
+    });
+  });
+
   test("move-board-* は並び替え・別ワークスペースへの移動コマンドへ変換される", () => {
     expect(actionToTileCommand("move-board-up")).toEqual({ type: "moveBoard", delta: -1 });
     expect(actionToTileCommand("move-board-down")).toEqual({ type: "moveBoard", delta: 1 });

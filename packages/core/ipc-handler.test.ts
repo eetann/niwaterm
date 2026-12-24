@@ -26,6 +26,7 @@ const projects = new Map<string, LayoutsConfig>();
 
 const UNAVAILABLE_BROWSER_BRIDGE: BrowserBridge = {
   navigate: async () => ({ ok: false, error: "browser bridge not available" }),
+  reload: async () => ({ ok: false, error: "browser bridge not available" }),
   getText: async () => ({ ok: false, error: "browser bridge not available" }),
   getHtml: async () => ({ ok: false, error: "browser bridge not available" }),
   getUrl: async () => ({ ok: false, error: "browser bridge not available" }),
@@ -150,6 +151,7 @@ function resolvePending(mgr: WorkspaceManager, cols = 80, rows = 24): void {
 function createFakeBrowserBridge(overrides: Partial<BrowserBridge> = {}): BrowserBridge {
   return {
     navigate: overrides.navigate ?? (async () => ({ ok: true })),
+    reload: overrides.reload ?? (async () => ({ ok: true })),
     getText: overrides.getText ?? (async () => ({ ok: true, text: "fake-text" })),
     getHtml: overrides.getHtml ?? (async () => ({ ok: true, html: "<html></html>" })),
     getUrl: overrides.getUrl ?? (async () => ({ ok: true, url: "https://example.com/" })),
@@ -2189,6 +2191,63 @@ describe("POST /browser-navigate, GET /browser-get-text, GET /browser-get-html",
       ok: false,
       error: "navigation timed out waiting for page load",
     });
+  });
+
+  test("browser-reload: hardを付けるとスーパーリロード、省略すると通常の再読み込みをbrowserBridge.reloadへ頼む", async () => {
+    const { mgr } = createTestWorkspaceManager();
+    const tileId = (mgr.snapshot().workspace.board!.layout as TileLeaf).id;
+    const tabId = mgr.newBrowserTab(tileId, "https://example.com") as string;
+    const received: unknown[] = [];
+    const bridge = createFakeBrowserBridge({
+      reload: async (t, hard) => {
+        received.push({ tabId: t, hard });
+        return { ok: true };
+      },
+    });
+    serve(
+      mgr,
+      () => [],
+      () => {},
+      bridge,
+    );
+
+    for (const body of [{ tabId, hard: true }, { tabId }]) {
+      const res = await request("/browser-reload", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: true });
+    }
+    expect(received).toEqual([
+      { tabId, hard: true },
+      { tabId, hard: false },
+    ]);
+  });
+
+  test("browser-reload: terminalタブは404、非アクティブなワークスペースのタブは409、hardが真偽値でなければ400", async () => {
+    const { mgr } = createTestWorkspaceManager();
+    const tileId = (mgr.snapshot().workspace.board!.layout as TileLeaf).id;
+    const terminalTabId = (mgr.snapshot().workspace.board!.layout as TileLeaf).activeTabId;
+    const tabId = mgr.newBrowserTab(tileId, "https://example.com") as string;
+    serve(
+      mgr,
+      () => [],
+      () => {},
+      createFakeBrowserBridge(),
+    );
+    const post = (body: unknown) =>
+      request("/browser-reload", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+
+    expect((await post({ tabId, hard: "yes" })).status).toBe(400);
+    expect((await post({ tabId: terminalTabId })).status).toBe(404);
+    mgr.newWorkspace();
+    expect((await post({ tabId })).status).toBe(409);
   });
 
   test("browser-get-text: 対象がブラウザタブでアクティブなワークスペースならテキストを返す", async () => {

@@ -4,12 +4,15 @@
 import type { TabId } from "./tile-layout";
 
 export type BrowserNavigateResult = { ok: true } | { ok: false; error: string };
+export type BrowserReloadResult = { ok: true } | { ok: false; error: string };
 export type BrowserGetTextResult = { ok: true; text: string } | { ok: false; error: string };
 export type BrowserGetHtmlResult = { ok: true; html: string } | { ok: false; error: string };
 export type BrowserGetUrlResult = { ok: true; url: string } | { ok: false; error: string };
 
 export interface BrowserBridge {
   navigate(tabId: TabId, url: string): Promise<BrowserNavigateResult>;
+  /** 再読み込みする。`hard`ならキャッシュを使わずに読み直す（スーパーリロード） */
+  reload(tabId: TabId, hard: boolean): Promise<BrowserReloadResult>;
   getText(tabId: TabId): Promise<BrowserGetTextResult>;
   getHtml(tabId: TabId): Promise<BrowserGetHtmlResult>;
   getUrl(tabId: TabId): Promise<BrowserGetUrlResult>;
@@ -21,6 +24,10 @@ export interface BrowserBridgeRpc {
     browserNavigate(p: {
       tabId: TabId;
       url: string;
+    }): Promise<{ ok: true } | { ok: false; error: string }>;
+    browserReload(p: {
+      tabId: TabId;
+      hard: boolean;
     }): Promise<{ ok: true } | { ok: false; error: string }>;
     execBrowserJs(p: {
       tabId: TabId;
@@ -48,6 +55,7 @@ export function createBrowserBridge(getRpc: (tabId: TabId) => BrowserBridgeRpc):
 
   return {
     navigate: (tabId, url) => getRpc(tabId).request.browserNavigate({ tabId, url }),
+    reload: (tabId, hard) => getRpc(tabId).request.browserReload({ tabId, hard }),
     async getText(tabId) {
       const r = await execText(tabId, GET_TEXT_CODE);
       return r.ok ? { ok: true, text: r.value } : r;

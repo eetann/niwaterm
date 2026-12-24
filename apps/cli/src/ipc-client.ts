@@ -1679,6 +1679,17 @@ export function browserNavigate(
   return postJson(endpoint, "/browser-navigate", { tabId, url });
 }
 
+export type BrowserReloadResult = { ok: true } | { ok: false; error: string };
+
+/** ブラウザタブを再読み込みする。`hard`ならキャッシュを使わずに読み直す（スーパーリロード） */
+export function browserReload(
+  endpoint: IpcEndpoint,
+  tabId: TabId,
+  hard: boolean,
+): Promise<BrowserReloadResult> {
+  return postJson(endpoint, "/browser-reload", { tabId, hard });
+}
+
 export type BrowserGetTextResult = { ok: true; text: string } | { ok: false; error: string };
 
 /** ブラウザタブの表示内容をプレーンテキストで取得する */

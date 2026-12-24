@@ -2,6 +2,7 @@
 // 対象はフォーカス中のタイル・そのアクティブなタブ・アクティブなBoard・ワークスペース。
 
 import { focusBrowserUrl } from "../browser/BrowserToolbar";
+import { reloadBrowserTab } from "../browser/browser-bridge";
 import { DEFAULT_RESIZE_AMOUNT } from "../../../packages/core/niwa-api";
 import type { StatusBarOps } from "../../../packages/core/ipc-handler";
 import type { UiRequest } from "../layout/BoardDialogs";
@@ -333,6 +334,11 @@ export function runTileCommand(command: TileCommand, target: CommandTarget): voi
       return;
     case "focusUrlBar":
       if (tabId !== null && !focusBrowserUrl(tabId)) target.log("ブラウザタブではありません");
+      return;
+    case "reloadBrowserTab":
+      if (tabId !== null && !reloadBrowserTab(tabId, command.hard)) {
+        target.log("ブラウザタブではありません");
+      }
       return;
     default: {
       // 新しいコマンドを足して、ここで扱い忘れたら型エラーにする
