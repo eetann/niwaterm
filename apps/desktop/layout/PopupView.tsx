@@ -112,7 +112,7 @@ function PopupToolbar(
     props.onRefocus?.();
   };
   return (
-    <View class="h-6 flex-row items-center justify-between bg-muted px-2">
+    <View class="h-6 flex-row items-center justify-between bg-popover px-2">
       <View
         testID="popup-move-handle"
         class="h-full flex-1"
