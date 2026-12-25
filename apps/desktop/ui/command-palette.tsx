@@ -5,6 +5,7 @@ import { keymap, signal, Text, View } from "nsh";
 import { Command, type CommandRef, Dialog } from "nsh/base";
 import { Icon, lucideIcon, CircleQuestionMark } from "./icons";
 import { type PaletteItem, shownPaletteIds, stepPaletteHighlight } from "./command-palette-items";
+import { INPUT_SELECTION } from "./input-selection";
 
 export interface CommandPaletteProps {
   items: () => PaletteItem[];
@@ -73,7 +74,7 @@ export function CommandPalette(props: CommandPaletteProps) {
           group: item.group,
         }))}
         searchBarClass="border-b border-border px-3 py-2"
-        searchClass="text-sm text-popover-foreground"
+        searchClass={`text-sm text-popover-foreground ${INPUT_SELECTION}`}
         listClass="max-h-96 p-1"
         itemClass="cursor-pointer rounded-sm px-2 py-1.5 focus:bg-accent"
         groupClass="px-2 pt-2 pb-1 text-xs text-muted-foreground"

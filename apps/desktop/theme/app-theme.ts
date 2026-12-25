@@ -13,6 +13,35 @@ function translucent(color: string, opacity: number): string {
   return mix(color, Math.max(0, opacity) * 100, "transparent");
 }
 
+/** `#rgb`・`#rrggbb`・`#rrggbbaa`（不透明度は捨てる）を0〜1のRGBで読む。それ以外の書き方はnull */
+function parseHex(color: string): [number, number, number] | null {
+  const hex = color.trim().replace(/^#/, "");
+  if (!/^[0-9a-fA-F]+$/.test(hex)) return null;
+  const channel = (i: number, len: number) =>
+    parseInt(hex.slice(i, i + len).repeat(3 - len), 16) / 255;
+  if (hex.length === 3) return [channel(0, 1), channel(1, 1), channel(2, 1)];
+  if (hex.length === 6 || hex.length === 8) return [channel(0, 2), channel(2, 2), channel(4, 2)];
+  return null;
+}
+
+/**
+ * ウィンドウの外観（OSの明暗）をテーマの地の明暗に合わせるための値。入力欄の選択色や
+ * 非アクティブなウィンドウの選択色はOSの外観で決まるので、OSの明暗のままだと地と食い違って
+ * 選択中の文字が埋もれる。地の色が読めないときはOSに任せる
+ */
+export function colorSchemeFor(background: string): "light" | "dark" | "system" {
+  const rgb = parseHex(background);
+  if (!rgb) return "system";
+  const [r, g, b] = rgb.map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)) as [
+    number,
+    number,
+    number,
+  ];
+  // WCAGの相対輝度。黒・白それぞれとのコントラスト比が等しくなる0.179を境にする
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return luminance > 0.179 ? "light" : "dark";
+}
+
 export function themeFromAppearance(a: ResolvedAppearanceConfig): Theme {
   const fg = a.foreground;
   const bg = a.background;

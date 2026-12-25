@@ -1,5 +1,16 @@
 import type { StatusBarContext } from "@niwaterm/config";
-import { cleanup, effect, Image, mount, openUrl, setTheme, signal, untracked, View } from "nsh";
+import {
+  cleanup,
+  effect,
+  Image,
+  mount,
+  openUrl,
+  setColorScheme,
+  setTheme,
+  signal,
+  untracked,
+  View,
+} from "nsh";
 import { Application, displays, Window, type WindowRef } from "nsh/desktop";
 import { AppInfo } from "niwaterm-native";
 import {
@@ -32,7 +43,7 @@ import type { AppStates } from "./layout/app-state";
 import { BoardView } from "./layout/BoardView";
 import { detectShellProfiles } from "./terminal/shell-profiles";
 import { setTerminalColors } from "./terminal/session";
-import { themeFromAppearance } from "./theme/app-theme";
+import { colorSchemeFor, themeFromAppearance } from "./theme/app-theme";
 import { backgroundLayerOf } from "./theme/background";
 import { themeRevision } from "./ui/icons";
 import { StatusBar, useStatusBar } from "./ui/status-bar";
@@ -89,6 +100,8 @@ function useAppTheme(config: AppConfig): void {
       const theme = themeFromAppearance(config.resolved().appearance);
       // setThemeはnshのテーマのsignalへ書く。設定を外の状態へ渡す一手なので追跡から外す
       untracked(() => setTheme(theme));
+      const scheme = colorSchemeFor(config.resolved().appearance.background);
+      untracked(() => setColorScheme(scheme));
       // 自分が増やした値を読んで、この効果を回し直さないため
       untracked(() => themeRevision.update((n) => n + 1));
     } catch (err) {

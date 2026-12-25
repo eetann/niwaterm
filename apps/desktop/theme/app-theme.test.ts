@@ -1,7 +1,7 @@
 import { setTheme, token } from "nsh";
 import { expect, test } from "nsh/test";
 import { defaultAppearance } from "../../../packages/config/src/appearance";
-import { themeFromAppearance } from "./app-theme";
+import { colorSchemeFor, themeFromAppearance } from "./app-theme";
 
 test("既定のappearanceから作ったテーマをnshが読める", () => {
   setTheme(themeFromAppearance(defaultAppearance));
@@ -31,4 +31,17 @@ test("backgroundOpacityが1未満なら、ウィンドウとサイドバーの�
   expect(token("chrome").slice(7)).not.toBe("ff");
   expect(token("background")).toBe("#1e1e2eff");
   setTheme(null);
+});
+
+test("地の明るさから、ウィンドウの外観の明暗を決める", () => {
+  expect(colorSchemeFor("#1e1e2e")).toBe("dark");
+  expect(colorSchemeFor("#fbf1c7")).toBe("light");
+  expect(colorSchemeFor("#fdf6e3")).toBe("light");
+  expect(colorSchemeFor("#fff")).toBe("light");
+  expect(colorSchemeFor("#000000ff")).toBe("dark");
+});
+
+test("地の色が読めないときはOSの外観に任せる", () => {
+  expect(colorSchemeFor("rgb(255, 255, 255)")).toBe("system");
+  expect(colorSchemeFor("#12345")).toBe("system");
 });

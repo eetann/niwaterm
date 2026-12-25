@@ -24,14 +24,14 @@ import type { JSX } from "nsh/jsx-runtime";
 import { Check, ChevronDown, ChevronRight, CircleQuestionMark, Icon, lucideIcon } from "./icons";
 import { ICON_TONE_TOKEN, toTone, withUserClass } from "./ui-node-model";
 import type { UiContext } from "./ui-node";
+import { INPUT_SELECTION } from "./input-selection";
 
 type RenderAll = (content: () => UiElement["children"], ctx: UiContext) => JSX.Element;
 
 /** ダイアログの外で入力部品を描こうとしたときに、1度だけ知らせる */
 let warnedOutsideForm = false;
 
-const FIELD_BOX =
-  "rounded-md border border-input px-2 text-sm text-foreground focus:ring-2 focus:ring-ring disabled:opacity-50";
+const FIELD_BOX = `rounded-md border border-input px-2 text-sm text-foreground focus:ring-2 focus:ring-ring disabled:opacity-50 ${INPUT_SELECTION}`;
 const POPUP_CLASS = "max-h-72 min-w-40 rounded-md border border-border bg-popover p-1 shadow-md";
 const OPTION_CLASS =
   "cursor-pointer rounded-sm px-2 py-1 text-sm text-popover-foreground focus:bg-accent checked:text-primary disabled:opacity-50";
@@ -151,7 +151,7 @@ export function renderRich(el: UiElement, ctx: UiContext, renderAll: RenderAll):
           searchPlaceholder="絞り込む..."
           popupClass={POPUP_CLASS}
           itemClass={OPTION_CLASS}
-          searchClass="border-b border-border px-2 py-1 text-sm text-popover-foreground"
+          searchClass={`border-b border-border px-2 py-1 text-sm text-popover-foreground ${INPUT_SELECTION}`}
           onChange={(e) => b.set(e.value ?? "")}
           trigger={
             <View

@@ -6,6 +6,7 @@ import { normalizeUrl } from "../../../packages/core/normalize-url";
 import type { TabId } from "../../../packages/core/tile-layout";
 import { Hint, ICON_BUTTON_CLASS } from "../ui/hint";
 import { Icon, lucideIcon } from "../ui/icons";
+import { INPUT_SELECTION } from "../ui/input-selection";
 
 const ARROW_LEFT = lucideIcon("arrow-left") ?? [];
 const ARROW_RIGHT = lucideIcon("arrow-right") ?? [];
@@ -95,7 +96,7 @@ export function BrowserToolbar(props: {
       </View>
       <Input
         testID="browser-url"
-        class="h-6 flex-1 rounded-md border border-input px-2 text-xs text-foreground"
+        class={`h-6 flex-1 rounded-md border border-input px-2 text-xs text-foreground ${INPUT_SELECTION}`}
         value={state.url()}
         selectTextOnFocus
         ref={(node) => {

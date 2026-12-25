@@ -29,6 +29,7 @@ import { ConfigSummaryDialog } from "../ui/config-summary-dialog";
 import { type ConfirmChecked, ConfirmDialog, type ConfirmRequest } from "../ui/confirm-dialog";
 import type { AppState } from "./app-state";
 import { WORKSPACES_VIEW_ID } from "./Sidebar";
+import { INPUT_SELECTION } from "../ui/input-selection";
 
 /** キーバインド・パレットから頼まれる、ダイアログを開く操作。対象はフォーカス中のウィンドウ */
 export type UiRequest =
@@ -537,7 +538,7 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
               accessibilityLabel="候補"
               items={current().items}
               searchBarClass="border-b border-border px-3 py-2"
-              searchClass="text-sm text-popover-foreground"
+              searchClass={`text-sm text-popover-foreground ${INPUT_SELECTION}`}
               listClass="max-h-72 p-1"
               itemClass="cursor-pointer rounded-sm px-2 py-1.5 text-sm text-popover-foreground focus:bg-accent checked:text-primary"
               onSelect={(e) => {
@@ -587,7 +588,7 @@ export function useBoardDialogs(options: BoardDialogsOptions): BoardDialogs {
             <Input
               ref={(ref) => promptInput.set(ref)}
               testID={current().testID}
-              class="h-8 rounded-md border border-input px-2 text-sm text-foreground"
+              class={`h-8 rounded-md border border-input px-2 text-sm text-foreground ${INPUT_SELECTION}`}
               defaultValue={current().value}
               placeholder={current().placeholder}
               autoFocus

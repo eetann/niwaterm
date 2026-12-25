@@ -15,6 +15,7 @@ import {
   quoteShellArg,
 } from "../../../packages/core/command-template";
 import { Icon, lucideIcon, CircleQuestionMark } from "./icons";
+import { INPUT_SELECTION } from "./input-selection";
 
 export interface CommandTemplateDialogProps {
   /** 選択肢を取り寄せている間はnull（読み込み中として出す） */
@@ -48,8 +49,8 @@ function FieldRow(props: {
   const { field } = props;
   const inputClass = () =>
     props.invalid()
-      ? "h-8 rounded-md border border-destructive px-2 text-sm text-foreground"
-      : "h-8 rounded-md border border-input px-2 text-sm text-foreground";
+      ? `h-8 rounded-md border border-destructive px-2 text-sm text-foreground ${INPUT_SELECTION}`
+      : `h-8 rounded-md border border-input px-2 text-sm text-foreground ${INPUT_SELECTION}`;
   return (
     <View class="gap-1">
       <Text class="text-xs text-muted-foreground">{field.label}</Text>
