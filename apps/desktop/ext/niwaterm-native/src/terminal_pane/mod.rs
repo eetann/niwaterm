@@ -520,6 +520,8 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
             }
             if sink.node().is_some() {
                 sink.focus();
+                // nshの中で既にフォーカスを持っている入力欄にはon_focusが来ないので、ここでも取り返す
+                ime_window::reclaim_focus_from_child();
             } else if frames_left > 0 {
                 drop(request_animation_frame(move |_| {
                     focus_when_drawn(sink, want, frames_left - 1);
@@ -1207,7 +1209,7 @@ pub fn TerminalPane(props: TerminalPaneProps, cx: Scope<TerminalPaneEvent>) -> i
                     .paste_behavior(PasteBehavior::Report)
                     .on_paste(on_paste)
                     .on_focus(move || {
-                        ime_window::install();
+                        ime_window::reclaim_focus_from_child();
                         focused.set(true);
                         cx.emit(TerminalPaneEvent::Focus);
                     })

@@ -18,6 +18,9 @@
 //! 差し替えて（スレッドをまたげない`SetWindowSubclass`ではなく`SetWindowLongPtrW`で）UIスレッドで受け取る
 //!
 //! 詳細: docs/known-issues/nsh-windows-ime-candidates-vanish-after-reactivation.md
+//!
+//! ブラウザタブのWebViewからキー入力のフォーカスを取り返す処理（[`reclaim_focus_from_child`]）も、
+//! UIスレッドで動かす必要があるので同じ差し替えたプロシージャで受け取る
 
 /// このプロセスの見えているトップレベルウィンドウと、それと同じスレッドの子ウィンドウのうち、
 /// まだ差し替えていないものを差し替える（ブラウザタブのWebViewなど、別のスレッドのウィンドウには触らない）。
@@ -88,8 +91,40 @@ const RESET_AFTER_CHILD: usize = 2;
 #[cfg(windows)]
 const PLACE_CANDIDATES: usize = 3;
 
+/// 頼みのwparam。キー入力のフォーカスが子（ブラウザタブのWebView）にあれば、トップレベルのウィンドウへ戻す
+#[cfg(windows)]
+const RECLAIM_FOCUS: usize = 4;
+
 #[cfg(not(windows))]
 pub(super) fn install() {}
+
+/// キー入力のフォーカスがウィンドウの子（ブラウザタブのWebView）にあれば、トップレベルのウィンドウへ戻す。
+/// nshの`focus()`はnshの中の入力欄を切り替えるだけで、Win32のフォーカスがWebViewにあると取り返さないため、
+/// キーバインドなどで端末へ移っても打った文字がページへ届いてしまう。端末がフォーカスを取るたびに呼ぶ
+#[cfg(windows)]
+pub(super) fn reclaim_focus_from_child() {
+    install();
+    let Ok(map) = originals().lock() else {
+        return;
+    };
+    for &hwnd in map.keys() {
+        let hwnd = hwnd as windows_sys::Win32::Foundation::HWND;
+        // SAFETY: 差し替えたウィンドウの親を問い合わせ、トップレベルのものへUIスレッドで確かめるよう頼む
+        unsafe {
+            if windows_sys::Win32::UI::WindowsAndMessaging::GetParent(hwnd).is_null() {
+                windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(
+                    hwnd,
+                    reset_message(),
+                    RECLAIM_FOCUS,
+                    0,
+                );
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub(super) fn reclaim_focus_from_child() {}
 
 #[cfg(windows)]
 const WM_IME_SETCONTEXT: u32 = 0x0281;
@@ -281,6 +316,21 @@ unsafe extern "system" fn window_proc(
         return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
     };
     if msg == reset_message() {
+        if wparam == RECLAIM_FOCUS {
+            // SAFETY: このスレッドのフォーカスを問い合わせ、このウィンドウの子にあるときだけ自分へ移す。
+            // 子のWebViewは別のスレッドのウィンドウだが、親子のウィンドウは入力の状態を共有するのでここから見える
+            unsafe {
+                use windows_sys::Win32::UI::{
+                    Input::KeyboardAndMouse::{GetFocus, SetFocus},
+                    WindowsAndMessaging::IsChild,
+                };
+                let focus = GetFocus();
+                if !focus.is_null() && IsChild(hwnd, focus) != 0 {
+                    SetFocus(hwnd);
+                }
+            }
+            return 0;
+        }
         if wparam == RESET_IF_FIELDS_ADDED {
             let existing = documents::all();
             if !SETTLED
