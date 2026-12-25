@@ -180,6 +180,12 @@ export function BrowserLayer(props: {
                 visible={placement() !== undefined}
                 keys={props.keys}
                 toolbar
+                onPageFocus={() => {
+                  const tileId = app.manager.locateBrowserTab(id())?.tileId;
+                  if (tileId && app.manager.getFocusedTileId() !== tileId) {
+                    app.manager.focusTile(tileId);
+                  }
+                }}
               />
             </View>
           );

@@ -113,6 +113,14 @@ describe("buildBrowserKeyForwardScript", () => {
     expect(page.posted.at(-1)).toEqual({ kind: "reset" });
   });
 
+  test("ページがフォーカスを取ったときと押されたときにfocusを送る", () => {
+    const page = createFakePage();
+    page.run(buildBrowserKeyForwardScript(null));
+    for (const fn of page.listeners.get("focus") ?? []) fn({});
+    for (const fn of page.listeners.get("pointerdown") ?? []) fn({});
+    expect(page.posted).toEqual([{ kind: "focus" }, { kind: "focus" }]);
+  });
+
   test("入れ直すとリスナを増やさずprefixだけ差し替える", () => {
     const page = createFakePage();
     page.run(buildBrowserKeyForwardScript(ctrlS));

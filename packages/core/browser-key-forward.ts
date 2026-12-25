@@ -5,6 +5,9 @@
  * 流し込み、ページ内のcapture phaseでprefixと2打目を横取りして、nshのWebViewの
  * `window.nsh.postMessage`（`onMessage`へ`{"niwatermKey": ...}`のJSONが届く）でアプリへ渡す。
  *
+ * あわせて、ページがフォーカスを取った・押されたことも知らせる。WebViewへのクリックはアプリのUIへ
+ * 届かないので、知らせが無いとタイルのフォーカスが元のタイルに残ったまま、打った文字だけがページへ入る。
+ *
  * ページで既定動作を止めるかはkeydownの中で即決する必要があり、アプリへ問い合わせる往復は
  * 待てない。そのため2打目キー待ちの状態はページ側でも持つ。待ち中にもう一度prefixが来たら
  * 横取りせずページへ通す（tmuxのsend-prefix相当）。合成イベントではなく本物のkeydownが
@@ -18,7 +21,11 @@ export type BrowserKeyForwardMessage =
   | { kind: "keydown"; event: KeyboardEventLike }
   // ページがフォーカスを失った。2打目キー待ちのままアプリへ戻ると、次の打鍵が
   // 2打目として食われるため、アプリ側の待ち状態も解除させる
-  | { kind: "reset" };
+  | { kind: "reset" }
+  // ページがフォーカスを取った、またはページが押された。ページのタブのタイルへフォーカスを移させる。
+  // 押されたことも送るのは、ページがフォーカスを持ったままアプリ側（CLIなど）でタイルが移った後の
+  // クリックではfocusが起きないため
+  | { kind: "focus" };
 
 /**
  * ページにキー転送のリスナを入れる。既に入っていればprefixだけ差し替える
@@ -70,6 +77,8 @@ export function buildBrowserKeyForwardScript(prefix: ParsedKeyBinding | null): s
       forward(e);
       swallow(e);
     }, true);
+    window.addEventListener("focus", () => post({ kind: "focus" }));
+    window.addEventListener("pointerdown", () => post({ kind: "focus" }), true);
     window.addEventListener("blur", () => {
       if (!state.armed) return;
       state.armed = false;
@@ -149,6 +158,7 @@ export function parseBrowserKeyForwardMessage(detail: unknown): BrowserKeyForwar
   if (typeof message !== "object" || message === null) return null;
   const m = message as { kind?: unknown; event?: unknown };
   if (m.kind === "reset") return { kind: "reset" };
+  if (m.kind === "focus") return { kind: "focus" };
   if (m.kind === "keydown" && isKeyboardEventLike(m.event)) {
     const { key, code, metaKey, ctrlKey, altKey, shiftKey } = m.event;
     return { kind: "keydown", event: { key, code, metaKey, ctrlKey, altKey, shiftKey } };

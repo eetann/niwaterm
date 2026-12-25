@@ -108,6 +108,8 @@ export interface BrowserTabProps {
   keys?: BrowserKeySink | undefined;
   /** 戻る・進む・再読み込みのボタンとURL欄を出す（タイルのタブ。サイドバーのビューには出さない） */
   toolbar?: boolean;
+  /** ページがフォーカスを取った・押された（キー転送のスクリプトが知らせる） */
+  onPageFocus?: () => void;
 }
 
 export function BrowserTab(props: BrowserTabProps) {
@@ -175,12 +177,15 @@ export function BrowserTab(props: BrowserTabProps) {
     untracked(() => slot.get()?.injectJavaScript(buildBrowserKeyForwardScript(prefix)));
   });
   const keyScript = () =>
-    props.keys ? buildBrowserKeyForwardScript(untracked(() => props.keys?.prefix() ?? null)) : "";
+    props.keys || props.onPageFocus
+      ? buildBrowserKeyForwardScript(untracked(() => props.keys?.prefix() ?? null))
+      : "";
 
   const onMessage = (data: string) => {
     const key = parseBrowserKeyForwardMessage(data);
     if (key) {
       if (key.kind === "reset") props.keys?.reset();
+      else if (key.kind === "focus") props.onPageFocus?.();
       else props.keys?.feedKey(key.event);
       return;
     }
