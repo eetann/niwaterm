@@ -17,6 +17,7 @@ export async function waitFor<T>(
   const intervalMs = options.intervalMs ?? 100;
   const deadline = Date.now() + timeoutMs;
   let lastError: unknown;
+  // oxlint-disable-next-line landmines/no-unsignaled-poll -- 相手は別プロセスのアプリで、CLI越しに見える状態が変わったことを知らせる口が無い
   for (;;) {
     try {
       const value = await check();

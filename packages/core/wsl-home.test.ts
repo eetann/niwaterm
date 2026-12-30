@@ -1,29 +1,30 @@
-import { describe, expect, test } from "./testing";
+import { createRecorder, describe, expect, test } from "./testing";
 import { createWslHomeResolver } from "./wsl-home";
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+const log = () => {};
 
 describe("createWslHomeResolver", () => {
   test("ディストロごとに1回だけ問い合わせ、分かったら知らせてキャッシュから返す", async () => {
     const asked: string[] = [];
-    let resolved = 0;
+    const resolved = createRecorder<void>();
     const homes = createWslHomeResolver({
       platform: "win32",
       lookup: async (distro) => {
         asked.push(distro);
         return `/home/${distro.toLowerCase()}`;
       },
-      onResolved: () => resolved++,
+      onResolved: () => resolved.push(),
+      log,
     });
     expect(homes.homeOf("wsl.exe -d NixOS")).toBeUndefined();
     expect(homes.homeOf("wsl.exe -d NixOS")).toBeUndefined();
-    await flush();
-    expect(resolved).toBe(1);
+    await resolved.waitFor(1);
     expect(homes.homeOf("wsl.exe -d NixOS")).toBe("/home/nixos");
     expect(homes.homeOf("wsl.exe -d Ubuntu")).toBeUndefined();
-    await flush();
+    await resolved.waitFor(2);
     expect(homes.homeOf("wsl.exe -d Ubuntu")).toBe("/home/ubuntu");
     expect(asked).toEqual(["NixOS", "Ubuntu"]);
+    expect(resolved.items).toHaveLength(2);
   });
 
   test("WSL以外のシェル・Windows以外では問い合わせない", () => {
@@ -32,29 +33,35 @@ describe("createWslHomeResolver", () => {
       asked.push(distro);
       return "/home/me";
     };
-    const win = createWslHomeResolver({ platform: "win32", lookup, onResolved: () => {} });
+    const win = createWslHomeResolver({ platform: "win32", lookup, onResolved: () => {}, log });
     expect(win.homeOf("powershell.exe -NoLogo")).toBeUndefined();
     expect(win.homeOf(undefined)).toBeUndefined();
-    const mac = createWslHomeResolver({ platform: "darwin", lookup, onResolved: () => {} });
+    const mac = createWslHomeResolver({ platform: "darwin", lookup, onResolved: () => {}, log });
     expect(mac.homeOf("wsl.exe -d NixOS")).toBeUndefined();
     expect(asked).toEqual([]);
   });
 
-  test("問い合わせに失敗したら知らせず、再問い合わせもしない", async () => {
-    let calls = 0;
-    let resolved = 0;
+  test("問い合わせに失敗したら知らせずログへ残し、再問い合わせもしない", async () => {
+    const asked: string[] = [];
+    const logs: string[] = [];
+    const resolved = createRecorder<void>();
     const homes = createWslHomeResolver({
       platform: "win32",
-      lookup: async () => {
-        calls++;
-        throw new Error("wsl.exe not found");
+      lookup: async (distro) => {
+        asked.push(distro);
+        if (distro === "NixOS") throw new Error("wsl.exe not found");
+        return "/home/me";
       },
-      onResolved: () => resolved++,
+      onResolved: () => resolved.push(),
+      log: (message) => logs.push(message),
     });
     homes.homeOf("wsl.exe -d NixOS");
-    await flush();
+    // 後から問い合わせたディストロの答えが届いた時点で、先の失敗の扱いは決まっている
+    homes.homeOf("wsl.exe -d Ubuntu");
+    await resolved.waitFor(1);
     expect(homes.homeOf("wsl.exe -d NixOS")).toBeUndefined();
-    expect(calls).toBe(1);
-    expect(resolved).toBe(0);
+    expect(asked).toEqual(["NixOS", "Ubuntu"]);
+    expect(resolved.items).toHaveLength(1);
+    expect(logs).toEqual(["NixOSのホームを引けません: Error: wsl.exe not found"]);
   });
 });

@@ -20,8 +20,6 @@ function fakeHost(overrides: Partial<ConfigHost> = {}): ConfigHost {
   };
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 describe("openConfigVm", () => {
   test("値をJSONの文字列にして渡し、答えを読み戻す", () => {
     const calls: unknown[][] = [];
@@ -62,11 +60,18 @@ describe("openConfigVm", () => {
 describe("watchFiles", () => {
   test("待っていない間の変化も次のchangedで知らせる", async () => {
     let stamp = "a";
-    const watcher = watchFiles(fakeHost({ statFiles: () => stamp }), ["/c.ts"]);
+    let statted = Promise.withResolvers<void>();
+    const statFiles = () => {
+      statted.resolve();
+      return stamp;
+    };
+    const watcher = watchFiles(fakeHost({ statFiles }), ["/c.ts"]);
     stamp = "b";
     expect(await watcher.changed()).toBe(true);
     const next = watcher.changed();
-    await sleep(350);
+    // 変わっていないのを1度見比べた後の変化も拾う
+    statted = Promise.withResolvers<void>();
+    await statted.promise;
     stamp = "c";
     expect(await next).toBe(true);
     watcher.close();

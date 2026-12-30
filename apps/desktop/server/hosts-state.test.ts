@@ -1,4 +1,5 @@
 import { expect, test } from "nsh/test";
+import { createRecorder } from "../../../packages/core/testing-recorder";
 import type { AppStates } from "../layout/app-state";
 import { createHostsState } from "./hosts-state";
 import type { RemoteModelConnection } from "./remote-app-state";
@@ -8,15 +9,29 @@ function fakeRemote() {
   const closed = new Promise<void>((resolve) => {
     close = resolve;
   });
-  const served: string[][] = [];
+  const served = createRecorder<string[]>();
+  const watched = createRecorder<void>();
   const remote = {
-    client: { closed, close, call: async () => null },
+    client: {
+      get closed() {
+        watched.push();
+        return closed;
+      },
+      close,
+      call: async () => null,
+    },
     exiting: () => null,
     serveGui: async (handlers: object) => {
       served.push(Object.keys(handlers));
     },
   } as unknown as RemoteModelConnection;
-  return { remote, served, drop: () => close() };
+  return {
+    remote,
+    served,
+    /** 繋がった扱いになり、切れるのを待ち始めたら決着する。この時点で名乗りは済んでいる */
+    watched: watched.waitFor(1),
+    drop: () => close(),
+  };
 }
 
 function hostsOf(initial: RemoteModelConnection, reconnect: () => Promise<RemoteModelConnection>) {
@@ -31,14 +46,12 @@ function hostsOf(initial: RemoteModelConnection, reconnect: () => Promise<Remote
   });
 }
 
-const settle = (ms = 0) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
 test("作った直後にserveGuiを呼んでも、最初の接続へGUIとして1回だけ名乗る", async () => {
   const first = fakeRemote();
   const hosts = hostsOf(first.remote, () => Promise.reject(new Error("unused")));
   hosts.serveGui(() => ({ "gui.test": () => null }));
-  await settle();
-  expect(first.served).toEqual([["gui.test"]]);
+  await first.watched;
+  expect(first.served.items).toEqual([["gui.test"]]);
   hosts.dispose();
 });
 
@@ -47,10 +60,10 @@ test("切れて繋ぎ直したら、新しい接続へも1回だけ名乗る", a
   const second = fakeRemote();
   const hosts = hostsOf(first.remote, async () => second.remote);
   hosts.serveGui(() => ({ "gui.test": () => null }));
-  await settle();
+  await first.watched;
   first.drop();
-  await settle(1200);
-  expect(first.served).toHaveLength(1);
-  expect(second.served).toEqual([["gui.test"]]);
+  await second.watched;
+  expect(first.served.items).toHaveLength(1);
+  expect(second.served.items).toEqual([["gui.test"]]);
   hosts.dispose();
 });

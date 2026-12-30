@@ -12,7 +12,7 @@ import {
   remoteHandlesOf,
 } from "./config-remote";
 import { type ResolvedConfig, resolveConfig } from "./config-resolve";
-import { describe, expect, test } from "./testing";
+import { createRecorder, describe, expect, test } from "./testing";
 import { createWorkspaceManager } from "./workspace-manager";
 
 function resolve(config: NiwatermConfig): ResolvedConfig {
@@ -56,8 +56,6 @@ function connect(handlers: Record<string, (params: unknown) => unknown>): Remote
   };
 }
 
-const flush = () => new Promise((done) => setTimeout(done, 0));
-
 describe("キー割り当ての関数の場所", () => {
   test("評価順の番号が違っても、同じキーに割り当てた関数を指す", () => {
     const gui = resolve({
@@ -90,25 +88,29 @@ function setup(config: (calls: string[]) => NiwatermConfig) {
   const guiCalls: string[] = [];
   // GUIの設定VMの関数が呼ばれたら分かるように、別の記録先で評価する
   const guiResolved = resolve(config(guiCalls));
-  const fromGui: Array<{ method: string; params: unknown }> = [];
+  const toGui = createRecorder<{ method: string; params: unknown }>();
   const server = createServerConfig({
     resolved: () => serverResolved,
     gui: async (method, params) => {
-      fromGui.push({ method, params });
+      toGui.push({ method, params });
       return null;
     },
     log: (message) => calls.push(`log: ${message}`),
   });
   server.rebuild();
-  const call = connect(server.handlers);
-  let answered = 0;
+  const callServer = connect(server.handlers);
+  /** GUIがサーバーへ頼んだ呼び出しの名前 */
+  const toServer: string[] = [];
+  const call: RemoteCall = (method, params) => {
+    toServer.push(method);
+    return callServer(method, params);
+  };
+  const answered = createRecorder<void>();
   const handles = remoteHandlesOf(guiResolved, call, {
-    onHoverButtonsAnswered: () => {
-      answered += 1;
-    },
+    onHoverButtonsAnswered: () => answered.push(),
     log: (message) => calls.push(`gui log: ${message}`),
   });
-  return { calls, guiCalls, handles, call, fromGui, server, answered: () => answered };
+  return { calls, guiCalls, handles, call, toServer, toGui, server, answered };
 }
 
 describe("remoteHandlesOf", () => {
@@ -135,7 +137,7 @@ describe("remoteHandlesOf", () => {
   });
 
   test("ホバーボタンは帯を張るかの答えが届いてから出し、項目の組み立てと実行はサーバーで行う", async () => {
-    const { calls, guiCalls, handles, answered } = setup((log) => ({
+    const { calls, guiCalls, handles, toServer, answered } = setup((log) => ({
       hoverButtons: [
         {
           position: "right",
@@ -146,12 +148,10 @@ describe("remoteHandlesOf", () => {
     }));
     const ctx = { tabId: "tab-1", cwd: undefined, vars: { x: "1" }, tabName: undefined };
     expect(handles.hoverButtonsHandle.activeIdsByTab([ctx])).toEqual({ "tab-1": [] });
-    await flush();
-    expect(answered()).toBe(1);
+    await answered.waitFor(1);
     expect(handles.hoverButtonsHandle.activeIdsByTab([ctx])).toEqual({ "tab-1": ["right"] });
     // 同じ状況ではもう問い合わせない
-    await flush();
-    expect(answered()).toBe(1);
+    expect(toServer).toEqual([CONFIG_METHODS.hoverButtonsActive]);
 
     const [entry] = await handles.hoverButtonsHandle.build(ctx, "right");
     expect(entry?.label).toBe("L");
@@ -199,7 +199,7 @@ describe("remoteComponentEvaluator", () => {
   };
 
   test("部品はサーバーで評価し、値をGUIへ送る。ホームが変われば評価し直す", async () => {
-    const { calls, call, fromGui, server } = setup((log) => ({
+    const { calls, call, toServer, toGui, server } = setup((log) => ({
       statusBar: {
         left: [],
         right: [
@@ -220,28 +220,27 @@ describe("remoteComponentEvaluator", () => {
       { kind: "statusBar", itemIds: ["right-0", "right-1"], homeDirOf: () => home, hidden: false },
       (message) => calls.push(`gui log: ${message}`),
     );
-    evaluator.update("main", ctx);
-    await flush();
-    await flush();
     const valuesOf = () =>
-      fromGui
+      toGui.items
         .filter((m) => m.method === GUI_COMPONENT_VALUES)
         .map((m) => componentValuesOf(m.params)?.values as Record<string, StatusBarValue>);
+    evaluator.update("main", ctx);
+    // 評価が済んだ部品から届くので、2つ揃うまで待つ
+    await toGui.until(() => Object.keys(valuesOf().at(-1) ?? {}).length === 2);
     // 最初の状況では1回だけ評価する
     expect(calls.filter((c) => c === "render tab-1")).toHaveLength(1);
     expect(valuesOf().at(-1)?.["right-0"]?.text).toBe("tab-1");
     expect(valuesOf().at(-1)?.["right-1"]?.text).toBe("~/src");
 
     // 同じ状況は送り直さない
-    const sentBefore = fromGui.length;
+    const askedBefore = toServer.length;
     evaluator.update("main", ctx);
-    await flush();
-    expect(fromGui.length).toBe(sentBefore);
+    expect(toServer).toHaveLength(askedBefore);
 
+    const refreshedFrom = toGui.items.length;
     home = "/home";
     expect(evaluator.refresh()).toBe(true);
-    await flush();
-    await flush();
+    await toGui.waitFor(refreshedFrom + 1);
     expect(valuesOf().at(-1)?.["right-1"]?.text).toBe("~/me/src");
 
     expect(evaluator.refresh("nope")).toBe(false);
@@ -250,8 +249,9 @@ describe("remoteComponentEvaluator", () => {
 
     // 設定を解き直しても、GUIから届いた状況で評価し直す
     const before = calls.filter((c) => c === "render tab-1").length;
+    const rebuiltFrom = toGui.items.length;
     server.rebuild();
-    await flush();
+    await toGui.waitFor(rebuiltFrom + 1);
     expect(calls.filter((c) => c === "render tab-1").length).toBeGreaterThan(before);
     server.dispose();
   });

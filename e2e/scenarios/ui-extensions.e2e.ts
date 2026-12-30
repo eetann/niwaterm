@@ -85,6 +85,7 @@ function renderCount(): number {
 test("ステータスバーのrenderは起動時に呼ばれ、status-bar refreshで呼び直される", async () => {
   await waitFor(() => renderCount() > 0, { message: "renderが呼ばれませんでした" });
   // 起動直後の呼び出しが落ち着いてから数える
+  // oxlint-disable-next-line landmines/no-fixed-sleep -- 起動時のrenderが何回で終わるかを、別プロセスのアプリは知らせない
   await Bun.sleep(500);
   const before = renderCount();
   await app.niwa.ok(["status-bar", "refresh", "--item", "counter"]);

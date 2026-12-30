@@ -441,6 +441,7 @@ function App(props: {
   const wslHomes = createWslHomeResolver({
     platform: hostPlatform(),
     lookup: lookupWslHome,
+    log: (message) => console.error(`[wsl] ${message}`),
     onResolved: () => {
       statusBar.refresh();
       sidebarToolbar.refresh();

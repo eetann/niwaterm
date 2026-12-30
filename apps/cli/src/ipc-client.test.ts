@@ -96,9 +96,10 @@ describe("pingNiwaterm", () => {
         port: server.port as number,
         appVariant: "niwaterm-wip",
       };
-      const result = await pingNiwaterm(endpoint);
-      expect(result.ok).toBe(false);
-      if (!result.ok) expect(result.error).toContain("niwaterm-daily");
+      expect(await pingNiwaterm(endpoint)).toMatchObject({
+        ok: false,
+        error: expect.stringContaining("niwaterm-daily"),
+      });
       expect(await pingNiwaterm({ ...endpoint, appVariant: "niwaterm-daily" })).toEqual({
         ok: true,
         pid: 1,
@@ -131,8 +132,7 @@ describe("pingNiwaterm", () => {
         hosts: ["127.0.0.1", "127.0.0.2"],
         token: "wrong",
       });
-      expect(wrong.ok).toBe(false);
-      if (!wrong.ok) expect(wrong.error).toContain("トークン");
+      expect(wrong).toMatchObject({ ok: false, error: expect.stringContaining("トークン") });
     } finally {
       await server.stop(true);
     }

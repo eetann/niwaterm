@@ -1,4 +1,4 @@
-import { describe, expect, test } from "./testing";
+import { createRecorder, describe, expect, test } from "./testing";
 import type { Niwa, StatusBarContext, StatusBarValue } from "@niwaterm/config";
 import { createSidebarToolbar, type SidebarToolbarEntry } from "./sidebar-toolbar";
 
@@ -37,11 +37,9 @@ function component(overrides: Partial<SidebarToolbarEntry> = {}): SidebarToolbar
   };
 }
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
-
 describe("createSidebarToolbar", () => {
   test("固定のボタン・ビルトインは値を評価せず、source・renderの部品だけ値を送る", async () => {
-    const sent: Array<Record<string, StatusBarValue>> = [];
+    const sent = createRecorder<Record<string, StatusBarValue>>();
     const handle = createSidebarToolbar(
       {
         visible: true,
@@ -70,9 +68,9 @@ describe("createSidebarToolbar", () => {
       ["clock", null, true],
     ]);
     handle.update("win-1", ctx);
-    await flush();
-    expect(Object.keys(sent.at(-1) ?? {}).toSorted()).toEqual(["branch", "clock"]);
-    expect(sent.at(-1)?.["branch"]?.text).toBe("main");
+    await sent.until((all) => Object.keys(all.at(-1) ?? {}).length >= 2);
+    expect(Object.keys(sent.items.at(-1) ?? {}).toSorted()).toEqual(["branch", "clock"]);
+    expect(sent.items.at(-1)?.["branch"]?.text).toBe("main");
     handle.dispose();
   });
 

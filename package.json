@@ -15,6 +15,7 @@
 		"@niwaterm/config": "workspace:*"
 	},
 	"devDependencies": {
+		"@interfere/landmines": "^0.5.0",
 		"@types/bun": "latest",
 		"lucide-react": "^1.73.0",
 		"oxfmt": "^0.79.0",

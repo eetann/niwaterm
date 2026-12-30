@@ -65,9 +65,10 @@ describe("resolveShellProfileCommand", () => {
   });
 
   test("存在しないidを指定するとエラーを返す", () => {
-    const result = resolveShellProfileCommand(profiles, "unknown");
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error).toContain("unknown");
+    expect(resolveShellProfileCommand(profiles, "unknown")).toEqual({
+      ok: false,
+      error: expect.stringContaining("unknown"),
+    });
   });
 });
 

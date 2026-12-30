@@ -1,5 +1,10 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // AIがやりがちなごまかし（失敗を握りつぶすcatch・決め打ちの待ち時間・本物を使わないテストなど）を止める。
+  // recommendedはcorrectnessとsuspiciousの組。restrictionはコメントやscripts/まで禁止するので入れない
+  "extends": [
+    "./node_modules/@interfere/landmines/configs/recommended.json"
+  ],
   "plugins": [
     "typescript",
     "unicorn",
@@ -15,7 +20,9 @@
   },
   "rules": {
     "typescript/unbound-method": "off",
-    "typescript/no-misused-spread": "off"
+    "typescript/no-misused-spread": "off",
+    // テストごとにgitリポジトリやアプリを立ち上げる書き方を止めるが、使い回すとテスト同士が影響し合う
+    "landmines/no-cold-start-in-test": "off"
   },
   "overrides": [
     {

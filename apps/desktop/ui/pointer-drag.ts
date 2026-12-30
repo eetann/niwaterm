@@ -14,6 +14,7 @@ export function watchPan(value: AnimatedValue, onValue: (value: number) => void)
   let stopped = false;
   let reading = false;
   let last: number | null = null;
+  let failed = false;
   const timer = setInterval(() => {
     if (reading) return;
     reading = true;
@@ -24,7 +25,12 @@ export function watchPan(value: AnimatedValue, onValue: (value: number) => void)
         last = v;
         onValue(v);
       })
-      .catch(() => {})
+      .catch((err: unknown) => {
+        // フレームごとに読むので、続けて失敗しても1度だけ残す
+        if (stopped || failed) return;
+        failed = true;
+        console.error(`[drag] 移動量を読めませんでした: ${String(err)}`);
+      })
       .finally(() => {
         reading = false;
       });

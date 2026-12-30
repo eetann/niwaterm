@@ -19,6 +19,8 @@ export interface CreateWslHomeResolverOptions {
   onResolved(): void;
   /** ディストロのホームを問い合わせる。分からなければnull */
   lookup: (distro: string) => Promise<string | null>;
+  /** 問い合わせが例外で終わったことを残す */
+  log(message: string): void;
   platform: HostPlatform;
 }
 
@@ -35,7 +37,10 @@ export function createWslHomeResolver(opts: CreateWslHomeResolverOptions): WslHo
       if (homes.has(distro)) return homes.get(distro) ?? undefined;
       homes.set(distro, undefined);
       void lookup(distro)
-        .catch(() => null)
+        .catch((err: unknown) => {
+          opts.log(`${distro}のホームを引けません: ${String(err)}`);
+          return null;
+        })
         .then((home) => {
           homes.set(distro, home);
           if (home !== null) opts.onResolved();

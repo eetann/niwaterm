@@ -36,11 +36,11 @@ describe("部品の関数", () => {
   test("Menuの項目のコールバックは関数のまま持つ", () => {
     const onSelect = () => "picked";
     const el = Menu({ items: [{ label: "開く", onSelect }, "separator"] }, "…");
-    expect(el.$ui).toBe("menu");
-    if (el.$ui !== "menu") return;
-    const first = el.props.items[0];
-    expect(typeof first === "object" && first.onSelect === onSelect).toBe(true);
-    expect(el.children).toEqual(["…"]);
+    expect(el).toEqual({
+      $ui: "menu",
+      props: { items: [{ label: "開く", onSelect }, "separator"] },
+      children: ["…"],
+    });
   });
 
   test("isUiElementは知らない種類やただのオブジェクトを部品と見なさない", () => {

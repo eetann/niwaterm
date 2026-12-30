@@ -43,10 +43,10 @@ describe("matchWorkspace", () => {
   });
 
   test("部分一致が複数なら選ばずに候補を返す", () => {
-    const match = matchWorkspace(WORKSPACES, "niwa");
-    expect(match.kind).toBe("ambiguous");
-    if (match.kind !== "ambiguous") return;
-    expect(match.candidates.map((w) => w.workspaceId)).toEqual(["workspace-0", "workspace-1"]);
+    expect(matchWorkspace(WORKSPACES, "niwa")).toEqual({
+      kind: "ambiguous",
+      candidates: WORKSPACES.slice(0, 2),
+    });
   });
 
   test("同名のワークスペースが複数あれば候補を返す", () => {

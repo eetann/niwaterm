@@ -3,11 +3,12 @@ import { connectClient, type ControlPipe, ServerRejectedError } from "./client";
 import { PROTOCOL_VERSION } from "./control";
 import { ConnectionClosedError } from "./rpc";
 
-/** サーバー側の端。`toClient`で送り、`sent`にクライアントが送ったものが溜まる */
+/** サーバー側の端。`toClient`で送り、`sent`にクライアントが送ったものが溜まる（`answered`は最初のresultで決着する） */
 function pipe() {
   const sent: unknown[] = [];
   const queue: Array<string | null> = [];
   const waiting: Array<(text: string | null) => void> = [];
+  const answer = Promise.withResolvers<void>();
   let closed = false;
   const toClient = (message: unknown) => {
     const text = message === null ? null : JSON.stringify(message);
@@ -20,17 +21,20 @@ function pipe() {
       queue.length > 0
         ? Promise.resolve(queue.shift()!)
         : new Promise((resolve) => waiting.push(resolve)),
-    send: (text) => void sent.push(JSON.parse(text)),
+    send(text) {
+      const message = JSON.parse(text) as { type: string };
+      sent.push(message);
+      if (message.type === "result") answer.resolve();
+    },
     close() {
       closed = true;
       toClient(null);
     },
   };
-  return { end, sent, toClient, isClosed: () => closed };
+  return { end, sent, toClient, answered: answer.promise, isClosed: () => closed };
 }
 
 const welcome = { type: "welcome", protocol: PROTOCOL_VERSION, vt: "1.3.0", server: "0.1.0" };
-const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe("connectClient", () => {
   test("helloで名乗り、welcomeを受けたら呼び出し・知らせ・サーバーからの呼び出しが流れる", async () => {
@@ -59,7 +63,8 @@ describe("connectClient", () => {
 
     server.toClient({ type: "notify", method: "model.changed", params: { a: 1 } });
     server.toClient({ type: "call", id: 9, method: "gui.windowFocused", params: null });
-    await flush();
+    // 知らせは呼び出しより先に送ったので、答えが返った時点で届いている
+    await server.answered;
     expect(notified).toEqual([["model.changed", { a: 1 }]]);
     expect(server.sent[2]).toEqual({ type: "result", id: 9, result: true });
   });

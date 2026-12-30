@@ -249,6 +249,13 @@ async function gitOutput(cwd: string, ...args: string[]): Promise<string> {
   return stdout.trim();
 }
 
+/** 列挙に成功することを確かめ、一覧を返す */
+async function worktreesOf(cwd: string): Promise<WorktreeEntry[]> {
+  const result = await listWorktrees(cwd);
+  if (!result.ok) throw new Error(result.error);
+  return result.worktrees;
+}
+
 describe("listWorktrees", () => {
   test("実際のリポジトリでメインとリンクされたワークツリーを列挙する", async () => {
     const dir = await realpath(await mkdtemp(join(tmpdir(), "niwaterm-worktree-test-")));
@@ -260,19 +267,15 @@ describe("listWorktrees", () => {
       await git(repo, "commit", "--allow-empty", "-m", "init");
       await git(repo, "worktree", "add", "-b", "feature", join(dir, "repo@feature"));
 
-      const result = await listWorktrees(repo);
-      expect(result.ok).toBe(true);
-      if (!result.ok) return;
-      expect(result.worktrees).toHaveLength(2);
-      expect(result.worktrees[0]).toMatchObject({ branch: "main", main: true });
-      expect(result.worktrees[1]).toMatchObject({ branch: "feature", main: false });
-      expect(result.worktrees[0]?.head).toMatch(/^[0-9a-f]{40}$/);
+      const worktrees = await worktreesOf(repo);
+      expect(worktrees).toHaveLength(2);
+      expect(worktrees[0]).toMatchObject({ branch: "main", main: true });
+      expect(worktrees[1]).toMatchObject({ branch: "feature", main: false });
+      expect(worktrees[0]?.head).toMatch(/^[0-9a-f]{40}$/);
 
       // リンクされたワークツリー側から引いてもメインが先頭に来る
-      const fromLinked = await listWorktrees(join(dir, "repo@feature"));
-      expect(fromLinked.ok).toBe(true);
-      if (!fromLinked.ok) return;
-      expect(mainWorktree(fromLinked.worktrees)?.branch).toBe("main");
+      const fromLinked = await worktreesOf(join(dir, "repo@feature"));
+      expect(mainWorktree(fromLinked)?.branch).toBe("main");
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -281,10 +284,7 @@ describe("listWorktrees", () => {
   test("gitリポジトリ外はnot-a-repositoryを返す", async () => {
     const dir = await realpath(await mkdtemp(join(tmpdir(), "niwaterm-worktree-test-")));
     try {
-      const result = await listWorktrees(dir);
-      expect(result.ok).toBe(false);
-      if (result.ok) return;
-      expect(result.kind).toBe("not-a-repository");
+      expect(await listWorktrees(dir)).toMatchObject({ ok: false, kind: "not-a-repository" });
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -292,9 +292,7 @@ describe("listWorktrees", () => {
 
   test("存在しないディレクトリはinvalid-cwdを返す", async () => {
     const result = await listWorktrees(join(tmpdir(), "niwaterm-worktree-does-not-exist"));
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.kind).toBe("invalid-cwd");
+    expect(result).toMatchObject({ ok: false, kind: "invalid-cwd" });
   });
 });
 
@@ -320,10 +318,8 @@ describe("addWorktree", () => {
       expect(
         await addWorktree({ repoRoot: repo, path, branch: "feature", source: { kind: "new" } }),
       ).toEqual({ ok: true });
-      const result = await listWorktrees(repo);
-      expect(result.ok).toBe(true);
-      if (!result.ok) return;
-      expect(findWorktreeByBranch(result.worktrees, "feature")?.path).toBe(path);
+      const worktrees = await worktreesOf(repo);
+      expect(findWorktreeByBranch(worktrees, "feature")?.path).toBe(path);
     });
   });
 
@@ -335,10 +331,8 @@ describe("addWorktree", () => {
       expect(
         await addWorktree({ repoRoot: repo, path, branch: "existing", source: { kind: "local" } }),
       ).toEqual({ ok: true });
-      const result = await listWorktrees(repo);
-      expect(result.ok).toBe(true);
-      if (!result.ok) return;
-      expect(findWorktreeByBranch(result.worktrees, "existing")?.path).toBe(path);
+      const worktrees = await worktreesOf(repo);
+      expect(findWorktreeByBranch(worktrees, "existing")?.path).toBe(path);
     });
   });
 
@@ -355,11 +349,9 @@ describe("addWorktree", () => {
           source: { kind: "new", from: "base" },
         }),
       ).toEqual({ ok: true });
-      const result = await listWorktrees(repo);
-      expect(result.ok).toBe(true);
-      if (!result.ok) return;
-      const base = findWorktreeByBranch(result.worktrees, "main");
-      const derived = findWorktreeByBranch(result.worktrees, "derived");
+      const worktrees = await worktreesOf(repo);
+      const base = findWorktreeByBranch(worktrees, "main");
+      const derived = findWorktreeByBranch(worktrees, "derived");
       // baseから分岐しているので、2つ目のcommitを持つmainとはHEADが違う
       expect(derived?.head).not.toBe(base?.head);
     });
@@ -373,9 +365,7 @@ describe("addWorktree", () => {
         branch: "main",
         source: { kind: "local" },
       });
-      expect(result.ok).toBe(false);
-      if (result.ok) return;
-      expect(result.error).toContain("main");
+      expect(result).toEqual({ ok: false, error: expect.stringContaining("main") });
     });
   });
 

@@ -52,6 +52,7 @@ test("本体も控えも読めないときは、新しい状態で上書きし�
   expect(await boardNames()).not.toContain("kept-board");
   // 変更を加えて保存が走る機会を作っても、壊れたファイルはそのまま残る
   await app.niwa.ok(["board", "new", "--name", "after-unreadable"]);
+  // oxlint-disable-next-line landmines/no-fixed-sleep -- 別プロセスのアプリが保存しないことを確かめるので、待つ合図が無い
   await Bun.sleep(2000);
   expect(readFileSync(statePath(), "utf8")).toBe(BROKEN);
   expect(readFileSync(backupPath(), "utf8")).toBe(BROKEN);

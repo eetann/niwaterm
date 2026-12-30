@@ -1,4 +1,4 @@
-import { describe, expect, test } from "./testing";
+import { captureConsoleError, describe, expect, test } from "./testing";
 import type { LayoutsConfig } from "@niwaterm/config";
 import { BUILTIN_LAYOUT_DESCRIPTIONS } from "./builtin-layouts";
 import type { KeybindingsConfig } from "@niwaterm/config";
@@ -4358,8 +4358,7 @@ describe("経路の振り分け", () => {
     serve(mgr, () => {
       throw new Error("壊れた設定");
     });
-    const originalError = console.error;
-    console.error = () => {};
+    const log = captureConsoleError();
     try {
       const tileId = mgr.getFocusedTileId();
       const res = await request("/new-tab", {
@@ -4367,8 +4366,9 @@ describe("経路の振り分け", () => {
         body: JSON.stringify({ tileId, customView: true }),
       });
       expect(res.status).toBe(500);
+      expect(log.lines).toEqual(["Error: 壊れた設定"]);
     } finally {
-      console.error = originalError;
+      log.restore();
     }
   });
 });

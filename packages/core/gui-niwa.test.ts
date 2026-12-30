@@ -1,5 +1,5 @@
 import type { NiwaUiDialogResult, UiElement, UiFormValues } from "@niwaterm/config";
-import { describe, expect, test } from "./testing";
+import { createRecorder, describe, expect, type Recorder, test } from "./testing";
 import type { GuiCall } from "./gui-features";
 import { type GuiNiwaFeatures, guiNiwaHandlers, remoteGuiNiwa } from "./gui-niwa";
 import { GuiUnavailableError } from "./ipc-handler";
@@ -16,35 +16,35 @@ const tree = (label: string): UiElement => ({
 
 /** GUI側の手元の機能。開いたダイアログは`dialogs`から操作する */
 function guiSide() {
-  const calls: unknown[][] = [];
-  const dialogs: Array<{
+  const calls = createRecorder<unknown[]>();
+  const dialogs = createRecorder<{
     request: NiwaUiDialogRequest;
     finish(result: NiwaUiDialogResult | null): void;
-    updates: UiElement[];
+    updates: Recorder<UiElement>;
     closed: boolean;
-  }> = [];
+  }>();
   const features: GuiNiwaFeatures = {
     clipboard: {
       read: async () => "copied",
-      write: (text) => void calls.push(["write", text]),
+      write: (text) => calls.push(["write", text]),
     },
-    openLinkExternal: (url) => void calls.push(["open", url]),
-    openCommandTemplate: (id) => void calls.push(["template", id]),
+    openLinkExternal: (url) => calls.push(["open", url]),
+    openCommandTemplate: (id) => calls.push(["template", id]),
     ui: {
       select: async (request) => (calls.push(["select", request]), 1),
       input: async (request) => (calls.push(["input", request]), "typed"),
       confirm: async (request) => (calls.push(["confirm", request]), true),
-      toast: (request) => void calls.push(["toast", request]),
+      toast: (request) => calls.push(["toast", request]),
       dialog(request) {
         let finish: (result: NiwaUiDialogResult | null) => void = () => {};
         const result = new Promise<NiwaUiDialogResult | null>((resolve) => {
           finish = resolve;
         });
-        const entry = { request, finish, updates: [] as UiElement[], closed: false };
+        const entry = { request, finish, updates: createRecorder<UiElement>(), closed: false };
         dialogs.push(entry);
         return {
           result,
-          update: (next) => void entry.updates.push(next),
+          update: (next) => entry.updates.push(next),
           close: () => {
             entry.closed = true;
             finish(null);
@@ -69,12 +69,10 @@ function connect(gui: ReturnType<typeof guiSide>) {
     if (handler === undefined) throw new Error(`unknown method: ${method}`);
     return json(await handler(json(params)));
   };
-  const remote = remoteGuiNiwa(call, (m) => void logs.push(m));
+  const remote = remoteGuiNiwa(call, (m) => logs.push(m));
   toServer = remote.handlers;
   return { remote, logs };
 }
-
-const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe("remoteGuiNiwa・guiNiwaHandlers", () => {
   test("クリップボード・URL・コマンドテンプレートをGUIの機能へ届ける", async () => {
@@ -84,8 +82,8 @@ describe("remoteGuiNiwa・guiNiwaHandlers", () => {
     remote.niwaApi.clipboard.write("hello");
     remote.niwaApi.openLinkExternal("https://example.com");
     remote.niwaApi.openCommandTemplate("deploy");
-    await flush();
-    expect(gui.calls).toEqual([
+    await gui.calls.waitFor(3);
+    expect(gui.calls.items).toEqual([
       ["write", "hello"],
       ["open", "https://example.com"],
       ["template", "deploy"],
@@ -104,8 +102,8 @@ describe("remoteGuiNiwa・guiNiwaHandlers", () => {
       true,
     );
     ui.toast({ title: "t", body: "b", tone: "info", duration: Number.POSITIVE_INFINITY });
-    await flush();
-    expect(gui.calls.at(-1)).toEqual([
+    await gui.calls.waitFor(4);
+    expect(gui.calls.items.at(-1)).toEqual([
       "toast",
       { title: "t", body: "b", tone: "info", duration: Number.POSITIVE_INFINITY },
     ]);
@@ -114,39 +112,42 @@ describe("remoteGuiNiwa・guiNiwaHandlers", () => {
   test("ダイアログの差し替え・入力の変化・結果が行き来する", async () => {
     const gui = guiSide();
     const { remote } = connect(gui);
-    const changes: Array<[UiFormValues, string]> = [];
+    const changes = createRecorder<[UiFormValues, string]>();
     const control = remote.niwaApi.ui!.dialog({
       kind: "sheet",
       tree: tree("first"),
-      onChange: (values, name) => void changes.push([values, name]),
+      onChange: (values, name) => changes.push([values, name]),
     });
-    await flush();
-    const opened = gui.dialogs[0]!;
+    await gui.dialogs.waitFor(1);
+    const opened = gui.dialogs.items[0]!;
     expect(opened.request.kind).toBe("sheet");
     expect(opened.request.tree).toEqual(tree("first"));
 
     control.update(tree("second"));
     opened.request.onChange({ name: "x" }, "name");
-    await flush();
-    expect(opened.updates).toEqual([tree("second")]);
-    expect(changes).toEqual([[{ name: "x" }, "name"]]);
+    await opened.updates.waitFor(1);
+    await changes.waitFor(1);
+    expect(opened.updates.items).toEqual([tree("second")]);
+    expect(changes.items).toEqual([[{ name: "x" }, "name"]]);
 
     opened.finish({ action: "ok", values: { name: "x" } });
     expect(await control.result).toEqual({ action: "ok", values: { name: "x" } });
     // 閉じた後の差し替えはGUIへ送らない
     control.update(tree("third"));
-    await flush();
-    expect(opened.updates).toEqual([tree("second")]);
+    // 同じ経路で後から送ったものが届いた時点で、差し替えが届いていないことが分かる
+    remote.niwaApi.clipboard.write("after");
+    await gui.calls.waitFor(1);
+    expect(opened.updates.items).toEqual([tree("second")]);
   });
 
   test("サーバーから閉じたダイアログはnullで終わる", async () => {
     const gui = guiSide();
     const { remote } = connect(gui);
     const control = remote.niwaApi.ui!.dialog({ kind: "dialog", tree: tree("t"), onChange() {} });
-    await flush();
+    await gui.dialogs.waitFor(1);
     control.close();
     expect(await control.result).toBeNull();
-    expect(gui.dialogs[0]!.closed).toBe(true);
+    expect(gui.dialogs.items[0]!.closed).toBe(true);
   });
 
   test("ウィンドウのフォーカスを問い合わせる", async () => {
@@ -156,12 +157,12 @@ describe("remoteGuiNiwa・guiNiwaHandlers", () => {
   });
 
   test("GUIが居なければ、答えを待つものは閉じられたものとして返し、出すものはログへ残す", async () => {
-    const logs: string[] = [];
+    const logs = createRecorder<string>();
     const remote = remoteGuiNiwa(
       async () => {
         throw new GuiUnavailableError();
       },
-      (m) => void logs.push(m),
+      (m) => logs.push(m),
     );
     const ui = remote.niwaApi.ui!;
     expect(await ui.select({ prompt: "p", placeholder: "", labels: [] })).toBeNull();
@@ -171,8 +172,8 @@ describe("remoteGuiNiwa・guiNiwaHandlers", () => {
     expect(await ui.dialog({ kind: "dialog", tree: tree("t"), onChange() {} }).result).toBeNull();
     expect(await remote.isWindowFocused("w1" as WindowId)).toBe(false);
     remote.niwaApi.sendNotification({ title: "t" });
-    await flush();
-    expect(logs.at(-1)).toBe("gui.notify: no GUI is attached");
+    await logs.until((all) => all.some((line) => line.startsWith("gui.notify")));
+    expect(logs.items.at(-1)).toBe("gui.notify: no GUI is attached");
     // 読む値が無いので、クリップボードの読み取りだけは失敗させる
     expect(remote.niwaApi.clipboard.read()).rejects.toThrow("no GUI is attached");
   });

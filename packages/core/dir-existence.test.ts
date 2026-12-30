@@ -1,39 +1,38 @@
-import { describe, expect, test } from "./testing";
+import { createRecorder, describe, expect, test, useFakeTimers } from "./testing";
 import { createDirExistenceCache } from "./dir-existence";
-
-/** マイクロタスクに積まれた非同期チェックが片付くまで待つ */
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("createDirExistenceCache", () => {
   test("未チェックのパスは存在扱いで即答し、裏のチェックで消えていればonChangeで知らせる", async () => {
-    let changes = 0;
+    const changes = createRecorder<void>();
     const cache = createDirExistenceCache({
-      onChange: () => changes++,
+      onChange: () => changes.push(),
       dirExists: async () => false,
       intervalMs: 10_000,
     });
 
     expect(cache.isMissing("/gone")).toBe(false);
-    await flush();
+    await changes.waitFor(1);
 
     expect(cache.isMissing("/gone")).toBe(true);
-    expect(changes).toBe(1);
+    expect(changes.items).toHaveLength(1);
     cache.dispose();
   });
 
   test("存在するパスはonChangeを呼ばない", async () => {
-    let changes = 0;
+    const changes = createRecorder<void>();
     const cache = createDirExistenceCache({
-      onChange: () => changes++,
-      dirExists: async () => true,
+      onChange: () => changes.push(),
+      dirExists: async (path) => path === "/here",
       intervalMs: 10_000,
     });
 
     cache.isMissing("/here");
-    await flush();
+    // 後から確かめ始めたパスの知らせが届いた時点で、先のパスのチェックは済んでいる
+    cache.isMissing("/gone");
+    await changes.waitFor(1);
 
     expect(cache.isMissing("/here")).toBe(false);
-    expect(changes).toBe(0);
+    expect(changes.items).toHaveLength(1);
     cache.dispose();
   });
 
@@ -48,57 +47,68 @@ describe("createDirExistenceCache", () => {
       intervalMs: 10_000,
     });
 
+    // statは問い合わせの中で始まるので、待たずに数えられる
     for (let i = 0; i < 100; i++) cache.isMissing("/here");
-    await flush();
 
     expect(calls).toBe(1);
     cache.dispose();
   });
 
   test("タイマーの周回で消えたディレクトリを拾い直す", async () => {
-    let exists = true;
-    let changes = 0;
-    const cache = createDirExistenceCache({
-      onChange: () => changes++,
-      dirExists: async () => exists,
-      intervalMs: 1,
-    });
+    const timers = useFakeTimers();
+    try {
+      let exists = true;
+      const changes = createRecorder<void>();
+      const cache = createDirExistenceCache({
+        onChange: () => changes.push(),
+        dirExists: async () => exists,
+        intervalMs: 1000,
+      });
 
-    cache.isMissing("/here");
-    await flush();
-    exists = false;
-    // 待つ間もisMissingを呼び続ける（描画が続いている状況と同じ。問い合わせが途絶えた
-    // パスはキャッシュから捨てられるため、放置して待つとこのテストは成立しない）
-    const deadline = Date.now() + 1000;
-    while (!cache.isMissing("/here") && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 2));
+      expect(cache.isMissing("/here")).toBe(false);
+      exists = false;
+      expect(cache.isMissing("/here")).toBe(false);
+      timers.advance(1000);
+      await changes.waitFor(1);
+
+      expect(cache.isMissing("/here")).toBe(true);
+      expect(changes.items).toHaveLength(1);
+      cache.dispose();
+    } finally {
+      timers.restore();
     }
-
-    expect(cache.isMissing("/here")).toBe(true);
-    expect(changes).toBe(1);
-    cache.dispose();
   });
 
   test("問い合わせが途絶えたパスはキャッシュから捨てる（閉じたBoardのパスを見張り続けない）", async () => {
-    let calls = 0;
-    const cache = createDirExistenceCache({
-      onChange: () => {},
-      dirExists: async () => {
-        calls++;
-        return true;
-      },
-      intervalMs: 1,
-    });
+    const timers = useFakeTimers();
+    try {
+      let calls = 0;
+      let checked = Promise.resolve(true);
+      const cache = createDirExistenceCache({
+        onChange: () => {},
+        dirExists: () => {
+          calls++;
+          checked = Promise.resolve(true);
+          return checked;
+        },
+        intervalMs: 1000,
+      });
 
-    cache.isMissing("/here");
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    const callsAfterPrune = calls;
+      cache.isMissing("/here");
+      for (let i = 0; i < 20; i++) {
+        timers.advance(1000);
+        // キャッシュの側が先に待ち始めているので、この周回のチェックが片付いてから次へ進む
+        await checked;
+      }
+      // 最初の1回と、猶予の6周ぶん
+      expect(calls).toBe(7);
 
-    // 捨てられた後は問い合わせのたびに登録し直すので、statが再び走る
-    cache.isMissing("/here");
-    await flush();
-
-    expect(calls).toBeGreaterThan(callsAfterPrune);
-    cache.dispose();
+      // 捨てられた後は問い合わせのたびに登録し直すので、statが再び走る
+      cache.isMissing("/here");
+      expect(calls).toBe(8);
+      cache.dispose();
+    } finally {
+      timers.restore();
+    }
   });
 });

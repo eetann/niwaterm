@@ -3,8 +3,8 @@ import { createLocalAppState } from "./fixtures/local-app-state";
 import { fakeSession } from "./fixtures/fake-session";
 import { tabAgentDot } from "./TabBar";
 
-/** 一覧はmicrotaskでまとめて組み直されるので、それを待つ */
-const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+/** 一覧は変えたときに予約したmicrotaskで組み直されるので、その後に積んだmicrotaskまで待つ */
+const settle = () => Promise.resolve();
 
 test("エージェントが作業中・確認待ちのタブだけ点を出し、待機中やエージェントの無いタブには出さない", async () => {
   const app = createLocalAppState({ createSession: fakeSession });

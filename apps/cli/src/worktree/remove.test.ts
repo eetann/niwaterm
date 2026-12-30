@@ -358,10 +358,10 @@ describe("removeWorktree", () => {
       expect(await removeWorktree({ repoRoot: repo, path: worktree, force: false })).toEqual({
         ok: true,
       });
-      const list = await listWorktrees(repo);
-      expect(list.ok).toBe(true);
-      if (!list.ok) return;
-      expect(list.worktrees).toHaveLength(1);
+      expect(await listWorktrees(repo)).toEqual({
+        ok: true,
+        worktrees: [expect.objectContaining({ path: repo, main: true })],
+      });
     });
   });
 
@@ -428,9 +428,7 @@ describe.skipIf(!canDenyByMode)("removeWorktree（gitがディレクトリを消
       await chmod(locked, 0o555);
       try {
         const result = await removeWorktree({ repoRoot: repo, path: worktree, force: true });
-        expect(result.ok).toBe(false);
-        if (result.ok) return;
-        expect(result.error).toContain(file);
+        expect(result).toEqual({ ok: false, error: expect.stringContaining(file) });
         expect(await exists(file)).toBe(true);
       } finally {
         await chmod(locked, 0o755);

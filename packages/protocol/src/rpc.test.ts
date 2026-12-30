@@ -5,12 +5,17 @@ import { ConnectionClosedError, createRpc, type Handler, RemoteCallError } from 
 function setup(handlers: Record<string, Handler>) {
   const sent: Array<[number, ControlMessage]> = [];
   const logs: string[] = [];
+  const first = Promise.withResolvers<void>();
   const rpc = createRpc({
     handlers,
-    send: (conn, message) => sent.push([conn, message]),
+    send: (conn, message) => {
+      sent.push([conn, message]);
+      first.resolve();
+    },
     log: (message) => logs.push(message),
   });
-  return { rpc, sent, logs };
+  /** `answered`は最初のメッセージを送ったら決着する */
+  return { rpc, sent, logs, answered: first.promise };
 }
 
 const call = (id: number, method: string, params?: unknown) =>
@@ -25,9 +30,9 @@ describe("createRpc", () => {
   });
 
   test("Promiseを待ってから返し、undefinedはnullにする", async () => {
-    const { rpc, sent } = setup({ later: async () => undefined });
+    const { rpc, sent, answered } = setup({ later: async () => undefined });
     rpc.message(1, call(2, "later"));
-    await new Promise((r) => setTimeout(r, 0));
+    await answered;
     expect(sent).toEqual([[1, { type: "result", id: 2, result: null }]]);
   });
 

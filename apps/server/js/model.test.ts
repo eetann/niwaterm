@@ -9,17 +9,20 @@ import { createServerModel, type ServerModelOptions } from "./model";
 import { createServerSessions, type SessionHost } from "./session";
 import type { Terminals } from "./terminals";
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 function memoryFiles(initial: Record<string, string> = {}): StateFiles & {
   files: Record<string, string>;
+  /** 最初の書き込みで決着する */
+  written: Promise<void>;
 } {
   const files = { ...initial };
+  const first = Promise.withResolvers<void>();
   return {
     files,
+    written: first.promise,
     read: (name) => files[name] ?? null,
     write: (name, text) => {
       files[name] = text;
+      first.resolve();
     },
   };
 }
@@ -115,7 +118,7 @@ describe("createServerModel", () => {
     const { tileId } = firstTab(first.model);
     first.model.call({ method: "splitTile", args: [tileId, "vertical"] });
     expect(files.files["workspaces.json"]).toBeUndefined();
-    await sleep(600);
+    await files.written;
     expect(files.files["workspaces.json"]).toContain('"split"');
 
     const second = setup({ stateFiles: files });

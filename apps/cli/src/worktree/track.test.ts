@@ -92,10 +92,10 @@ describe("pickDefaultRemote", () => {
   });
 
   test("複数あってoriginが無ければ選べない", () => {
-    const result = pickDefaultRemote(["upstream", "fork"]);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error).toContain("--remote");
+    expect(pickDefaultRemote(["upstream", "fork"])).toEqual({
+      ok: false,
+      error: expect.stringContaining("--remote"),
+    });
   });
 
   test("1つも無ければ選べない", () => {
@@ -171,9 +171,7 @@ describe("resolveWorktreeSource", () => {
         mode: "remote",
         remote: "origin",
       });
-      expect(result.ok).toBe(false);
-      if (result.ok) return;
-      expect(result.error).toContain("origin/local-only");
+      expect(result).toEqual({ ok: false, error: expect.stringContaining("origin/local-only") });
     });
   });
 
@@ -197,9 +195,7 @@ describe("resolveWorktreeSource", () => {
         mode: "local",
         remote: "origin",
       });
-      expect(result.ok).toBe(false);
-      if (result.ok) return;
-      expect(result.error).toContain("feat/x");
+      expect(result).toEqual({ ok: false, error: expect.stringContaining("feat/x") });
     });
   });
 
@@ -224,9 +220,7 @@ describe("resolveWorktreeSource", () => {
         mode: "new",
         remote: "origin",
       });
-      expect(result.ok).toBe(false);
-      if (result.ok) return;
-      expect(result.error).toContain("local-only");
+      expect(result).toEqual({ ok: false, error: expect.stringContaining("local-only") });
     });
   });
 });

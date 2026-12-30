@@ -14,18 +14,20 @@ function fixtureDir(name: string): string {
 const packageEntry = toPath(new URL("../../../packages/config/src/index.ts", import.meta.url));
 
 test("OSで見つけたシェルが、後から届いてもプロファイルに並ぶ", async () => {
+  const detected = Promise.resolve([
+    { id: "powershell", name: "PowerShell", command: "powershell.exe -NoLogo" },
+    { id: "wsl-NixOS", name: "WSL: NixOS", command: "wsl.exe -d NixOS" },
+  ]);
   const config = createAppConfig({
     server: async () => null,
     platform: "win32",
     configDir: "",
     packageEntry: null,
     getShellRunEnv: () => ({}),
-    detectShellProfiles: async () => [
-      { id: "powershell", name: "PowerShell", command: "powershell.exe -NoLogo" },
-      { id: "wsl-NixOS", name: "WSL: NixOS", command: "wsl.exe -d NixOS" },
-    ],
+    detectShellProfiles: () => detected,
   });
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  // 設定の側が先に待ち始めているので、ここへ進んだ時点で反映されている
+  await detected;
   expect(config.resolved().shellProfiles.map((p) => p.id)).toEqual(["powershell", "wsl-NixOS"]);
 });
 

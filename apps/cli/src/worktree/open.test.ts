@@ -6,12 +6,23 @@ import type { IpcEndpoint } from "../ipc-client";
 import { openWorktree, resolveWorktreeLayout } from "./open";
 import { serveServerStub } from "../server-stub";
 
+/** consoleの出力を止めて記録する */
+function muteConsole(method: "log" | "error") {
+  // oxlint-disable-next-line landmines/no-test-doubles -- 出力を消して記録するだけで、確かめる処理は差し替えない
+  return spyOn(console, method).mockImplementation(() => {});
+}
+
 /** failAndExitのprocess.exitを例外へ差し替えて、終了したことをテストから観測する */
-function expectExit(fn: () => void): void {
-  const exitSpy = spyOn(process, "exit").mockImplementation(((code?: number) => {
+function stubExit() {
+  // oxlint-disable-next-line landmines/no-test-doubles -- 本物のprocess.exitはテストの実行ごと終わらせる
+  return spyOn(process, "exit").mockImplementation(((code?: number) => {
     throw new Error(`exit:${code}`);
   }) as never);
-  const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+}
+
+function expectExit(fn: () => void): void {
+  const exitSpy = stubExit();
+  const errorSpy = muteConsole("error");
   try {
     expect(fn).toThrow("exit:1");
   } finally {
@@ -120,7 +131,7 @@ async function startFakeApp(
 describe("openWorktree", () => {
   test("--layoutで適用したプリセットを起動時レイアウトとしても紐づける", async () => {
     const app = await startFakeApp();
-    const logSpy = spyOn(console, "log").mockImplementation(() => {});
+    const logSpy = muteConsole("log");
     try {
       await openWorktree({
         endpoint: app.endpoint,
@@ -153,7 +164,7 @@ describe("openWorktree", () => {
 
   test("プリセットが無ければレイアウトは適用しない", async () => {
     const app = await startFakeApp();
-    const logSpy = spyOn(console, "log").mockImplementation(() => {});
+    const logSpy = muteConsole("log");
     try {
       await openWorktree({
         endpoint: app.endpoint,
@@ -178,7 +189,7 @@ describe("openWorktreeのBoardの作成先", () => {
   /** NIWATERM_TAB_IDを差し替えてopenWorktreeを呼び、new-boardへ渡したボディを返す */
   async function newBoardBody(tabId: string | undefined, workspaceId?: string): Promise<unknown> {
     const app = await startFakeApp();
-    const logSpy = spyOn(console, "log").mockImplementation(() => {});
+    const logSpy = muteConsole("log");
     const saved = process.env["NIWATERM_TAB_ID"];
     if (tabId === undefined) delete process.env["NIWATERM_TAB_ID"];
     else process.env["NIWATERM_TAB_ID"] = tabId;
@@ -259,7 +270,7 @@ describe("openWorktreeのonOpenフック", () => {
     const app = await startFakeApp([], CREATED_BOARD_WORKSPACES);
     const worktreePath = await realpath(await mkdtemp(join(tmpdir(), "niwaterm-worktree-hook-")));
     const originalCwd = process.cwd();
-    const logSpy = spyOn(console, "log").mockImplementation(() => {});
+    const logSpy = muteConsole("log");
     const calls: unknown[] = [];
     try {
       await openWorktree({
@@ -319,7 +330,7 @@ describe("openWorktreeのonOpenフック", () => {
         },
       ],
     );
-    const logSpy = spyOn(console, "log").mockImplementation(() => {});
+    const logSpy = muteConsole("log");
     let resolved = false;
     try {
       await openWorktree({
@@ -349,11 +360,9 @@ describe("openWorktreeのonOpenフック", () => {
   test("フックが失敗したらBoardは閉じずに終了する", async () => {
     const app = await startFakeApp([], CREATED_BOARD_WORKSPACES);
     const worktreePath = await mkdtemp(join(tmpdir(), "niwaterm-worktree-hook-"));
-    const logSpy = spyOn(console, "log").mockImplementation(() => {});
-    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
-    const exitSpy = spyOn(process, "exit").mockImplementation(((code?: number) => {
-      throw new Error(`exit:${code}`);
-    }) as never);
+    const logSpy = muteConsole("log");
+    const errorSpy = muteConsole("error");
+    const exitSpy = stubExit();
     try {
       await expect(
         openWorktree({
@@ -477,11 +486,9 @@ describe("openWorktreeのboard-switch", () => {
         return Response.json({ ok: false, error: `unexpected ${url.pathname}` }, { status: 404 });
       },
     });
-    const logSpy = spyOn(console, "log").mockImplementation(() => {});
-    const errors: string[] = [];
-    const errorSpy = spyOn(console, "error").mockImplementation((msg: unknown) => {
-      errors.push(String(msg));
-    });
+    const logSpy = muteConsole("log");
+    const errorSpy = muteConsole("error");
+    let errors: string[] = [];
     const saved = process.env["NIWATERM_TAB_ID"];
     if (scenario.callerTabId === undefined) delete process.env["NIWATERM_TAB_ID"];
     else process.env["NIWATERM_TAB_ID"] = scenario.callerTabId;
@@ -499,6 +506,7 @@ describe("openWorktreeのboard-switch", () => {
       if (saved === undefined) delete process.env["NIWATERM_TAB_ID"];
       else process.env["NIWATERM_TAB_ID"] = saved;
       logSpy.mockRestore();
+      errors = errorSpy.mock.calls.map(([message]) => String(message));
       errorSpy.mockRestore();
       void server.stop(true);
     }

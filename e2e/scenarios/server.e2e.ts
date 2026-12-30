@@ -121,29 +121,30 @@ function treeWithout(parents: Map<number, number>, root: number, keep: number): 
   return out;
 }
 
-test("アプリを更新する前のサーバーが残っていたら、止めて新しいサーバーで起動し直す", async () => {
-  const exe = join(
-    dirname(resolveLauncher()),
-    process.platform === "win32" ? "niwaterm-server.exe" : "niwaterm-server",
-  );
-  if (!existsSync(exe)) {
-    console.warn(`${exe}が無いので飛ばします`);
-    return;
-  }
-  app = await launchApp();
-  const before = JSON.parse(await app.niwa.ok(["server", "status", "--json"])) as { pid: number };
-  // GUIだけを落とし、サーバーを残す（「サーバーを残す」で閉じたのと同じ）
-  for (const pid of treeWithout(await parentsOf(), app.pid, before.pid)) {
-    try {
-      process.kill(pid, "SIGKILL");
-    } catch {}
-  }
-  expect(isAlive(before.pid)).toBe(true);
-  // アプリを更新した代わりに、サーバーの実行ファイルの更新時刻を変える
-  const now = new Date();
-  utimesSync(exe, now, now);
-  await app.restart();
-  const after = JSON.parse(await app.niwa.ok(["server", "status", "--json"])) as { pid: number };
-  expect(after.pid).not.toBe(before.pid);
-  await waitFor(() => !isAlive(before.pid), { message: "古いサーバーが残っています" });
-});
+const serverExe = join(
+  dirname(resolveLauncher()),
+  process.platform === "win32" ? "niwaterm-server.exe" : "niwaterm-server",
+);
+if (!existsSync(serverExe)) console.warn(`${serverExe}が無いので、入れ替えの確認を飛ばします`);
+
+test.skipIf(!existsSync(serverExe))(
+  "アプリを更新する前のサーバーが残っていたら、止めて新しいサーバーで起動し直す",
+  async () => {
+    app = await launchApp();
+    const before = JSON.parse(await app.niwa.ok(["server", "status", "--json"])) as { pid: number };
+    // GUIだけを落とし、サーバーを残す（「サーバーを残す」で閉じたのと同じ）
+    for (const pid of treeWithout(await parentsOf(), app.pid, before.pid)) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {}
+    }
+    expect(isAlive(before.pid)).toBe(true);
+    // アプリを更新した代わりに、サーバーの実行ファイルの更新時刻を変える
+    const now = new Date();
+    utimesSync(serverExe, now, now);
+    await app.restart();
+    const after = JSON.parse(await app.niwa.ok(["server", "status", "--json"])) as { pid: number };
+    expect(after.pid).not.toBe(before.pid);
+    await waitFor(() => !isAlive(before.pid), { message: "古いサーバーが残っています" });
+  },
+);

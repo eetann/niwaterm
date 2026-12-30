@@ -25,7 +25,7 @@ test("10秒以上かかるpopup open --capture-stdoutも切られずに結果を
     sleepThenEchoCommand(12, "long-wait-marker"),
   ]);
   expect(out).toContain("long-wait-marker");
-}, 60_000);
+});
 
 test("アプリが落ちた後のCLIは、ハングせずに失敗する", async () => {
   await app.kill();
@@ -33,4 +33,4 @@ test("アプリが落ちた後のCLIは、ハングせずに失敗する", async
   const result = await app.niwa.run(["list"]);
   expect(result.code).not.toBe(0);
   expect(Date.now() - startedAt).toBeLessThan(30_000);
-}, 60_000);
+});
