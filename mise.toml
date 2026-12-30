@@ -392,6 +392,9 @@ fi
 cd "$MAIN_WORKTREE" || exit 1
 git merge --ff-only dev || exit $?
 bun install || exit $?
+# ドキュメントサイトは依存を別に持つ。入れておかないと`bun run lint`がapps/website/の型を解決できずに落ちる。
+# dailyのパッケージには要らないので、失敗しても続ける
+(cd apps/website && bun install && bunx astro sync) || echo "apps/website/の準備に失敗しました。bun run lintが落ちるときは、apps/website/でbun installとbunx astro syncを流してください" >&2
 # CLIの置き場所が変わっても`niwa`が古いパスを指したまま残らないよう、取り込むたびに張り直す
 mise run cli:link || exit $?
 if [ -z "$DEV_WORKTREE" ]; then
