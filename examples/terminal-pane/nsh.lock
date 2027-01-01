@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "shell-native",
+      "version": "0.1.0",
+      "path": "ext/shell-native",
+      "module": "shell-native"
+    }
+  ]
+}

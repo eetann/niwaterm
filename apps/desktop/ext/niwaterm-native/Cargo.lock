@@ -914,18 +914,15 @@ dependencies = [
 name = "niwaterm-native"
 version = "0.1.0"
 dependencies = [
- "base64",
  "libc",
  "log",
  "niwaterm-config-vm",
  "niwaterm-protocol",
  "niwaterm-term",
+ "niwaterm-terminal-pane",
  "nsh-core",
- "png",
  "serde_json",
  "tokio",
- "unicode-width",
- "windows",
  "windows-sys 0.61.2",
 ]
 
@@ -943,6 +940,21 @@ dependencies = [
  "base64",
  "libc",
  "png",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "niwaterm-terminal-pane"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "log",
+ "niwaterm-term",
+ "nsh-core",
+ "png",
+ "tokio",
+ "unicode-width",
+ "windows",
  "windows-sys 0.61.2",
 ]
 

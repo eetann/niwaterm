@@ -1,0 +1,40 @@
+[package]
+name = "niwaterm-terminal-pane"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# nshはRust拡張を単独でビルドし、このクレートはそこからパスかgitで参照される。
+# どのworkspaceにも属させない
+[workspace]
+
+# nsh-*は使う側のアプリと同じ版でなければならない（上げ方: docs/build/nsh-build.md）
+[dependencies]
+nsh-core = "=0.10.1"
+# PTY・libghostty-vt・端末セッションの芯（nshに依存しない）
+niwaterm-term = { path = "../term" }
+unicode-width = "0.2"
+base64 = "0.23"
+png = "0.18"
+tokio = { version = "1", default-features = false, features = ["sync"] }
+# nshと同じロガーへ書き、nshのログ（app.log）に混ぜる
+log = "0.4"
+
+# nsh-*が既に使っている版に揃える（同じクレートを2版ビルドしない）
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_System_Threading",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Input_Ime",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging",
+] }
+# canvasへ渡すフォントがインストール済みかをDirectWriteで調べる（src/font.rs）。
+# IMEを切り替え直してIMEの候補を出し直す（src/ime_window.rs）
+windows = { version = "0.62", features = [
+  "Win32_Graphics_DirectWrite",
+  "Win32_System_Com",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_TextServices",
+] }

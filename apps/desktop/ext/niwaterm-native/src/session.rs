@@ -1,182 +1,95 @@
 //! サーバーの端末の複製（ADR 0012、`ServerConnection.openReplica`で作る）をJS側と描画部品へ渡す層。
-//! タブ1つにつき1つ。端末の芯は`niwaterm_term::Session`の複製で、ここでは選択・コピーモードの
-//! ような描画側の状態を足す。描画・選択・コピーモードは手元の複製の上で動き、入力だけがサーバーへ行く。
+//! タブ1つにつき1つ。端末の芯は`niwaterm_term::Session`の複製で、選択・コピーモードのような
+//! 描画側の状態は`niwaterm_terminal_pane::PaneSession`が持つ。描画・選択・コピーモードは手元の
+//! 複製の上で動き、入力だけがサーバーへ行く。
 //!
 //! JS側は[`TermSession`]を操作し（packages/core/terminal-session.tsの`TerminalSession`の実体）、
 //! 描画部品の`TerminalPane`は番号（[`TermSession::id`]）で同じセッションを引いて描く。
-//! どちらもエンジンのスレッドで動くので、セッションの中身は番号で引ける表に置いて共有する。
+//! どちらもエンジンのスレッドで動くので、セッションの中身は部品のクレートの番号で引ける表に置いて共有する。
 //!
 //! サーバーから届く端末のストリームは、JS側が[`TermSession::pump`]で待って複製へ当てる。
 //! 当てたら`changes`を進め、描画部品はそれを見て描き直す。
 
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
-
 use niwaterm_protocol::stream::{Replicator, Update};
+use niwaterm_terminal_pane::{Highlight, PaneSession};
 use nsh_core::{JsonValue, prelude::*};
 use serde_json::json;
-use tokio::sync::{mpsc::UnboundedReceiver, watch};
+use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::{
     server_conn::Channel,
     vt::{self, Scroll},
 };
 
-/// 選択範囲。両端は内容に付いて動く印なので、出力でスクロールバックが押し出されても
-/// 同じ文字を指し続ける
-pub struct Selected {
-    pub start: vt::Anchor,
-    pub end: vt::Anchor,
-    pub rectangle: bool,
-    /// 選んだときに代替スクリーンだったか。印は選んだときの画面に付くため、画面が
-    /// 切り替わったら選択を見せない
-    pub alternate: bool,
-}
-
-/// 選択のドラッグ中の状態
-pub struct Drag {
-    pub unit: crate::terminal_pane::selection::Unit,
-    /// 押した位置を単位に合わせて広げた範囲
-    pub origin: (vt::Anchor, vt::Anchor),
-    pub rectangle: bool,
-}
-
-pub struct Session {
-    /// 端末の複製
-    pub core: niwaterm_term::Session,
-    pub selection: Option<Selected>,
-    pub drag: Option<Drag>,
-    /// コピーモードのカーソル（履歴座標の桁, 行）。コピーモードでなければNone
-    pub copy_cursor: Option<(u16, u64)>,
-    /// コピーモードの検索に一致した箇所（履歴座標、両端を含む）
-    pub copy_matches: Vec<((u16, u64), (u16, u64))>,
-    /// 選択・検索の一致を塗る色（テーマから。端末の既定の色とは別に持つ）
-    pub highlight: Highlight,
-    /// Kitty graphicsの画像のdata URI（画像のkeyごと）。画面から消えた画像は捨てる
-    pub images: HashMap<u64, String>,
-    /// 中身が変わるたびに進む。描画部品がこれを見て描き直す
-    changes: watch::Sender<u64>,
-    /// サーバーのストリームを経由しない出来事（`pump`の外で起きたもの）。次の`pump`でJS側へ渡す
-    pending: Vec<JsonValue>,
-    /// 端末の既定の色（テーマ）。複製の端末を作り直したときに付け直す
-    colors: Option<vt::DefaultColors>,
-}
-
-/// 選択・検索の一致を塗る色。指定が無ければ描画側が端末の色から決める
-#[derive(Clone, Copy, Default)]
-pub struct Highlight {
-    pub selection: Option<vt::Rgb>,
-    pub search_hit: Option<vt::Rgb>,
-}
-
-/// 描画部品と共有するセッション。閉じるとNoneになり、描画部品はそれを見て空を描く
-pub type Shared = Rc<RefCell<Option<Session>>>;
-
-thread_local! {
-    static SESSIONS: RefCell<HashMap<u64, Shared>> = RefCell::default();
-    static NEXT_ID: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-/// 番号のセッション。閉じたものはNone
-pub fn get(id: u64) -> Option<Shared> {
-    SESSIONS.with(|s| s.borrow().get(&id).cloned())
-}
-
-impl Session {
-    /// 描き直しを知らせる
-    pub fn touch(&self) {
-        self.changes.send_modify(|n| *n = n.wrapping_add(1));
-    }
-
-    /// 描画部品が描き直すきっかけ
-    pub fn subscribe(&self) -> watch::Receiver<u64> {
-        self.changes.subscribe()
-    }
-
-    /// エミュレータへ流し込み、出来事をJS側へ渡す形にして返す
-    fn feed(&mut self, data: &[u8]) -> Vec<JsonValue> {
-        let mut out = Vec::new();
-        for e in self.core.feed(data) {
-            match e {
-                // 複製への問い合わせの返事は捨てる（返事はサーバーの正本が返す）
-                vt::Event::WritePty(_) => {}
-                vt::Event::Bell => out.push(json!({ "type": "bell" })),
-                vt::Event::TitleChanged(title) => {
-                    out.push(json!({ "type": "title", "title": title }))
+/// エミュレータへ流し込み、出来事をJS側へ渡す形にして返す
+fn feed(session: &mut PaneSession, data: &[u8]) -> Vec<JsonValue> {
+    let mut out = Vec::new();
+    for e in session.core.feed(data) {
+        match e {
+            // 複製への問い合わせの返事は捨てる（返事はサーバーの正本が返す）
+            vt::Event::WritePty(_) => {}
+            vt::Event::Bell => out.push(json!({ "type": "bell" })),
+            vt::Event::TitleChanged(title) => out.push(json!({ "type": "title", "title": title })),
+            vt::Event::PwdChanged(raw) => out.push(json!({ "type": "pwd", "raw": raw })),
+            vt::Event::ClipboardWrite(bytes) => out.push(json!({
+                "type": "clipboard",
+                "text": String::from_utf8_lossy(&bytes),
+            })),
+            vt::Event::SemanticPrompt(p) => {
+                let kind = match p.kind {
+                    vt::SemanticPromptKind::PromptStart => "promptStart",
+                    vt::SemanticPromptKind::CommandEnd => "commandEnd",
+                    vt::SemanticPromptKind::OutputStart => "outputStart",
+                    _ => continue,
+                };
+                out.push(json!({ "type": "prompt", "kind": kind, "command": p.command }));
+            }
+            vt::Event::RenderHold(held) => {
+                if !held {
+                    continue;
                 }
-                vt::Event::PwdChanged(raw) => out.push(json!({ "type": "pwd", "raw": raw })),
-                vt::Event::ClipboardWrite(bytes) => out.push(json!({
-                    "type": "clipboard",
-                    "text": String::from_utf8_lossy(&bytes),
-                })),
-                vt::Event::SemanticPrompt(p) => {
-                    let kind = match p.kind {
-                        vt::SemanticPromptKind::PromptStart => "promptStart",
-                        vt::SemanticPromptKind::CommandEnd => "commandEnd",
-                        vt::SemanticPromptKind::OutputStart => "outputStart",
-                        _ => continue,
-                    };
-                    out.push(json!({ "type": "prompt", "kind": kind, "command": p.command }));
+                out.push(json!({ "type": "renderHold" }));
+            }
+        }
+    }
+    out
+}
+
+/// サーバーから届いた端末のストリームを複製へ当て、起きた出来事を返す。
+/// 通し番号が合わなければ`writer`で送り直しを頼む
+fn apply_stream(
+    session: &mut PaneSession,
+    replicator: &mut Replicator,
+    channel: &Channel,
+    payloads: &[Vec<u8>],
+) -> Vec<JsonValue> {
+    let mut events = Vec::new();
+    for payload in payloads {
+        match replicator.apply(payload) {
+            Ok(None) => {}
+            Ok(Some(Update::Snapshot(data))) => {
+                if let Err(e) = session.restore(&data) {
+                    log::warn!("[server] failed to restore a snapshot: {e}");
                 }
-                vt::Event::RenderHold(held) => {
-                    if !held {
-                        continue;
-                    }
-                    out.push(json!({ "type": "renderHold" }));
+            }
+            Ok(Some(Update::Output(data))) => events.extend(feed(session, data)),
+            Ok(Some(Update::Resize { cols, rows })) => {
+                if let Err(e) = session.core.follow_resize(cols, rows) {
+                    log::warn!("[server] failed to follow a resize: {e}");
+                }
+            }
+            // 終了はサーバーのモデルが知らせる。サーバーは閉じるまで画面を残し、終了の案内などを
+            // 続けて送ってくるので、複製は流し込み続ける
+            Ok(Some(Update::Exit(_))) => {}
+            Err(e) => {
+                if replicator.request_resync() {
+                    log::info!("[server] resyncing a terminal: {e}");
+                    channel.writer.resync();
                 }
             }
         }
-        out
     }
-
-    /// 複製の端末をスナップショットから作り直す
-    fn restore(&mut self, snapshot: &[u8]) -> Result<(), String> {
-        // 選択の両端は前の端末に付けた印で、新しい端末では引けない
-        self.selection = None;
-        self.drag = None;
-        self.copy_matches.clear();
-        self.core.restore(snapshot)?;
-        if let Some(colors) = &self.colors {
-            self.core.term.set_default_colors(colors);
-        }
-        Ok(())
-    }
-
-    /// サーバーから届いた端末のストリームを複製へ当て、起きた出来事を返す。
-    /// 通し番号が合わなければ`writer`で送り直しを頼む
-    fn apply_stream(
-        &mut self,
-        replicator: &mut Replicator,
-        channel: &Channel,
-        payloads: &[Vec<u8>],
-    ) -> Vec<JsonValue> {
-        let mut events = Vec::new();
-        for payload in payloads {
-            match replicator.apply(payload) {
-                Ok(None) => {}
-                Ok(Some(Update::Snapshot(data))) => {
-                    if let Err(e) = self.restore(&data) {
-                        log::warn!("[server] failed to restore a snapshot: {e}");
-                    }
-                }
-                Ok(Some(Update::Output(data))) => events.extend(self.feed(data)),
-                Ok(Some(Update::Resize { cols, rows })) => {
-                    if let Err(e) = self.core.follow_resize(cols, rows) {
-                        log::warn!("[server] failed to follow a resize: {e}");
-                    }
-                }
-                // 終了はサーバーのモデルが知らせる。サーバーは閉じるまで画面を残し、終了の案内などを
-                // 続けて送ってくるので、複製は流し込み続ける
-                Ok(Some(Update::Exit(_))) => {}
-                Err(e) => {
-                    if replicator.request_resync() {
-                        log::info!("[server] resyncing a terminal: {e}");
-                        channel.writer.resync();
-                    }
-                }
-            }
-        }
-        events
-    }
+    events
 }
 
 /// サーバーの端末のストリーム（チャネルのペイロード）と、それを複製へ当てる順に並べ直すもの
@@ -191,11 +104,13 @@ pub struct TermSession {
     /// 複製が使うサーバーのチャネル。捨てると受け口を外す
     channel: Option<Channel>,
     closed: bool,
+    /// サーバーのストリームを経由しない出来事（`pump`の外で起きたもの）。次の`pump`でJS側へ渡す
+    pending: Vec<JsonValue>,
 }
 
 impl TermSession {
-    fn with<R>(&self, f: impl FnOnce(&mut Session) -> R) -> Option<R> {
-        let s = get(self.id)?;
+    fn with<R>(&self, f: impl FnOnce(&mut PaneSession) -> R) -> Option<R> {
+        let s = niwaterm_terminal_pane::get(self.id)?;
         let mut guard = s.borrow_mut();
         guard.as_mut().map(f)
     }
@@ -206,10 +121,7 @@ impl TermSession {
         }
         self.closed = true;
         self.channel = None;
-        let removed = SESSIONS.with(|s| s.borrow_mut().remove(&self.id));
-        if let Some(shared) = removed
-            && let Some(s) = shared.borrow_mut().take()
-        {
+        if let Some(s) = niwaterm_terminal_pane::unregister(self.id) {
             s.core.kill();
             // 描画部品は送り口が無くなったのを見て、空になったセッションを描き直す
             drop(s);
@@ -217,33 +129,13 @@ impl TermSession {
     }
 
     fn register(core: niwaterm_term::Session, source: Source, channel: Option<Channel>) -> Self {
-        let id = NEXT_ID.with(|n| {
-            let id = n.get() + 1;
-            n.set(id);
-            id
-        });
-        let (changes, _) = watch::channel(0);
-        let session = Session {
-            core,
-            selection: None,
-            drag: None,
-            copy_cursor: None,
-            copy_matches: Vec::new(),
-            highlight: Highlight::default(),
-            images: HashMap::new(),
-            changes,
-            pending: Vec::new(),
-            colors: None,
-        };
-        SESSIONS.with(|s| {
-            s.borrow_mut()
-                .insert(id, Rc::new(RefCell::new(Some(session))))
-        });
+        let id = niwaterm_terminal_pane::register(PaneSession::new(core));
         Self {
             id,
             source: Some(source),
             channel,
             closed: false,
+            pending: Vec::new(),
         }
     }
 
@@ -290,9 +182,9 @@ impl TermSession {
         }
         this.with_mut(|s| {
             let channel = s.channel.take()?;
+            let mut events = std::mem::take(&mut s.pending);
             let result = s.with(|session| {
-                let mut events = std::mem::take(&mut session.pending);
-                events.extend(session.apply_stream(&mut replicator, &channel, &payloads));
+                events.extend(apply_stream(session, &mut replicator, &channel, &payloads));
                 session.touch();
                 events
             });
@@ -405,8 +297,7 @@ impl TermSession {
         let colors = parse_colors(&colors)?;
         self.with(|s| {
             s.highlight = highlight;
-            s.core.term.set_default_colors(&colors);
-            s.colors = Some(colors);
+            s.set_default_colors(colors);
             s.touch();
         });
         Ok(())
@@ -550,7 +441,7 @@ impl TermSession {
             if state.is_null() {
                 s.copy_cursor = None;
                 s.copy_matches.clear();
-                s.selection = None;
+                s.clear_selection();
             } else {
                 s.copy_cursor = point(state.get("cursor"));
                 s.copy_matches = state
@@ -568,7 +459,7 @@ impl TermSession {
                     point(range.and_then(|r| r.get("end"))),
                 ) {
                     (Some(start), Some(end)) => s.select(start, end),
-                    _ => s.selection = None,
+                    _ => s.clear_selection(),
                 }
             }
             s.touch();
@@ -592,11 +483,12 @@ impl TermSession {
 
     /// サーバーを経由せず手元の画面へ直接書く。
     pub fn show_notice(&mut self, text: String) {
-        self.with(|s| {
-            let events = s.feed(text.as_bytes());
-            s.pending.extend(events);
+        let events = self.with(|s| {
+            let events = feed(s, text.as_bytes());
             s.touch();
+            events
         });
+        self.pending.extend(events.into_iter().flatten());
     }
 
     /// シェルを止める。以降の`pump`はnull。
@@ -675,15 +567,11 @@ mod tests {
         drop(rx_tx);
         let options = json!({ "cols": 80, "rows": 24 });
         let mut term = TermSession::replica(channel, rx, &options).unwrap();
-        let shared = get(term.id).unwrap();
+        let shared = niwaterm_terminal_pane::get(term.id).unwrap();
         let mut replicator = Replicator::default();
         let apply = |term: &mut TermSession, r: &mut Replicator, payloads: &[Vec<u8>]| {
             let channel = term.channel.take().unwrap();
-            let result = shared
-                .borrow_mut()
-                .as_mut()
-                .unwrap()
-                .apply_stream(r, &channel, payloads);
+            let result = apply_stream(shared.borrow_mut().as_mut().unwrap(), r, &channel, payloads);
             term.channel = Some(channel);
             result
         };
@@ -736,13 +624,13 @@ mod tests {
             &mut replicator,
             &[ServerMessage::Exit(Some(0)).encode()],
         );
-        assert!(get(term.id).is_some());
+        assert!(niwaterm_terminal_pane::get(term.id).is_some());
 
         // 入力はチャネルへ送る
         term.write("ls\r".into());
         assert_eq!(sent.try_recv().unwrap(), frame_bytes(5, b"\x01ls\r"));
         term.close();
-        assert!(get(term.id).is_none());
+        assert!(niwaterm_terminal_pane::get(term.id).is_none());
     }
 
     fn frame_bytes(channel: u32, payload: &[u8]) -> Vec<u8> {

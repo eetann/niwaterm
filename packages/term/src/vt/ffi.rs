@@ -660,9 +660,13 @@ const LIB_NAME: &str = "libghostty-vt.dylib";
 const LIB_NAME: &str = "libghostty-vt.so";
 
 /// libghostty-vtを探す場所。パッケージ版は実行ファイルの隣（macOSは.appのFrameworks）に置く。
-/// 開発中（`nsh run`・`cargo test`）は`mise run build:vendor:*`がビルドするvendor/を見る
+/// 開発中（`nsh run`・`cargo test`）は`mise run build:vendor:*`がビルドするvendor/を見る。
+/// このクレートをgitで参照するアプリの手元にはvendor/が無いので、環境変数でも指定できる
 fn candidates() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
+    if let Some(dir) = std::env::var_os("NIWATERM_LIBGHOSTTY_VT_DIR") {
+        dirs.push(PathBuf::from(dir));
+    }
     if let Some(dir) = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(Path::to_path_buf))

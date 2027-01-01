@@ -1,0 +1,14 @@
+[package]
+name = "shell-native"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# nshがこのクレートを単独でビルドするため、親ディレクトリのworkspaceに含めない
+[workspace]
+
+[dependencies]
+nsh-core = "=0.10.1"
+# このリポジトリの外からはgitで参照する（README.md）
+niwaterm-terminal-pane = { path = "../../../../packages/terminal-pane" }
+tokio = { version = "1", default-features = false, features = ["sync"] }

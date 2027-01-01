@@ -13,7 +13,6 @@ mod server_launch;
 mod session;
 mod shell_run;
 mod state_file;
-mod terminal_pane;
 
 // 端末の芯は`packages/term`のクレート。`crate::pty`・`crate::vt`で引けるようにしておく
 pub use niwaterm_term::{pty, vt};
@@ -22,7 +21,7 @@ use nsh_core::prelude::*;
 #[native_module("niwaterm-native")]
 fn native(registry: &mut Registry) {
     registry
-        .register::<terminal_pane::TerminalPane>()
+        .register::<niwaterm_terminal_pane::TerminalPane>()
         .class::<config_vm::ConfigVm>()
         .class::<config_vm::ConfigWatcher>()
         .class::<server_conn::ServerConnection>()

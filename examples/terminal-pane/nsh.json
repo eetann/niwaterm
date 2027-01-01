@@ -1,0 +1,12 @@
+{
+  "name": "terminal-pane-example",
+  "id": "dev.eetann.terminal-pane-example",
+  "version": "0.0.1",
+  "build": 1,
+  "nsh": "=0.10.1",
+  "dependencies": {
+    "shell-native": {
+      "path": "ext/shell-native"
+    }
+  }
+}
