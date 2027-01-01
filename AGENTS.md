@@ -4,7 +4,7 @@
 Native Shell（nsh、TSX＋Rust拡張）+ libghostty-vt 構成（ADR 0010）。
 
 - コンセプト: docs/planning/mvp.md
-- 進行計画: .rrmap/
+- 進行計画・タスク: GitHub Issues（進め方は`issue-workflow`スキル）
 - 意思決定記録: docs/adr/
 - ビルド・実行手順（macOS/Windowsのプラットフォーム差分）: docs/build/
 - 既知の問題・ハマりどころの記録: docs/known-issues/（何かに詰まったら先にここをgrepする）
@@ -20,6 +20,21 @@ Native Shell（nsh、TSX＋Rust拡張）+ libghostty-vt 構成（ADR 0010）。
 - スキルを自動検出しないエージェントも、作業に応じて `.agents/skills/*/SKILL.md` を読む。ドキュメント編集は `doc-writer`（ドキュメントサイトのページの中身は `user-doc-writer`）、アプリのCLI操作は `niwaterm-cli`、Windows実機のGUI確認は `windows-gui-testing` を参照する。
 - ソースコードを編集したら `bun run lint` と `bun run format:check` を実行し、変更に応じたテストを行う。`.claude/hooks/` の自動整形はClaude専用のため、他のエージェントでは必要に応じて変更ファイルを整形する。
 - CodexのFull Access設定は `.codex/config.toml` に置く。プロジェクト設定は信頼済みのリポジトリでのみ読み込まれ、起動オプションや管理者側の制約が優先される。
+
+## ブランチと検証
+
+開発の変更は`dev`に取り込む。`main`はリリースした版に合わせておく。`main`へ入れるとドキュメントサイトが公開されるので、頼まれたときだけ`dev`から移す。
+
+取り込む前に、次をこの順に通す。
+
+```bash
+bun run lint && bun run format:check && bun test
+```
+
+変えた場所に応じて、次も通す。実行できない環境では取り込まず、何が残っているかをIssueに書く。
+
+- Rust・`apps/desktop/`: `mise run lint:rust`と`mise run test --no-e2e`（macOSかWindowsのビルド環境とvendorが要る）
+- `apps/website/`: `mise run docs:build`
 
 ## セットアップ・コマンド
 
