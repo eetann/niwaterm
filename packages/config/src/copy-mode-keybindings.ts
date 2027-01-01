@@ -35,6 +35,7 @@ export const COPY_MODE_ACTIONS = [
   "copy-prompt-down",
   "copy-select-char",
   "copy-select-line",
+  "copy-other-end",
   "copy-yank",
   "copy-cancel",
   "copy-exit",

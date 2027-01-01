@@ -280,6 +280,7 @@ const defaultCopyModeBindings: Partial<Record<string, CopyModeBindingEntry<CopyM
   "}": "copy-prompt-down",
   v: "copy-select-char",
   "shift+v": "copy-select-line",
+  o: "copy-other-end",
   y: "copy-yank",
   enter: "copy-yank",
   escape: "copy-cancel",

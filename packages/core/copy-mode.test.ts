@@ -717,3 +717,41 @@ describe("キーの割り当て替え", () => {
     expect(result.state.searchInput?.query).toBe("あ");
   });
 });
+
+describe("選択の反対側の端へ移る（o）", () => {
+  const ctx = ctxOf(["abcdef", "ghijkl", "mnopqr"]);
+  const start = createCopyModeState({ x: 1, y: 0 });
+
+  for (const [name, selectKey] of [
+    ["文字選択", "v"],
+    ["行選択", "V"],
+  ] as const) {
+    test(`${name}ではカーソルが反対側の端へ移り、選択範囲は変わらない`, () => {
+      const selected = press(start, ctx, selectKey, "j", "l");
+      const swapped = press(selected, ctx, "o");
+      expect(swapped.cursor).toEqual({ x: 1, y: 0 });
+      expect(copyModeRange(swapped, ctx.cols)).toEqual(copyModeRange(selected, ctx.cols));
+      expect(press(swapped, ctx, "o").cursor).toEqual({ x: 2, y: 1 });
+    });
+  }
+
+  test("移ったあとの移動は、移った側の端を伸び縮みさせる", () => {
+    const state = press(start, ctx, "v", "j", "o", "h");
+    expect(copyModeRange(state, ctx.cols)).toEqual({
+      start: { x: 0, y: 0 },
+      end: { x: 1, y: 1 },
+      mode: "char",
+    });
+  });
+
+  test("反対側の端が画面の外なら、そこが見えるスクロール位置になる", () => {
+    const scrolled: CopyModeContext = { ...ctx, viewportRows: 2, viewportOffset: 1 };
+    const state = selectCopyModeRange(start, { anchor: { x: 0, y: 0 }, cursor: { x: 0, y: 2 } });
+    expect(viewportOffsetForCursor(press(state, scrolled, "o"), scrolled)).toBe(0);
+  });
+
+  test("選択していなければ何も変えず、キーは処理済みにする（シェルへ送らない）", () => {
+    const result = applyCopyModeKey(start, key("o"), ctx, keymap);
+    expect(result).toEqual({ state: start, effect: { type: "none" }, handled: true });
+  });
+});

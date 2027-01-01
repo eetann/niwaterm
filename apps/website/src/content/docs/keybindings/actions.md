@@ -113,6 +113,7 @@ description: キーバインドに割り当てられる動作の名前と、デ�
 | `copy-search-next` / `copy-search-prev`                                          | 直前の検索を同じ向き / 逆向きで繰り返す                                  | `n` / `shift+n`                           |
 | `copy-prompt-up` / `copy-prompt-down`                                            | 1つ前 / 次のプロンプトへ飛ぶ                                             | `{` / `}`                                 |
 | `copy-select-char` / `copy-select-line`                                          | 文字選択 / 行選択を始める・やめる                                        | `v` / `shift+v`                           |
+| `copy-other-end`                                                                 | 選択中に、カーソルを選択範囲の反対側の端へ移す                           | `o`                                       |
 | `copy-yank`                                                                      | 選択範囲をコピーしてコピーモードを抜ける（選択していなければカーソル行） | `y`・`enter`                              |
 | `copy-cancel`                                                                    | 選択中なら選択をやめ、選択していなければコピーモードを抜ける             | `escape`                                  |
 | `copy-exit`                                                                      | コピーモードを抜ける                                                     | `q`・`ctrl+c`・`ctrl+[`                   |

@@ -640,6 +640,12 @@ function toggleSelection(state: CopyModeState, mode: "char" | "line"): CopyModeS
   return { ...state, selectionMode: mode, anchor: state.anchor ?? { ...state.cursor } };
 }
 
+/** 選択のもう一方の端へカーソルを移す。始点と入れ替えるので選択範囲は変わらない */
+function swapSelectionEnds(state: CopyModeState): CopyModeState {
+  if (!state.anchor) return state;
+  return { ...state, cursor: state.anchor, anchor: state.cursor, desiredX: state.anchor.x };
+}
+
 /** コピーモードのアクション1つを実行する。stateは連続キーの途中状態を解除済みで渡す */
 function runCopyModeAction(
   state: CopyModeState,
@@ -726,6 +732,8 @@ function runCopyModeAction(
       return handled(toggleSelection(state, "char"));
     case "copy-select-line":
       return handled(toggleSelection(state, "line"));
+    case "copy-other-end":
+      return handled(swapSelectionEnds(state));
     case "copy-yank": {
       // 選択していない状態のヤンクは、viの「カーソル行をヤンク」と同じく1行コピーとして扱う
       const range = copyModeRange(state, ctx.cols) ?? {
