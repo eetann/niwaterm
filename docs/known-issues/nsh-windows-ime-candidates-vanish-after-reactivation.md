@@ -30,7 +30,7 @@ RichEditが受けたまま候補ウィンドウが開かない。
 
 ## 回避策（実装済み）
 
-`ext/niwaterm-native/src/terminal_pane/ime_window.rs`が、アプリのウィンドウのウィンドウプロシージャを差し替え、
+`packages/terminal-pane/src/ime_window.rs`が、アプリのウィンドウのウィンドウプロシージャを差し替え、
 アクティブに戻ったら（`WM_IME_SETCONTEXT`で文脈が外れてから付いたら）このプロセスのIME（TIP）を
 `ITfInputProcessorProfileMgr`で外して付け直す。付け直すとIMEがオフから始まるので、フォーカスが外れる直前
 （`WM_KILLFOCUS`）にオンだったら、少し待ってから`WM_IME_CONTROL`でオンに戻す。

@@ -14,7 +14,7 @@ nsh版（`apps/desktop/`）の端末で、文字がプロポーショナルな�
 
 ## 原因
 
-端末は`TerminalPane`（`ext/niwaterm-native/src/terminal_pane/`）がcanvasへ自前で描く。nsh 0.9.0のWindowsのcanvasは、
+端末は`TerminalPane`（`packages/terminal-pane/`）がcanvasへ自前で描く。nsh 0.9.0のWindowsのcanvasは、
 `font`のfamilyを並びのまま1つの名前として`CreateTextFormat`へ渡す（nsh-platform-windowsの`canvas.rs`の`make_layout`）。
 並びという名前のフォントは無いので、DirectWriteは既定のフォントで描く。
 
@@ -23,6 +23,6 @@ nsh版（`apps/desktop/`）の端末で、文字がプロポーショナルな�
 
 ## 回避策（実装済み）
 
-`ext/niwaterm-native/src/terminal_pane/font.rs`の`canvas_family`が、Windowsでは並びのうちインストール済みの最初の1つを
+`packages/terminal-pane/src/font.rs`の`canvas_family`が、Windowsでは並びのうちインストール済みの最初の1つを
 DirectWriteで探し、1つの名前にしてcanvasへ渡す。Apple向けの名前（Menlo等）しか無ければConsolasへ読み替える。
 nshを上げたら、並びのまま渡しても揃うかを確かめる。

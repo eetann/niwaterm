@@ -17,7 +17,7 @@ apps/desktop/               アプリ（nsh.jsonのあるディレクトリが�
 ├── nsh.json
 ├── App.tsx                 TSXのエントリ（QuickJSで動く）
 ├── App.test.tsx            nsh testのテスト
-└── ext/niwaterm-native/    Rust拡張（nshm）。端末の描画・IPCサーバーなどネイティブの処理はここ
+└── ext/niwaterm-native/    Rust拡張（nshm）。IPCサーバーなどネイティブの処理はここ（端末の描画はpackages/terminal-pane）
 apps/cli/                   niwa CLI（Bunで動く）
 apps/website/               ドキュメントサイト（Astro Starlight）
 packages/core/              アプリの実装に依存しないロジック（Workspace・Board・Tile・Tabのモデル、設定の解決など）
@@ -71,7 +71,7 @@ curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.10.1 sh
 | `mise run lint:rust` | Rust拡張・`packages/term`・`packages/config-vm`・`apps/server`を`cargo fmt --check`・`cargo clippy -D warnings`で検査する。clippyはWSLならWindows側のcargoで回す |
 | `mise run win:pull-types` | Windows側のnshが生成したTSXの型定義（`apps/desktop/.nsh/tsconfig.json`・`types/`）をWSL側へ取り戻す。`test`・`package`の最後でも呼ぶ |
 
-- `nsh test`は`App.test.tsx`などのTSXのテスト（ヘッドレス）に加えて、`ext/`のクレートの`cargo test`も流す。`packages/term`・`packages/config-vm`は`ext/`からパスで参照するだけなので、`nsh test`では流れない（`mise run test`が別に流す）。Rustだけ回したいときは`apps/desktop/ext/niwaterm-native/`・`packages/term/`・`packages/config-vm/`で`cargo test`
+- `nsh test`は`App.test.tsx`などのTSXのテスト（ヘッドレス）に加えて、`ext/`のクレートの`cargo test`も流す。`packages/term`・`packages/terminal-pane`・`packages/config-vm`は`ext/`からパスで参照するだけなので、`nsh test`では流れない（`mise run test`が別に流す）。Rustだけ回したいときは`apps/desktop/ext/niwaterm-native/`・`packages/term/`・`packages/terminal-pane/`・`packages/config-vm/`で`cargo test`
 - macOSの`.app`の実行ファイル名は、nshがアプリ名から記号を落としたもの（`niwaterm-wip.app/Contents/MacOS/niwatermwip`）。E2EのハーネスはInfo.plistの`CFBundleExecutable`から引く
 - macOSの`package`は、nshが署名した後の`.app`へlibghostty-vtと`niwaterm-config/`を足すので、最後にアドホック署名を掛け直す（掛け直さないと`codesign --verify`が落ちる）
 - E2Eはビルドしない決まり（[E2Eテスト](./e2e-testing.md)）なので、先に`mise run package`でwipのパッケージを作っておく
@@ -183,7 +183,7 @@ Windowsでは起動中のexe・DLLを上書きも削除もできないが、名�
 1. [リリース](https://github.com/longbridge/nsh/releases)の変更点を読み、Rust APIの破壊的変更を確かめる
 2. 版を書いている箇所をすべて揃える
    - `apps/desktop/nsh.json`の`"nsh"`
-   - `apps/desktop/ext/niwaterm-native/Cargo.toml`の`nsh-*`
+   - `apps/desktop/ext/niwaterm-native/Cargo.toml`・`packages/terminal-pane/Cargo.toml`の`nsh-*`（`examples/terminal-pane/`の`nsh.json`・`Cargo.toml`も同じ版にする）
    - Rust拡張が`rquickjs`（`quickjs-jit`）・`oxc`に依存している場合はそれも。nshが使っている版に合わせないと、QuickJSのCライブラリが2つリンクされてシンボルが衝突する。nsh側の版はnshのリポジトリのルートの`Cargo.toml`（`[workspace.dependencies]`）で確かめる
    - このページの「必要なもの」「nshを入れる」
 3. Windows・macOSの両方で、上の手順で新しい版のnshを入れ直す

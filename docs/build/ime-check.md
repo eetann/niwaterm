@@ -16,7 +16,7 @@ E2E（`e2e/`）に入れていないのは、日本語のIMEが要り、クリ�
 mise run check:ime
 ```
 
-入力欄・フォーカス・IMEまわり（`apps/desktop/ext/niwaterm-native/src/terminal_pane/`の`ime_window.rs`・入力欄の配線、nshの更新）を変えたら流す。
+入力欄・フォーカス・IMEまわり（`packages/terminal-pane/src/`の`ime_window.rs`・入力欄の配線、nshの更新）を変えたら流す。
 
 - 日本語のIME（Google日本語入力・Microsoft IME）を入力方式にしておく。IMEをオンにできなければ失敗する
 - テスト対象はE2Eと同じく`mise run package`で作ったwipのパッケージ。アプリを変えたら先にパッケージを作り直す
