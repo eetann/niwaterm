@@ -95,9 +95,6 @@ const PLACE_CANDIDATES: usize = 3;
 #[cfg(windows)]
 const RECLAIM_FOCUS: usize = 4;
 
-#[cfg(not(windows))]
-pub(super) fn install() {}
-
 /// キー入力のフォーカスがウィンドウの子（ブラウザタブのWebView）にあれば、トップレベルのウィンドウへ戻す。
 /// nshの`focus()`はnshの中の入力欄を切り替えるだけで、Win32のフォーカスがWebViewにあると取り返さないため、
 /// キーバインドなどで端末へ移っても打った文字がページへ届いてしまう。端末がフォーカスを取るたびに呼ぶ
@@ -462,6 +459,8 @@ static PLACE_TARGET: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicI
 /// フォーカス中の端末が、カーソルの位置（ルートビュー上の左上の座標と行の高さ、ポイント）を知らせる。
 /// フォーカスを失った端末はNoneを渡す（別の端末が知らせた位置は消さない）。
 /// 端末の部品は拡張のスレッドで動くので、候補の位置を伝えるのはUIスレッドへ頼む
+// Windows以外では後ろの処理が無く`return`が要らなく見えるが、Windowsでは頼みを送らずに抜けるのに要る
+#[cfg_attr(not(windows), allow(clippy::needless_return))]
 pub(super) fn set_caret(owner: usize, caret: Option<[f32; 3]>) {
     if let Ok(mut slot) = CARET.lock() {
         match caret {
