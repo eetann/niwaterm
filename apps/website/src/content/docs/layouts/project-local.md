@@ -47,6 +47,14 @@ import type { NiwatermProjectConfig } from "@niwaterm/config";
 
 型定義は設定ディレクトリの`.niwaterm-types/`にある。niwatermを起動したときと、`niwa init`を実行したときに置かれる。
 
+oxlintの`typescript/triple-slash-reference`で`/// <reference path>`の行が指摘されるときは、直前の行にコメントを書いて、その行だけルールを無効にする。
+
+```ts
+// oxlint-disable-next-line typescript/triple-slash-reference -- niwaterm
+/// <reference path="/home/<ユーザー名>/.config/niwaterm/.niwaterm-types/niwaterm.d.ts" />
+import type { NiwatermProjectConfig } from "@niwaterm/config";
+```
+
 ## どこの`.niwaterm/`が使われるか
 
 `niwa layout list`・`layout apply`は、実行したディレクトリから親ディレクトリへ順に`.niwaterm/`を探す。リポジトリの中なら、どのサブディレクトリから実行しても同じプリセットが使える。
