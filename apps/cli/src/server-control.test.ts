@@ -9,6 +9,7 @@ import {
   PROCESS_RECORD_FILE,
   parseProcessRecord,
   type ProcessOps,
+  unixProcessOps,
 } from "./server-control";
 
 describe("parseProcessRecord", () => {
@@ -110,6 +111,29 @@ describe("killFromRecord", () => {
       expect(existsSync(join(s.dir, "server.sock"))).toBe(true);
     } finally {
       s.cleanup();
+    }
+  });
+});
+
+describe.skipIf(process.platform === "win32")("unixProcessOps", () => {
+  test("セッションに残った、別のプロセスグループの背景ジョブまで止める", async () => {
+    // detachedでセッションのリーダーになる。set -mで背景ジョブを別のプロセスグループにする
+    const shell = Bun.spawn(["sh", "-c", "set -m; sleep 60 & echo $!; wait"], {
+      detached: true,
+      stdout: "pipe",
+      stderr: "ignore",
+    });
+    try {
+      const output = shell.stdout.getReader();
+      const { value } = await output.read();
+      expect(Number(new TextDecoder().decode(value))).toBeGreaterThan(0);
+      expect(unixProcessOps.sessionAlive(shell.pid)).toBe(true);
+
+      unixProcessOps.killSession(shell.pid);
+      // 背景ジョブも標準出力を持っているので、両方が終わるまで閉じない
+      expect((await output.read()).done).toBe(true);
+    } finally {
+      unixProcessOps.killSession(shell.pid);
     }
   });
 });

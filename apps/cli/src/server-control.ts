@@ -129,6 +129,35 @@ function run(argv: string[]): { ok: boolean; stdout: string } {
   }
 }
 
+/**
+ * セッション`sid`に属するプロセス。macOSは`pgrep`・`pkill`に`-s`が無く、`ps`の`sess`も0しか返さないので、
+ * サーバー（packages/termの`session_members`）と同じく`getsid`で調べる
+ */
+function sessionMembers(sid: number): number[] {
+  if (process.platform !== "darwin") {
+    return parsePids(run(["pgrep", "-s", String(sid)]).stdout);
+  }
+  // macOSでkillするときにしか要らないので、ここで読み込む
+  const { dlopen, FFIType } = require("bun:ffi") as typeof import("bun:ffi");
+  const lib = dlopen("libSystem.B.dylib", {
+    getsid: { args: [FFIType.i32], returns: FFIType.i32 },
+  });
+  try {
+    return parsePids(run(["ps", "-axo", "pid="]).stdout).filter(
+      (pid) => lib.symbols.getsid(pid) === sid,
+    );
+  } finally {
+    lib.close();
+  }
+}
+
+function parsePids(stdout: string): number[] {
+  return stdout
+    .split("\n")
+    .map(Number)
+    .filter((pid) => pid > 0);
+}
+
 /** macOS（とLinux）。サーバーの名前は`ps`で確かめる */
 export const unixProcessOps: ProcessOps = {
   async isServer(pid) {
@@ -141,10 +170,14 @@ export const unixProcessOps: ProcessOps = {
     } catch {}
   },
   sessionAlive(sid) {
-    return run(["pgrep", "-s", String(sid)]).ok;
+    return sessionMembers(sid).length > 0;
   },
   killSession(sid) {
-    run(["pkill", "-KILL", "-s", String(sid)]);
+    for (const pid of sessionMembers(sid)) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {}
+    }
   },
 };
 
